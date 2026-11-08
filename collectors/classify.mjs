@@ -4492,10 +4492,17 @@ function classifyMirrorSite(value) {
  * @param {{ price?: number | null }} [opts] 报价（元），用于 Grok Super 旧名按月均价判档
  * @returns {{ productSlug: string | null, warranty: boolean }}
  */
+function isStandaloneMicrosoftOfficeProduct(value) {
+  return /(?:\boffice\s*(?:365|202[12469]|pro(?:fessional)?\s*plus)|\bmicrosoft\s*(?:office|365)|微软\s*(?:office|365))/.test(value) &&
+    !/gpt|openai|codex|claude|gemini|grok|cursor|kiro/.test(value);
+}
+
 function classifyTitleWithoutContext(title, opts = {}) {
   const text = normalizeTitle(title);
   const warranty = isLongWarrantyTitle(title);
   if (!text) return { productSlug: null, warranty };
+  // 微软办公套餐的 Plus 不是 ChatGPT Plus；账号附带邮箱密码也不等于纯邮箱。
+  if (isStandaloneMicrosoftOfficeProduct(text)) return { productSlug: null, warranty };
 
   // 参考站 order (trimmed to seeds we ship)
   if (isPriceAdjustmentListing(text)) return { productSlug: null, warranty };
@@ -4748,6 +4755,7 @@ export function classifyTitle(title, opts = {}) {
   }
   const result = classifyTitleWithoutContext(title, opts);
   const text = normalizeTitle(title);
+  if (isStandaloneMicrosoftOfficeProduct(text)) return result;
   // 原分类只能补充明确的交付类型，不得凭“Plus”吞掉镜像天卡，
   // 也不能把官方充值或已交付成品账号因为店铺分类名而改成中转。
   if (result.productSlug === "chatgpt-plus" &&
@@ -5087,6 +5095,10 @@ function isPureEmailProduct(value) {
   if ((/claude|克劳德/.test(value) && /账号|账户|成品/.test(value) || /已过k.*无订阅.*成品/.test(value)) &&
     !/注册(?:claude|克劳德)专用/.test(value)) return false;
   if (/kyc|已过k/.test(value) && /无订阅/.test(value) && /成品|白号/.test(value)) return false;
+  // 纯微软邮箱的 Plus/成品账号不代表 GPT 订阅；AI 账号附带邮箱仍走原规则。
+  if (/plus/.test(value) && /(?:微软|microsoft).{0,6}邮箱|outlook|hotmail/.test(value) &&
+    !isStandaloneMicrosoftOfficeProduct(value) &&
+    !/gpt|openai|codex|claude|gemini|grok|cursor|kiro|discord|tiktok|facebook|instagram|twitter|推特|telegram|steam|poe|领英|lnkdn/.test(value)) return true;
   const explicitEmail = matches(value, [
     "gmail",
     "谷歌邮箱",
@@ -5208,6 +5220,7 @@ function isEducationEmailProduct(value) {
 }
 
 function isOutlookEmailProduct(value) {
+  if (/(?:微软|microsoft)\s*邮箱/.test(value)) return true;
   if (matches(value, ["outlook", "hotmail"])) return true;
   if (/微软令牌邮箱/.test(value)) return true;
   // 微软邮箱 + 令牌/OAuth 形态（对照参考站 outlook 货）

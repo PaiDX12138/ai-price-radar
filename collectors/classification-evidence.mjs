@@ -1,4 +1,5 @@
 import evidence from "./classification-evidence-data.cjs";
+import { normalizeKamiOfferUrl } from "./kami-links.mjs";
 
 function canonicalUrl(value) {
   try {
@@ -12,9 +13,11 @@ function canonicalUrl(value) {
   } catch { return null; }
 }
 
-const rules = new Map(evidence.entries.map((entry) => [
-  `${canonicalUrl(entry.url)}\n${entry.sourceTitle.trim()}`, entry.productSlug,
-]));
+const rules = new Map(evidence.entries.flatMap((entry) => [...new Set([
+  entry.url, normalizeKamiOfferUrl({ url: entry.url, collectorKind: "kami" }),
+])].map((url) => [
+  `${canonicalUrl(url)}\n${entry.sourceTitle.trim()}`, entry.productSlug,
+])));
 
 /** Detail-backed, URL-scoped exceptions. Never infer from a shop name or price. */
 export function auditedClassification(title, url) {

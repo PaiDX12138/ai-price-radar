@@ -6,6 +6,14 @@
 import { classifyTitle, PRODUCT_SEED, isLongWarrantyTitle } from "../collectors/classify.mjs";
 
 const cases = [
+  ["Microsoft Office 365 plus 成品账号-12 个月", null],
+  ["微软 Office 365 Plus 成品账号", null],
+  ["Microsoft 365 家庭版 Plus 12个月", null],
+  ["Office Professional Plus 2021 激活码", null],
+  ["微软邮箱 plus 成品账号", "outlook-account"],
+  ["Microsoft 邮箱 Plus 成品号", "outlook-account"],
+  ["Outlook Plus 成品账号", "outlook-account"],
+  ["ChatGPT Plus 成品号 微软邮箱 未接码", "chatgpt-plus"],
   // Plus 是用途/档位说明，不能覆盖实际的号码与按次辅助交付。
   ["Codex plus 一号一码，超高质量美国实卡", "sms-openai"],
   ["ChatGPT Plus 美国实卡 一号一码", "sms-openai"],

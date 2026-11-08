@@ -91,7 +91,9 @@ node scripts/reclassify-catalog-snapshot.mjs          # 只预览分类迁移数
 node scripts/reclassify-catalog-snapshot.mjs --apply  # 不额外备份，原子替换 public/latest
 ```
 
-此命令只重分类当前快照，保留报价数量、商品 ID、价格、库存、原始采价时间、最后看到时间及下架状态；不请求店铺，也不从旧 raw 复活下架商品。无法确定分类的报价保留为 `other-unclassified`，不参与订阅卡统计。默认处理 `data/catalog/public.json` 和 `latest.json`；可用 `--snapshot <路径>` 处理单份快照。应用时不额外生成备份文件，仍保留并发修改检查和原子替换。
+此命令重分类当前快照，并将已确认属于 Kami 的旧 `/?cid=商品ID` 链接修正为官方 `/item/商品ID` 详情路由（预览输出 `urlsChanged`）。保留报价数量、商品 ID、价格、库存、原始采价时间、最后看到时间及下架状态；不请求店铺，也不从旧 raw 复活下架商品。无法确定分类的报价保留为 `other-product`，不参与订阅卡统计。默认处理 `data/catalog/public.json` 和 `latest.json`；可用 `--snapshot <路径>` 处理单份快照。应用时不额外生成备份文件，仍保留并发修改检查和原子替换。要修复所有 Kami 商品链接时不要限定单一商品平台。
+
+Kami 新采集使用原站公开的详情链接，未提供时采用官方列表已验证的 `/item/{id}` 路由；不再生成首页查询链接。已有明确的 `/buy/`、`/products/`、`/item/` 等详情路径及非 Kami 平台链接保持不变。URL 限定分类证据同时兼容旧查询链接与修正后的详情链接，避免修链接后失去已核实分类。
 
 接码分类按交付内容判断：`Plus / Pro / 渠道 / 20–30天 / 卡密` 本身不是账号证据。实卡、长效/长期接码、多账号绑定容量属于接码服务；`成品号 / 账密 / JSON交付 / 首登` 等才是账号交付证据。账号的已/未接码、附带接码链接、不保接码等说明不独立拆成接码商品。
 

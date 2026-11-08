@@ -4,6 +4,7 @@ import { existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { reclassifyOffers } from "../collectors/persist.mjs";
+import { normalizeKamiOfferUrl } from "../collectors/kami-links.mjs";
 import { seedProducts } from "../collectors/classify.mjs";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
@@ -39,13 +40,20 @@ for (const path of paths) {
   }
   const moves = {};
   let changed = 0;
+  let urlsChanged = 0;
   const oldPlatforms = new Map(snapshot.products.map((product) => [product.slug, product.platform]));
-  const offers = reclassifyOffers(snapshot.offers).map((offer, i) => {
+  const sourceKinds = new Map(snapshot.sources.map((source) => [source.id, source.collectorKind]));
+  const inputOffers = snapshot.offers.map((offer) => {
+    const url = normalizeKamiOfferUrl(offer, offer.collectorKind || sourceKinds.get(offer.sourceId));
+    return url === offer.url ? offer : { ...offer, url };
+  });
+  const offers = reclassifyOffers(inputOffers).map((offer, i) => {
     const old = snapshot.offers[i];
     if (titleContains && !String(old.sourceTitle || "").includes(titleContains)) return old;
     if (platform && (oldPlatforms.get(old.productSlug) || productPlatforms.get(old.productSlug)) !== platform &&
       productPlatforms.get(offer.productSlug) !== platform) return old;
-    if (old.productSlug !== offer.productSlug || old.warranty !== offer.warranty) changed++;
+    if (old.productSlug !== offer.productSlug || old.warranty !== offer.warranty || old.url !== offer.url) changed++;
+    if (old.url !== offer.url) urlsChanged++;
     if (old.productSlug !== offer.productSlug) {
       const key = `${old.productSlug} -> ${offer.productSlug}`;
       moves[key] = (moves[key] || 0) + 1;
@@ -70,6 +78,6 @@ for (const path of paths) {
     }, null, 2)}\n`);
     renameSync(temp, path);
   }
-  results.push({ path, offers: offers.length, changed, moves });
+  results.push({ path, offers: offers.length, changed, urlsChanged, moves });
 }
 console.log(JSON.stringify({ mode: apply ? "apply" : "dry-run", ...(platform ? { platform } : {}), ...(titleContains ? { titleContains } : {}), results }, null, 2));

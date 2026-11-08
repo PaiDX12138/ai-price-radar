@@ -6,6 +6,7 @@
  * 另有 stock_state：0 售罄 · 1 紧张 · 2 一般 · 3 充足 · 4 非常多。
  */
 import { classifyCatalogTitle } from "./classify.mjs";
+import { kamiCommodityUrl } from "./kami-links.mjs";
 import {
   cleanText,
   compact,
@@ -71,11 +72,6 @@ export function kamiInventoryFromStock(stock, stockState) {
   return { stockCount: null, status: "in_stock", stockLabel: null };
 }
 
-function kamiCommodityUrl(base, id) {
-  const b = String(base || "").replace(/\/$/, "");
-  return `${b}/?cid=${encodeURIComponent(String(id))}`;
-}
-
 /**
  * @param {{ id: string, baseUrl: string, name?: string }} source
  * @param {{ maxPages?: number, pageDelayMs?: number, fetchImpl?: typeof fetch }} [options]
@@ -111,7 +107,9 @@ export async function collectKami(source, options = {}) {
         const disabled = Number(item.status ?? 1) !== 1 || hidden;
         const status = disabled ? "out_of_stock" : inventory.status;
         const categoryName = cleanText(item.category?.name || "");
-        const { productSlug, warranty, classified } = classifyCatalogTitle(title, { price, url: kamiCommodityUrl(base, item.id), category: categoryName });
+        const url = kamiCommodityUrl(base, item);
+        if (!url) continue;
+        const { productSlug, warranty, classified } = classifyCatalogTitle(title, { price, url, category: categoryName });
         const stockCount =
           disabled && inventory.stockCount === null ? 0 : inventory.stockCount;
 
@@ -127,7 +125,7 @@ export async function collectKami(source, options = {}) {
           ...(inventory.stockLabel && !disabled
             ? { stockLabel: inventory.stockLabel }
             : {}),
-          url: kamiCommodityUrl(base, item.id),
+          url,
           tags: compact([
             categoryName,
             item.delivery_way === 0 ? "自动发货" : null,

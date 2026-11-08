@@ -1,4 +1,5 @@
 import { reconcileOffers } from "./offer-lifecycle.mjs";
+import { normalizeKamiOfferUrl } from "./kami-links.mjs";
 /**
  * Persist catalog snapshot + crawl runs under data/ (gitignored).
  * Explorer public snapshot: data/catalog/public.json (+ latest.json alias).
@@ -29,11 +30,13 @@ export function reclassifyOffer(offer, classify) {
   const title = offer.sourceTitle || "";
   const classifyFn = classify?.classifyTitle || classifyTitle;
   const legacyMap = classify?.LEGACY_PRODUCT_SLUG_MAP || LEGACY_PRODUCT_SLUG_MAP;
-  const { productSlug, warranty } = classifyFn(title, { price: offer.price, url: offer.url, category: offer.tags });
+  const url = normalizeKamiOfferUrl(offer);
+  const { productSlug, warranty } = classifyFn(title, { price: offer.price, url, category: offer.tags });
   const candidate = productSlug ? legacyMap[productSlug] || productSlug : null;
   const resolved = CATALOG_SLUGS.has(candidate) ? candidate : null;
   return {
     ...offer,
+    ...(url !== offer.url ? { url } : {}),
     productSlug: resolved || "other-product",
     warranty: warranty ?? offer.warranty,
     classified: Boolean(resolved),
