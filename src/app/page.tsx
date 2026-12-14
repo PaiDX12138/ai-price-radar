@@ -11,7 +11,7 @@ export const metadata: Metadata = {
 };
 
 type PageProps = {
-  searchParams: Promise<{ platform?: string; page?: string; type?: string; q?: string }>;
+  searchParams: Promise<{ platform?: string; page?: string; type?: string; q?: string; exclude?: string | string[] }>;
 };
 
 export default function Home({ searchParams }: PageProps) {
@@ -31,6 +31,7 @@ async function HomeBoard({ searchParams }: PageProps) {
       pageParam={params.page}
       typeParam={params.type}
       qParam={params.q}
+      excludeParam={params.exclude}
       basePath="/"
     />
   );

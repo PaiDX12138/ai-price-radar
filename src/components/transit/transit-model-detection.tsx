@@ -14,14 +14,15 @@ import { TransitModelMonitor } from "@/components/transit/transit-model-monitor"
 import type { TransitSiteView } from "@/lib/transit/view";
 
 /** Model availability is public source telemetry; identity checks remain unconnected. */
-export function TransitModelDetection({ site, family, query, catalog = site.modelCatalog }: { site: TransitSiteView; family: string; query: string; catalog?: TransitModelCatalog }) {
+export function TransitModelDetection({ site, family, query, catalog = site.modelCatalog, excluded }: { site: TransitSiteView; family: string; query: string; catalog?: TransitModelCatalog; excluded?: (text: string) => boolean }) {
   const [selectedByPlatform, setSelectedByPlatform] = useState<Record<string, string>>({});
   const samples = useMemo(() => transitTabs.filter((tab) => tab.id !== "all" && site.prices.some((price) => matchesTransitTab(price, tab.id))).map((tab) => {
-    const existing = site.prices.filter((price) => matchesTransitTab(price, tab.id)).map((price) => price.modelName ?? price.family);
+    const existing = site.prices.filter((price) => matchesTransitTab(price, tab.id) &&
+      !excluded?.([price.modelName, price.family].join(" ").toLowerCase())).map((price) => price.modelName ?? price.family);
     // The shared catalog supplies release dates/series; names without metadata use the stable version fallback.
     const models = orderTransitModels([...new Set(existing)].map(modelName => ({ modelName })), { catalog }).map(model => model.modelName!);
     return { ...tab, icon: "icon" in tab ? tab.icon : undefined, models };
-  }).filter((sample) => (family === "all" || family === sample.id) && [sample.label, ...sample.models].join(" ").toLowerCase().includes(query)), [site.prices, family, query, catalog]);
+  }).filter((sample) => sample.models.length && (family === "all" || family === sample.id) && [sample.label, ...sample.models].join(" ").toLowerCase().includes(query)), [site.prices, family, query, catalog, excluded]);
   return (
     <section className="min-w-0 space-y-3" aria-label="模型检测">
       <h2 className="text-sm font-semibold"><TextBand tone="violet">模型检测</TextBand></h2>

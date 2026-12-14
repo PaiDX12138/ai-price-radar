@@ -39,7 +39,7 @@ export function CatalogFilterChrome<T extends string = PlatformTabId>({
   return (
     <StickyPlatformFilter wide={wide} className={cn("mb-5 w-full", className)}>
       <PlatformTabs tabs={tabs} active={active} basePath={basePath} clientNavigation={clientNavigation} />
-      <CatalogToolbar deliveryTypes={deliveryTypes} searchPlaceholder={searchPlaceholder} searchLabel={searchLabel} />
+      <CatalogToolbar key={`${basePath}:${active}`} deliveryTypes={deliveryTypes} searchPlaceholder={searchPlaceholder} searchLabel={searchLabel} clientNavigation={clientNavigation} />
     </StickyPlatformFilter>
   );
 }

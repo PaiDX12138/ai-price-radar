@@ -27,7 +27,8 @@ export async function collectDujiao(source, options = {}) {
     const payload = await fetchJson(`${base}/api/v1/public/products`, {
       fetchImpl: options.fetchImpl,
     });
-    const products = Array.isArray(payload?.data) ? payload.data : [];
+    if (!Array.isArray(payload?.data)) throw new Error("Incomplete product list");
+    const products = payload.data;
     /** @type {any[]} */
     const offers = [];
 
@@ -49,16 +50,17 @@ export async function collectDujiao(source, options = {}) {
         const price = numberOrNull(sku?.price_amount ?? product.price_amount);
         if (!title || price === null) return;
 
-        const stockCount = numberOrNull(
-          sku?.auto_stock_available ??
-            sku?.manual_stock_available ??
-            product.auto_stock_available ??
-            product.manual_stock_available,
-        );
-        const isSoldOut = Boolean(sku?.is_sold_out ?? product.is_sold_out);
-        const stockStatus = String(sku?.stock_status || product.stock_status || "");
+        const inventory = sku ?? product;
+        const manual = (sku?.fulfillment_type ?? product.fulfillment_type) === "manual";
+        const count = numberOrNull(manual ? inventory.manual_stock_available ?? inventory.auto_stock_available
+          : inventory.auto_stock_available ?? inventory.manual_stock_available);
+        // A product-wide quantity is not the remaining quantity of each SKU.
+        const stockCount = Number.isSafeInteger(count) && count >= 0 ? count : null;
+        const isSoldOut = /^(true|1)$/i.test(String(sku?.is_sold_out ?? product.is_sold_out));
+        const stockStatus = String(inventory.stock_status || "").toLowerCase();
         const status =
-          isSoldOut || stockStatus === "out_of_stock" ? "out_of_stock" : statusFromStock(stockCount);
+          isSoldOut || stockStatus === "out_of_stock" || stockCount === 0 ? "out_of_stock"
+            : stockStatus === "low_stock" ? "low_stock" : statusFromStock(stockCount);
         const categoryName = localized(product.category?.name);
         const { productSlug, warranty, classified } = classifyCatalogTitle(title, { price, url: `${base}/products/${encodeURIComponent(String(product.slug || product.id))}`, category: categoryName });
 
@@ -70,7 +72,9 @@ export async function collectDujiao(source, options = {}) {
           price,
           listedPrice: price,
           status,
-          stockCount,
+          stockCount: status === "out_of_stock" ? 0 : stockCount,
+          ...(stockCount == null && !["in_stock", "low_stock", "out_of_stock"].includes(stockStatus) && !isSoldOut
+            ? { lifecycle: "pending", lifecycleReason: "unknown_stock" } : {}),
           url: `${base}/products/${encodeURIComponent(String(product.slug || product.id))}`,
           tags: compact([
             categoryName,

@@ -23,6 +23,7 @@ type OfficialPlanDetailProps = {
   channelCounts: Record<string, number>;
   /** URL 初始搜索词（客户端筛选 hydration） */
   q?: string;
+  exclude?: string | string[];
   monthlyPlanId?: string | null;
   annualPlanId?: string | null;
 };
@@ -54,6 +55,7 @@ export function OfficialPlanDetailView({
   channelOptions,
   channelCounts,
   q = "",
+  exclude,
   monthlyPlanId = null,
   annualPlanId = null,
 }: OfficialPlanDetailProps) {
@@ -175,6 +177,8 @@ export function OfficialPlanDetailView({
         </h2>
 
         <OfficialRegionQuotesSection
+          key={`${plan.id}:${channel}`}
+          initialExclude={exclude}
           planId={plan.id}
           everyRow={everyRow}
           channel={channel}

@@ -3,6 +3,28 @@
 
 @custom-variant dark (&:is(.dark *));
 
+/* Base UI keeps the portal mounted while these exit transitions finish. */
+.apr-drawer {
+  transition: transform 300ms cubic-bezier(.22, 1, .36, 1);
+}
+.apr-drawer:is([data-starting-style], [data-ending-style]) {
+  transform: translateX(100%);
+}
+.apr-drawer[data-ending-style] {
+  transition-duration: 210ms;
+  transition-timing-function: cubic-bezier(.4, 0, 1, 1);
+}
+.apr-drawer-overlay {
+  animation: none;
+  transition: opacity 210ms ease;
+}
+.apr-drawer-overlay:is([data-starting-style], [data-ending-style]) {
+  opacity: 0;
+}
+@media (prefers-reduced-motion: reduce) {
+  .apr-drawer, .apr-drawer-overlay { transition: none; }
+}
+
 @theme inline {
   --font-heading: var(--font-sans);
   --font-sans: var(--font-geist-sans), ui-sans-serif, system-ui, sans-serif;

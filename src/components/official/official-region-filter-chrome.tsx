@@ -19,6 +19,7 @@ type OfficialRegionFilterChromeProps = {
   tabs: OfficialRegionChannelTab[];
   /** 当前搜索词，切换渠道时保留 */
   q?: string;
+  exclude?: string[];
   billingPeriod: OfficialBillingPeriod;
   monthlyPlanId: string | null;
   annualPlanId: string | null;
@@ -27,11 +28,12 @@ type OfficialRegionFilterChromeProps = {
   searchSlot?: ReactNode;
 };
 
-function channelHref(planId: string, channel: string | null, q?: string) {
+function channelHref(planId: string, channel: string | null, q?: string, exclude?: string[]) {
   const base = `/official/${encodeURIComponent(planId)}`;
   const params = new URLSearchParams();
   if (channel) params.set("channel", channel);
   if (q?.trim()) params.set("q", q.trim());
+  for (const term of exclude ?? []) params.append("exclude", term);
   const qs = params.toString();
   return qs ? `${base}?${qs}` : base;
 }
@@ -85,6 +87,7 @@ export function OfficialRegionFilterChrome({
   channel,
   tabs,
   q = "",
+  exclude,
   billingPeriod,
   monthlyPlanId,
   annualPlanId,
@@ -93,7 +96,7 @@ export function OfficialRegionFilterChrome({
 }: OfficialRegionFilterChromeProps) {
   return (
     <StickyPlatformFilter className={cn("w-fit max-w-full", className)}>
-      <div className="flex w-fit max-w-full flex-col items-stretch">
+      <div className="flex w-[min(46rem,calc(100vw-4rem))] max-w-full flex-col items-stretch">
         <div
           role="tablist"
           aria-label="价格渠道"
@@ -104,7 +107,7 @@ export function OfficialRegionFilterChrome({
             return (
               <Link
                 key={tab.id ?? "all"}
-                href={channelHref(planId, tab.id, q)}
+                href={channelHref(planId, tab.id, q, exclude)}
                 scroll={false}
                 role="tab"
                 aria-selected={selected}
@@ -124,7 +127,7 @@ export function OfficialRegionFilterChrome({
             );
           })}
         </div>
-        <div className="flex w-full min-w-0 items-center gap-1.5 px-0.5 pt-0.5">
+        <div className="flex w-full min-w-0 flex-col items-stretch gap-1.5 px-0.5 pt-0.5 sm:flex-row sm:items-center">
           {searchSlot ?? <OfficialRegionSearch className="min-w-0 flex-1" />}
           <OfficialBillingPeriodSwitch
             active={billingPeriod}
@@ -132,6 +135,7 @@ export function OfficialRegionFilterChrome({
             annualPlanId={annualPlanId}
             channel={channel}
             q={q}
+            exclude={exclude}
           />
         </div>
       </div>

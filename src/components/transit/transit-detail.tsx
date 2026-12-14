@@ -4,6 +4,7 @@ import { memo, useEffect, useLayoutEffect, useMemo, useRef, type ReactNode } fro
 import Image from "next/image";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
+import { exclusionTest, parseExclusions } from "@/lib/catalog/exclusions";
 import { ArrowLeft, ChevronRight, Layers3, ShieldCheck, Clock3 } from "lucide-react";
 import { Card, CardHeader, CardTitle, CardContent } from "@/components/ui/card";
 import { buttonVariants } from "@/components/ui/button-variants";
@@ -55,7 +56,13 @@ export function TransitDetail({ site }: { site: TransitDemo }) {
   const group = liveParams.get("type");
   const groupNames = useMemo(() => [...new Set(quotes.map((quote) => quote.group))], [quotes]);
   const query = (liveParams.get("q") ?? "").trim().toLowerCase();
-  const rows = useMemo(() => quotes.filter((q) => matchesTransitTab({ family: q.family, modelName: q.model, category: q.category }, active) && (!group || !groupNames.includes(group) || q.group === group) && [q.model, q.family, q.group].join(" ").toLowerCase().includes(query)), [quotes, active, group, groupNames, query]);
+  const excluded = useMemo(() => exclusionTest(parseExclusions(liveParams.getAll("exclude"))), [liveParams]);
+  const searchText = useMemo(() => quotes.map(q => [q.model, q.family, q.group].join(" ").toLowerCase()), [quotes]);
+  const rows = useMemo(() => quotes.filter((q, i) =>
+    matchesTransitTab({ family: q.family, modelName: q.model, category: q.category }, active) &&
+    (!group || !groupNames.includes(group) || q.group === group) &&
+    searchText[i].includes(query) && !excluded(searchText[i])
+  ), [quotes, active, group, groupNames, query, searchText, excluded]);
 
   const modelGroups = useMemo(() => {
     const grouped = new Map<string, { name: string; quotes: TransitDetailQuote[] }>();
@@ -125,7 +132,7 @@ export function TransitDetail({ site }: { site: TransitDemo }) {
         />
       </section>
       <TransitInfrastructure items={site.infrastructure} />
-      <MemoTransitModelDetection site={site} family={active} query={query} catalog={site.modelCatalog} />
+      <MemoTransitModelDetection site={site} family={active} query={query} catalog={site.modelCatalog} excluded={excluded} />
     </div>
   );
 }

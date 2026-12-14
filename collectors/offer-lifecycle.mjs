@@ -3,20 +3,41 @@ export function reconcileOffers(previous, incoming, { complete = false, at = new
   const key = (offer) => offer.id || offer.url;
   const next = new Map(incoming.map((offer) => [key(offer), { ...offer, lifecycle: offer.lifecycle || "active" }]));
   for (const old of previous) {
-    if (next.has(key(old))) continue;
-    next.set(key(old), complete && old.lifecycle !== "delisted" ? { ...old, lifecycle: "pending", lifecycleReason: "missing_from_complete_list", missingSince: old.missingSince || at } : old);
+    const current = next.get(key(old));
+    const verification = current?.lifecycleReason === "detail_unconfirmed";
+    if (current && !verification) {
+      // Late batches cannot revert a more recent observation.
+      if (Date.parse(current.capturedAt) < Date.parse(old.capturedAt)) next.set(key(old), old);
+      continue;
+    }
+    if (!complete || old.lifecycle === "delisted") {
+      next.set(key(old), old);
+      continue;
+    }
+    const since = old.missingSince || at;
+    const misses = (old.completeMisses || 0) + 1;
+    const confirmed = misses >= 2 && Date.parse(at) - Date.parse(since) >= 30 * 60_000;
+    next.set(key(old), {
+      ...old, ...(verification ? { lastVerifiedAt: current.lastVerifiedAt } : {}),
+      lifecycle: confirmed ? "delisted" : "pending",
+      lifecycleReason: confirmed ? "repeated_complete_absence" : "missing_from_complete_list",
+      missingSince: since, completeMisses: misses,
+      ...(confirmed ? { delistedAt: at } : {}),
+    });
   }
   return [...next.values()];
 }
 
 /** Bounded public-detail checks for missing ShopApi goods; network failures are not delisting. */
-export async function verifyMissingShopApiOffers(previous, result, { fetchImpl = fetch, limit = 3 } = {}) {
+export async function verifyMissingShopApiOffers(previous, result, { fetchImpl = fetch, limit = 3, remainingMs = () => Infinity } = {}) {
   if (!result.ok || result.collectionComplete !== true || !result.resolvedBase || result.withdrawDisplay) return;
   const seen = new Set(result.offers.map((offer) => offer.id));
   const base = new URL(result.resolvedBase);
   const candidates = previous.filter((offer) => !seen.has(offer.id) && offer.lifecycle !== "delisted")
     .sort((a, b) => String(a.lastVerifiedAt || "").localeCompare(String(b.lastVerifiedAt || ""))).slice(0, limit);
   for (const old of candidates) {
+    // A supplementary check must never consume the entire list's time budget.
+    if (remainingMs() < 12000) break;
     let url;
     try { url = new URL(old.url); } catch { continue; }
     const goodsKey = url.pathname.match(/^\/item\/([a-zA-Z0-9_-]+)$/)?.[1];
@@ -34,7 +55,7 @@ export async function verifyMissingShopApiOffers(previous, result, { fetchImpl =
         if (body.code === 0 && /商品(?:未上架|已下架|不存在|已删除)/.test(String(body.msg || ""))) { lifecycle = "delisted"; reason = String(body.msg); }
       }
     } catch { /* Timeout, authentication and WAF failures are inconclusive. */ }
-    result.offers.push({ ...old, lifecycle, lifecycleReason: reason, lastVerifiedAt: at, ...(lifecycle === "delisted" ? { delistedAt: at } : {}) });
+    result.offers.push({ ...old, lastSeenAt: old.lastSeenAt || old.capturedAt, lifecycle, lifecycleReason: reason, lastVerifiedAt: at, ...(lifecycle === "delisted" ? { delistedAt: at } : {}) });
     await new Promise((resolve) => setTimeout(resolve, 300));
   }
 }

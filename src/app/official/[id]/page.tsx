@@ -26,7 +26,7 @@ import {
 
 type PageProps = {
   params: Promise<{ id: string }>;
-  searchParams: Promise<{ page?: string; channel?: string; q?: string }>;
+  searchParams: Promise<{ page?: string; channel?: string; q?: string; exclude?: string | string[] }>;
 };
 
 /** 渠道固定展示顺序：官网直购 → iOS App Store */
@@ -137,6 +137,7 @@ async function OfficialPlanDetail({ params, searchParams }: PageProps) {
       channelOptions={channelOptions}
       channelCounts={channelCounts}
       q={q}
+      exclude={sp.exclude}
       monthlyPlanId={monthlyPlanId}
       annualPlanId={annualPlanId}
     />

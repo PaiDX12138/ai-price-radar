@@ -9,6 +9,7 @@ type OfficialBillingPeriodSwitchProps = {
   /** 切换套餐时保留渠道 / 搜索 */
   channel?: string | null;
   q?: string;
+  exclude?: string[];
   className?: string;
 };
 
@@ -16,11 +17,13 @@ function planHref(
   planId: string,
   channel?: string | null,
   q?: string,
+  exclude?: string[],
 ): string {
   const base = `/official/${encodeURIComponent(planId)}`;
   const params = new URLSearchParams();
   if (channel) params.set("channel", channel);
   if (q?.trim()) params.set("q", q.trim());
+  for (const term of exclude ?? []) params.append("exclude", term);
   const qs = params.toString();
   return qs ? `${base}?${qs}` : base;
 }
@@ -34,6 +37,7 @@ export function OfficialBillingPeriodSwitch({
   annualPlanId,
   channel = null,
   q = "",
+  exclude,
   className,
 }: OfficialBillingPeriodSwitchProps) {
   const items: Array<{
@@ -80,7 +84,7 @@ export function OfficialBillingPeriodSwitch({
         return (
           <Link
             key={item.period}
-            href={planHref(item.planId, channel, q)}
+            href={planHref(item.planId, channel, q, exclude)}
             scroll={false}
             role="tab"
             aria-selected={selected}

@@ -15,6 +15,7 @@ import {
   parseCatalogPage,
 } from "@/lib/catalog/pagination";
 import { parsePlatformTab } from "@/lib/catalog/queries";
+import { parseExclusions } from "@/lib/catalog/exclusions";
 import type { PlatformTabId } from "@/lib/catalog/types";
 import {
   hasEmailPlatformData,
@@ -30,7 +31,7 @@ export const metadata: Metadata = {
 };
 
 type PageProps = {
-  searchParams: Promise<{ platform?: string; type?: string; q?: string; page?: string }>;
+  searchParams: Promise<{ platform?: string; type?: string; q?: string; page?: string; exclude?: string | string[] }>;
 };
 
 function parseOfficialPlatformTab(value: string | undefined): PlatformTabId {
@@ -52,6 +53,7 @@ async function OfficialBoard({ searchParams }: PageProps) {
   const params = await searchParams;
   const platform = parseOfficialPlatformTab(params.platform);
   const q = params.q?.trim() || undefined;
+  const exclude = parseExclusions(params.exclude);
   const tabs = getOfficialPlatformTabs();
 
   const isEmail = platform === "email";
@@ -69,11 +71,12 @@ async function OfficialBoard({ searchParams }: PageProps) {
     ? listOfficialProductCards({
         platform: platform === "all" ? "all" : platform,
         q,
+        exclude,
       })
     : [];
   const emailProducts =
-    isEmail || platform === "all" ? listEmailTypeCards({ q }) : [];
-  const smsProducts = isSms || platform === "all" ? listSmsTypeCards({ q }) : [];
+    isEmail || platform === "all" ? listEmailTypeCards({ q, exclude }) : [];
+  const smsProducts = isSms || platform === "all" ? listSmsTypeCards({ q, exclude }) : [];
 
   type ListItem =
     | { kind: "plan"; key: string; product: (typeof planProducts)[number] }
@@ -186,6 +189,7 @@ async function OfficialBoard({ searchParams }: PageProps) {
         totalPages={totalPages}
         totalItems={totalItems}
         q={q}
+        exclude={exclude}
       />
       <SiteSponsors />
     </div>

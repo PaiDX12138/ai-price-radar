@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useTransition } from "react";
+import { useEffect, useRef, useState, useTransition } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { Search } from "lucide-react";
 import { Input } from "@/components/ui/input";
@@ -11,10 +11,9 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import {
-  buildSearchHref,
-  useDebouncedUrlQuery,
-} from "@/lib/hooks/use-debounced-url-query";
+import { ExclusionFilter } from "./exclusion-filter";
+import { parseExclusions } from "@/lib/catalog/exclusions";
+import { navigateTransitFilter } from "@/lib/transit/use-page-search";
 import { cn } from "@/lib/utils";
 
 const TYPE_ALL = "__all__";
@@ -30,61 +29,91 @@ type CatalogToolbarProps = {
   className?: string;
   searchPlaceholder?: string;
   searchLabel?: string;
+  clientNavigation?: boolean;
 };
 
-/** Type select + narrow search; URL-driven (type, q). Resets page on change. */
-export function CatalogToolbar({ deliveryTypes, className, searchPlaceholder = "搜索商品 / 类型 / 标题", searchLabel = "搜索商品" }: CatalogToolbarProps) {
+function readFilters(params: Pick<URLSearchParams, "get" | "getAll">) {
+  return { type: params.get("type") ?? "", q: params.get("q") ?? "", exclude: parseExclusions(params.getAll("exclude")) };
+}
+
+export function CatalogToolbar({ deliveryTypes, className, searchPlaceholder = "搜索商品 / 类型 / 标题", searchLabel = "搜索商品", clientNavigation }: CatalogToolbarProps) {
   const router = useRouter();
   const pathname = usePathname() || "/";
   const searchParams = useSearchParams();
-  const [, startTransition] = useTransition();
-
-  const typeParam = searchParams.get("type") ?? "";
-  const paramsKey = searchParams.toString();
-
-  const typeValue = useMemo(() => {
-    if (typeParam && deliveryTypes.includes(typeParam)) return typeParam;
-    return TYPE_ALL;
-  }, [typeParam, deliveryTypes]);
-
-  const query = useDebouncedUrlQuery({ param: "q", delayMs: 400 });
-
-  useEffect(() => {
-    if (typeParam && !deliveryTypes.includes(typeParam)) {
-      startTransition(() => {
-        router.replace(
-          buildSearchHref(pathname, new URLSearchParams(paramsKey), {
-            type: null,
-          }),
-          { scroll: false },
-        );
+  const [pending, startTransition] = useTransition();
+  const [filters, setFilters] = useState(() => readFilters(searchParams));
+  const [observed, setObserved] = useState(searchParams.toString());
+  const timer = useRef<number | undefined>(undefined);
+  const composing = useRef(false);
+  const typeValue = deliveryTypes.includes(filters.type) ? filters.type : TYPE_ALL;
+  // A same-platform reset link can update the URL without remounting this toolbar.
+  const current = searchParams.toString();
+  if (!pending && observed !== current) {
+    setObserved(current);
+    const before = readFilters(new URLSearchParams(observed));
+    const next = readFilters(searchParams);
+    if (JSON.stringify(before) !== JSON.stringify(next)) {
+      setFilters({
+        ...next,
+        // Keep text typed while an older navigation was still in flight.
+        q: filters.q.trim() !== before.q.trim() && filters.q.trim() !== next.q.trim() ? filters.q : next.q,
       });
     }
-  }, [typeParam, deliveryTypes, pathname, router, paramsKey, startTransition]);
+  }
+
+  useEffect(() => {
+    const restore = () => {
+      window.clearTimeout(timer.current);
+      setFilters(readFilters(new URLSearchParams(window.location.search)));
+    };
+    window.addEventListener("popstate", restore);
+    return () => {
+      window.clearTimeout(timer.current);
+      window.removeEventListener("popstate", restore);
+    };
+  }, []);
+
+  // Commit the entire draft together: fast tag edits cannot overwrite a pending text search.
+  function update(patch: Partial<typeof filters>, debounce = false) {
+    const next = { ...filters, ...patch };
+    setFilters(next);
+    window.clearTimeout(timer.current);
+    if (composing.current) return;
+    const commit = () => {
+      const params = new URLSearchParams(window.location.search);
+      params.delete("page");
+      if (next.q.trim()) params.set("q", next.q.trim());
+      else params.delete("q");
+      if (deliveryTypes.includes(next.type)) params.set("type", next.type);
+      else params.delete("type");
+      params.delete("exclude");
+      for (const term of next.exclude) params.append("exclude", term);
+      const href = pathname + (params.size ? "?" + params.toString() : "");
+      startTransition(() => {
+        if (clientNavigation) navigateTransitFilter(href, true);
+        else router.replace(href, { scroll: false });
+      });
+    };
+    if (debounce) timer.current = window.setTimeout(commit, 180);
+    else commit();
+  }
 
   return (
     <div
       data-slot="catalog-toolbar"
+      aria-busy={pending}
       className={cn(
-        "flex w-full min-w-0 flex-nowrap items-center gap-2 px-0.5 pt-0.5",
+        "flex w-full min-w-0 flex-wrap items-center gap-2 px-0.5 pt-0.5 sm:flex-nowrap",
         className,
       )}
     >
       <Select
         value={typeValue}
         onValueChange={(value) => {
-          const next = !value || value === TYPE_ALL ? null : String(value);
-          startTransition(() => {
-            router.replace(
-              buildSearchHref(pathname, new URLSearchParams(paramsKey), {
-                type: next,
-              }),
-              { scroll: false },
-            );
-          });
+          update({ type: !value || value === TYPE_ALL ? "" : String(value) });
         }}
       >
-        <SelectTrigger size="sm" className="w-[7rem] shrink-0 bg-background/40">
+        <SelectTrigger size="sm" className="w-20 shrink-0 bg-background/40 sm:w-[7rem]">
           <SelectValue placeholder="全部">
             {(value: string | null) => typeLabel(value ?? TYPE_ALL)}
           </SelectValue>
@@ -105,10 +134,10 @@ export function CatalogToolbar({ deliveryTypes, className, searchPlaceholder = "
           aria-hidden
         />
         <Input
-          value={query.value}
-          onChange={query.onChange}
-          onCompositionStart={query.onCompositionStart}
-          onCompositionEnd={query.onCompositionEnd}
+          value={filters.q}
+          onChange={e => update({ q: e.target.value }, true)}
+          onCompositionStart={() => { composing.current = true; window.clearTimeout(timer.current); }}
+          onCompositionEnd={e => { composing.current = false; update({ q: e.currentTarget.value }, true); }}
           placeholder={searchPlaceholder}
           aria-label={searchLabel}
           autoComplete="off"
@@ -116,6 +145,7 @@ export function CatalogToolbar({ deliveryTypes, className, searchPlaceholder = "
           className="h-7 w-full bg-background/40 pr-2 pl-7 text-xs"
         />
       </div>
+      <ExclusionFilter terms={filters.exclude} onChange={exclude => update({ exclude })} />
     </div>
   );
 }

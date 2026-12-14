@@ -32,6 +32,7 @@ type CatalogPaginationProps = {
   totalItems: number;
   type?: string;
   q?: string;
+  exclude?: string[];
 };
 
 type ListPaginationProps = {
@@ -125,6 +126,7 @@ export function CatalogPagination({
   totalItems,
   type,
   q,
+  exclude,
 }: CatalogPaginationProps) {
   return (
     <ListPagination
@@ -132,31 +134,19 @@ export function CatalogPagination({
       totalPages={totalPages}
       totalItems={totalItems}
       itemLabel="个商品"
-      hrefForPage={(p) => hrefForCatalog(basePath, { platform, page: p, type, q })}
+      hrefForPage={(p) => hrefForCatalog(basePath, { platform, page: p, type, q, exclude })}
     />
   );
 }
 
 type OfficialListPaginationProps = {
+  exclude?: string[];
   platform: PlatformTabId;
   page: number;
   totalPages: number;
   totalItems: number;
   q?: string;
 };
-
-function hrefForOfficialList(opts: {
-  platform: PlatformTabId;
-  q?: string;
-  page?: number;
-}): string {
-  const params = new URLSearchParams();
-  if (opts.platform !== "all") params.set("platform", opts.platform);
-  if (opts.q) params.set("q", opts.q);
-  if (opts.page && opts.page > 1) params.set("page", String(opts.page));
-  const qs = params.toString();
-  return qs ? `/official?${qs}` : "/official";
-}
 
 /** 官网定价列表分页（可序列化 props，供 Server Component 使用）。 */
 export function OfficialListPagination({
@@ -165,6 +155,7 @@ export function OfficialListPagination({
   totalPages,
   totalItems,
   q,
+  exclude,
 }: OfficialListPaginationProps) {
   return (
     <ListPagination
@@ -172,12 +163,13 @@ export function OfficialListPagination({
       totalPages={totalPages}
       totalItems={totalItems}
       itemLabel="个标准套餐"
-      hrefForPage={(p) => hrefForOfficialList({ platform, q, page: p })}
+      hrefForPage={(p) => hrefForCatalog("/official", { platform, q, page: p, exclude })}
     />
   );
 }
 
 type OfficialDetailPaginationProps = {
+  exclude?: string[];
   planId: string;
   page: number;
   totalPages: number;
@@ -198,6 +190,7 @@ export function OfficialDetailPagination({
   totalItems,
   channel,
   q,
+  exclude,
   onPageClick,
 }: OfficialDetailPaginationProps) {
   const base = `/official/${encodeURIComponent(planId)}`;
@@ -211,6 +204,7 @@ export function OfficialDetailPagination({
         const params = new URLSearchParams();
         if (channel) params.set("channel", channel);
         if (q?.trim()) params.set("q", q.trim());
+        for (const term of exclude ?? []) params.append("exclude", term);
         if (p > 1) params.set("page", String(p));
         const qs = params.toString();
         return qs ? `${base}?${qs}` : base;

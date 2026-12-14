@@ -1,5 +1,6 @@
 import { CardCornerArrow } from "@/components/catalog/card-corner-arrow";
 import Link from "next/link";
+import Image from "next/image";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import {
@@ -22,14 +23,15 @@ type ProductCardProps = {
   product: ProductSummary;
   /** 列表页搜索词，带入详情「搜索渠道 / 标题」 */
   q?: string;
+  exclude?: string[];
 };
 
 /** Summary card — title links to detail; shop name is a sibling external link (no nested anchors). */
-export function ProductCard({ product, q }: ProductCardProps) {
-  const qTrim = q?.trim() || "";
-  const href = qTrim
-    ? `/products/${product.slug}?q=${encodeURIComponent(qTrim)}`
-    : `/products/${product.slug}`;
+export function ProductCard({ product, q, exclude }: ProductCardProps) {
+  const params = new URLSearchParams();
+  if (q?.trim()) params.set("q", q.trim());
+  for (const term of exclude ?? []) params.append("exclude", term);
+  const href = `/products/${product.slug}` + (params.size ? "?" + params.toString() : "");
   const sourcePlatformId = product.lowestSourcePlatform
     ? resolveSourcePlatform(product.lowestSourcePlatform, product.lowestSourceHost ?? undefined)
     : null;
@@ -81,7 +83,7 @@ export function ProductCard({ product, q }: ProductCardProps) {
                   {product.slug.startsWith("x-twitter-") ? (
                     <>
                       {/* X 订阅档挂 Grok 页，角标用 X logo */}
-                      <img
+                      <Image
                         src="/brands/x.svg"
                         alt=""
                         width={12}

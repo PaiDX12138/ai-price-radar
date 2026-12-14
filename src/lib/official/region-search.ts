@@ -22,9 +22,10 @@ export function englishCountryName(countryCode: string): string {
 export function matchRegionQuery(
   row: OfficialRegionPrice,
   rawQuery: string,
+  excluded?: (text: string) => boolean,
 ): boolean {
   const q = rawQuery.trim().toLowerCase();
-  if (!q) return true;
+  if (!q && !excluded) return true;
   const storefront =
     row.storefrontId?.trim() || storefrontIdForCountry(row.countryCode) || "";
   const code = row.countryCode.toUpperCase();
@@ -47,7 +48,7 @@ export function matchRegionQuery(
     .filter(Boolean)
     .join(" ")
     .toLowerCase();
-  return hay.includes(q);
+  return hay.includes(q) && !excluded?.(hay);
 }
 
 /** 详情页渠道 Tab 文案（与卡网筛选栏口径一致）。 */

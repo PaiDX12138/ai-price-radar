@@ -10,6 +10,8 @@ import {
   type CompositionEvent,
 } from "react";
 import { Search } from "lucide-react";
+import { ExclusionFilter } from "@/components/catalog/exclusion-filter";
+import { exclusionTest, parseExclusions } from "@/lib/catalog/exclusions";
 import { OfficialDetailPagination } from "@/components/catalog/catalog-pagination";
 import { OFFICIAL_REGIONS_PAGE_SIZE } from "@/lib/catalog/pagination";
 import { OfficialRegionFilterChrome } from "@/components/official/official-region-filter-chrome";
@@ -30,6 +32,7 @@ type OfficialRegionQuotesSectionProps = {
   channelCounts: Record<string, number>;
   /** 首屏 URL 上的 q（仅 hydration） */
   initialQ?: string;
+  initialExclude?: string | string[];
   billingPeriod: OfficialBillingPeriod;
   monthlyPlanId: string | null;
   annualPlanId: string | null;
@@ -38,12 +41,14 @@ type OfficialRegionQuotesSectionProps = {
 };
 
 /** 用 history.replaceState 同步 q/page，避免 Next 软导航 → Suspense 重挂载打断输入。 */
-function syncUrlQuery(patch: { q?: string; page?: number }) {
+function syncUrlQuery(patch: { q?: string; page?: number; exclude: string[] }) {
   if (typeof window === "undefined") return;
   const url = new URL(window.location.href);
   const q = patch.q?.trim() ?? "";
   if (q) url.searchParams.set("q", q);
   else url.searchParams.delete("q");
+  url.searchParams.delete("exclude");
+  for (const term of patch.exclude) url.searchParams.append("exclude", term);
   if (patch.page != null && patch.page > 1) {
     url.searchParams.set("page", String(patch.page));
   } else {
@@ -67,6 +72,7 @@ export function OfficialRegionQuotesSection({
   channelOptions,
   channelCounts,
   initialQ = "",
+  initialExclude,
   billingPeriod,
   monthlyPlanId,
   annualPlanId,
@@ -74,10 +80,9 @@ export function OfficialRegionQuotesSection({
   usCny,
 }: OfficialRegionQuotesSectionProps) {
   const [qDraft, setQDraft] = useState(initialQ);
+  const [exclude, setExclude] = useState(() => parseExclusions(initialExclude));
   const [page, setPage] = useState(1);
   const composingRef = useRef(false);
-  const qDraftRef = useRef(qDraft);
-  qDraftRef.current = qDraft;
 
   const channelTabs = useMemo(
     () => [
@@ -95,9 +100,10 @@ export function OfficialRegionQuotesSection({
       ? everyRow.filter((row) => row.channel === channel)
       : everyRow;
     const q = qDraft.trim();
-    if (!q) return base;
-    return base.filter((row) => matchRegionQuery(row, q));
-  }, [everyRow, channel, qDraft]);
+    if (!q && !exclude.length) return base;
+    const excluded = exclusionTest(exclude);
+    return base.filter((row) => matchRegionQuery(row, q, excluded));
+  }, [everyRow, channel, qDraft, exclude]);
 
   const totalItems = filtered.length;
   const totalPages = Math.max(1, Math.ceil(totalItems / OFFICIAL_REGIONS_PAGE_SIZE));
@@ -107,26 +113,18 @@ export function OfficialRegionQuotesSection({
     safePage * OFFICIAL_REGIONS_PAGE_SIZE,
   );
 
-  // 搜索变化回到第 1 页
-  useEffect(() => {
-    setPage(1);
-  }, [qDraft, channel]);
-
-  useEffect(() => {
-    if (page !== safePage) setPage(safePage);
-  }, [page, safePage]);
-
   // 防抖同步 URL（组合期跳过）
   useEffect(() => {
     if (composingRef.current) return;
     const handle = window.setTimeout(() => {
       if (composingRef.current) return;
-      syncUrlQuery({ q: qDraftRef.current, page: safePage });
-    }, 400);
+      syncUrlQuery({ q: qDraft, page: safePage, exclude });
+    }, 180);
     return () => window.clearTimeout(handle);
-  }, [qDraft, safePage]);
+  }, [qDraft, safePage, exclude]);
 
   const onChange = useCallback((e: ChangeEvent<HTMLInputElement>) => {
+    setPage(1);
     setQDraft(e.target.value);
   }, []);
 
@@ -143,9 +141,9 @@ export function OfficialRegionQuotesSection({
     (next: number) => {
       const p = Math.min(Math.max(1, next), totalPages);
       setPage(p);
-      syncUrlQuery({ q: qDraftRef.current, page: p });
+      syncUrlQuery({ q: qDraft, page: p, exclude });
     },
-    [totalPages],
+    [totalPages, qDraft, exclude],
   );
 
   return (
@@ -155,26 +153,30 @@ export function OfficialRegionQuotesSection({
         channel={channel}
         tabs={channelTabs}
         q={qDraft}
+        exclude={exclude}
         billingPeriod={billingPeriod}
         monthlyPlanId={monthlyPlanId}
         annualPlanId={annualPlanId}
         searchSlot={
-          <div className="relative min-w-0 flex-1 px-0.5 pt-0.5">
-            <Search
-              className="pointer-events-none absolute top-1/2 left-3 size-3.5 -translate-y-1/2 text-muted-foreground"
-              aria-hidden
-            />
-            <Input
-              value={qDraft}
-              onChange={onChange}
-              onCompositionStart={onCompositionStart}
-              onCompositionEnd={onCompositionEnd}
-              placeholder="搜索国家中文 / 英文 / 编号"
-              aria-label="搜索地区"
-              autoComplete="off"
-              spellCheck={false}
-              className={cn("h-8 w-full bg-background/40 pr-2 pl-8 text-xs")}
-            />
+          <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2 sm:flex-nowrap">
+            <div className="relative min-w-0 flex-1 px-0.5 pt-0.5">
+              <Search
+                className="pointer-events-none absolute top-1/2 left-3 size-3.5 -translate-y-1/2 text-muted-foreground"
+                aria-hidden
+              />
+              <Input
+                value={qDraft}
+                onChange={onChange}
+                onCompositionStart={onCompositionStart}
+                onCompositionEnd={onCompositionEnd}
+                placeholder="搜索国家中文 / 英文 / 编号"
+                aria-label="搜索地区"
+                autoComplete="off"
+                spellCheck={false}
+                className={cn("h-8 w-full bg-background/40 pr-2 pl-8 text-xs")}
+              />
+            </div>
+            <ExclusionFilter terms={exclude} onChange={terms => { setPage(1); setExclude(terms); }} />
           </div>
         }
       />
@@ -199,6 +201,7 @@ export function OfficialRegionQuotesSection({
         totalItems={totalItems}
         channel={channel}
         q={qDraft}
+        exclude={exclude}
         onPageClick={goPage}
       />
     </div>

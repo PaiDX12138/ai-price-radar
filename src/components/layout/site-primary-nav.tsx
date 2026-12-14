@@ -78,7 +78,7 @@ export function SitePrimaryNav({ className }: { className?: string }) {
         aria-label="板块"
         className={cn(
           "h-12 gap-0.5 rounded-none bg-transparent p-0",
-          "group-data-horizontal/tabs:h-12",
+          "group-data-[orientation=horizontal]/tabs:h-12",
         )}
       >
         {NAV.map((item) => {
@@ -92,14 +92,14 @@ export function SitePrimaryNav({ className }: { className?: string }) {
                 if (item.id === value) navigateHome(item.href);
               }}
               className={cn(
-                "h-12 gap-1.5 rounded-none border-0 px-2 sm:px-3",
+                "h-12 gap-1.5 rounded-none border-0 px-1 min-[420px]:px-2 sm:px-3",
                 "text-[13px] leading-none tracking-tight",
                 "font-medium text-muted-foreground",
                 "hover:text-foreground",
                 "focus-visible:border-transparent focus-visible:outline-none focus-visible:ring-0 focus-visible:bg-accent/60",
                 "data-active:bg-transparent data-active:font-semibold data-active:text-foreground data-active:shadow-none",
                 "dark:data-active:bg-transparent dark:data-active:text-foreground",
-                "group-data-horizontal/tabs:after:inset-x-3 group-data-horizontal/tabs:after:bottom-0 group-data-horizontal/tabs:after:h-0.5",
+                "group-data-[orientation=horizontal]/tabs:after:inset-x-3 group-data-[orientation=horizontal]/tabs:after:bottom-0 group-data-[orientation=horizontal]/tabs:after:h-0.5",
                 "after:rounded-full after:bg-foreground after:opacity-0",
                 "group-data-[variant=line]/tabs-list:data-active:after:opacity-100",
                 "[&_svg]:size-3.5 [&_svg]:opacity-70",

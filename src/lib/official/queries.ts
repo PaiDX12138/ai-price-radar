@@ -1,3 +1,4 @@
+import { exclusionTest } from "@/lib/catalog/exclusions";
 import "server-only";
 
 import {
@@ -113,10 +114,11 @@ export function hasOfficialData(): boolean {
  * 套餐汇总（配置顺序）。搜索覆盖：套餐名 / 平台 / 产品族 / 全部地区名与代码。
  */
 export function listOfficialPlanSummaries(
-  opts: { platform?: string; q?: string } = {},
+  opts: { platform?: string; q?: string; exclude?: string[] } = {},
 ): OfficialPlanSummary[] {
   const platform =
     opts.platform && opts.platform !== "all" ? opts.platform : null;
+  const excluded = exclusionTest(opts.exclude);
   const needle = opts.q?.trim().toLowerCase() || "";
   const snapshot = loadOfficialSnapshot();
   if (!snapshot) return [];
@@ -126,7 +128,7 @@ export function listOfficialPlanSummaries(
       if (platform && s.catalogPlatform !== platform && s.appSlug !== platform) {
         return false;
       }
-      if (!needle) return true;
+      if (!needle && !opts.exclude?.length) return true;
       const regions = regionRowsForPlan(s.id);
       const hay = [
         s.label,
@@ -140,14 +142,14 @@ export function listOfficialPlanSummaries(
         .filter(Boolean)
         .join(" ")
         .toLowerCase();
-      return hay.includes(needle);
+      return hay.includes(needle) && !excluded(hay);
     })
     .map(withDisplaySummary);
 }
 
 /** 列表卡：按产品族（family）合并月付 / 年付。 */
 export function listOfficialProductCards(
-  opts: { platform?: string; q?: string } = {},
+  opts: { platform?: string; q?: string; exclude?: string[] } = {},
 ): OfficialProductCard[] {
   const plans = listOfficialPlanSummaries(opts);
   const order: string[] = [];

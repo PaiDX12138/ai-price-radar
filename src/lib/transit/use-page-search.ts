@@ -30,7 +30,8 @@ export function navigateTransitGroupPage(href: string) {
 }
 
 /** Client-only filter navigation for a detail view whose complete quote set is already loaded. */
-export function navigateTransitFilter(href: string) {
-  window.history.pushState(null, "", `${href}${window.location.hash}`);
+export function navigateTransitFilter(href: string, replace = false) {
+  if (replace) window.history.replaceState(null, "", `${href}${window.location.hash}`);
+  else window.history.pushState(null, "", `${href}${window.location.hash}`);
   window.dispatchEvent(new Event(PAGE_CHANGE));
 }

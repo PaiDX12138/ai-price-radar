@@ -1,3 +1,4 @@
+import { exclusionTest } from "@/lib/catalog/exclusions";
 import "server-only";
 
 import { loadEmailPlatformsSnapshot } from "@/lib/email-platforms/snapshot";
@@ -72,9 +73,10 @@ function toCard(
 }
 
 /** 列表卡：按 types.json 顺序。 */
-export function listEmailTypeCards(opts: { q?: string } = {}): EmailTypeCard[] {
+export function listEmailTypeCards(opts: { q?: string; exclude?: string[] } = {}): EmailTypeCard[] {
   const snap = loadEmailPlatformsSnapshot();
   if (!snap) return [];
+  const excluded = exclusionTest(opts.exclude);
   const needle = opts.q?.trim().toLowerCase() || "";
   const updatedAt = snap.capturedAt || snap.generatedAt || null;
   const { quotes, fxRate, fxDate } = withLiveFx(snap.quotes);
@@ -82,7 +84,7 @@ export function listEmailTypeCards(opts: { q?: string } = {}): EmailTypeCard[] {
   return snap.types
     .map((t) => toCard(t, quotes, updatedAt, fxRate, fxDate))
     .filter((card) => {
-      if (!needle) return true;
+      if (!needle && !opts.exclude?.length) return true;
       const hay = [
         card.label,
         card.summary,
@@ -92,7 +94,7 @@ export function listEmailTypeCards(opts: { q?: string } = {}): EmailTypeCard[] {
         .filter(Boolean)
         .join(" ")
         .toLowerCase();
-      return hay.includes(needle);
+      return hay.includes(needle) && !excluded(hay);
     });
 }
 

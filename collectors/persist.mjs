@@ -2,10 +2,11 @@ import { reconcileOffers } from "./offer-lifecycle.mjs";
 import { normalizeKamiOfferUrl } from "./kami-links.mjs";
 /**
  * Persist catalog snapshot + crawl runs under data/ (gitignored).
- * Explorer public snapshot: data/catalog/public.json (+ latest.json alias).
+ * Worker: data/catalog/public.json for display, latest.json for reconciliation.
  */
 import { execFileSync } from "node:child_process";
-import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { classifyTitle, LEGACY_PRODUCT_SLUG_MAP, seedProducts } from "./classify.mjs";
@@ -100,27 +101,41 @@ function ensureParent(filePath) {
 }
 
 /**
- * Write aggregate explorer snapshot (must include generatedAt).
- * Empty-batch guard: sourcesSuccess===0 or offers.length===0 never overwrite existing.
- *
- * 写入前强制子进程热加载磁盘 classify：
- * - products / offers 一律按最新规则，旧 worker 内存无法盖掉新档位
- * @param {object} snapshot
- * @returns {Promise<string>}
+ * Invalidate incremental classification when any classification input changes.
  */
-export async function writeCatalogSnapshot(snapshot) {
+export function classificationVersion() {
+  const hash = createHash("sha256");
+  for (const file of ["collectors/classify.mjs", "collectors/classification-evidence.mjs",
+    "collectors/classification-evidence-data.cjs", "config/catalog-classification-evidence.json",
+    "collectors/kami-links.mjs", "collectors/persist.mjs", "scripts/reclassify-offers-once.mjs"]) {
+    hash.update(readFileSync(join(root, file)));
+  }
+  return hash.digest("hex");
+}
+
+export async function writeCatalogSnapshot(snapshot, { previous, changedIds } = {}) {
   if (!snapshot || typeof snapshot.generatedAt !== "string" || !snapshot.generatedAt) {
     throw new Error("writeCatalogSnapshot requires snapshot.generatedAt");
   }
-  const { products, offers } = reclassifyOffersInFreshProcess(
-    Array.isArray(snapshot.offers) ? snapshot.offers : [],
-  );
+  const rows = Array.isArray(snapshot.offers) ? snapshot.offers : [];
+  const worker = snapshot.mode === "worker" && changedIds instanceof Set;
+  const version = worker ? classificationVersion() : null;
+  const incremental = worker && previous?.classificationVersion === version;
+  const changed = incremental ? rows.filter(o => changedIds.has(o.sourceId)) : rows;
+  const fresh = incremental && !changed.length
+    ? { products: previous.products, offers: [] }
+    : reclassifyOffersInFreshProcess(changed);
+  const products = fresh.products;
+  const offers = incremental
+    ? rows.filter(o => !changedIds.has(o.sourceId)).concat(fresh.offers)
+    : fresh.offers;
 
   const sourcesSuccess = snapshot?.stats?.sourcesSuccess;
   const offersLen = offers.length;
   const empty = sourcesSuccess === 0 || offersLen === 0;
   const existing = existsSync(PUBLIC_SNAPSHOT_PATH) || existsSync(CATALOG_PATH);
-  if (empty && existing) {
+  // Failure-only batches still publish health metadata with unchanged last-good rows.
+  if (empty && existing && !(worker && previous && (offersLen || (!rows.length && changedIds.size)))) {
     console.warn(
       `[persist] skip catalog overwrite: sourcesSuccess=${sourcesSuccess} offers=${offersLen} (keeping existing public/latest)`,
     );
@@ -129,6 +144,7 @@ export async function writeCatalogSnapshot(snapshot) {
 
   const normalized = {
     ...snapshot,
+    ...(worker ? { classificationVersion: version } : {}),
     products,
     offers,
     stats: {
@@ -138,11 +154,28 @@ export async function writeCatalogSnapshot(snapshot) {
     },
   };
 
-  const body = `${JSON.stringify(normalized, null, 2)}\n`;
-  ensureParent(CATALOG_PATH);
-  writeFileSync(CATALOG_PATH, body, "utf8");
-  ensureParent(PUBLIC_SNAPSHOT_PATH);
-  writeFileSync(PUBLIC_SNAPSHOT_PATH, body, "utf8");
+  let publicView = normalized;
+  if (worker) {
+    const cutoff = Date.parse(snapshot.generatedAt) - 86400000;
+    const visible = offers.filter(o => o.lifecycle !== "delisted" && Date.parse(o.lastSeenAt || o.capturedAt) >= cutoff);
+    publicView = {
+      ...normalized, publicView: true, offers: visible,
+      stats: { ...normalized.stats, offersClassified: visible.length, offersArchived: offers.length - visible.length },
+    };
+  }
+  // Readers must see a complete previous or next snapshot, never a partial JSON file.
+  for (const path of [CATALOG_PATH, PUBLIC_SNAPSHOT_PATH]) {
+    ensureParent(path);
+    const tmp = `${path}.${process.pid}.tmp`;
+    try {
+      // Serialize one view at a time; the full history can exceed 90k rows.
+      const data = path === PUBLIC_SNAPSHOT_PATH ? publicView : normalized;
+      writeFileSync(tmp, JSON.stringify(data) + "\n", "utf8");
+      renameSync(tmp, path);
+    } finally {
+      if (existsSync(tmp)) unlinkSync(tmp);
+    }
+  }
   return PUBLIC_SNAPSHOT_PATH;
 }
 
@@ -170,7 +203,7 @@ export function stampOffers(offers, ctx = {}) {
   for (const offer of offers) {
     if (!offer || typeof offer !== "object") continue;
     if (!offer.collectorKind && ctx.collectorKind) offer.collectorKind = String(ctx.collectorKind);
-    if (!offer.lastSeenAt) offer.lastSeenAt = ctx.seenAt || offer.capturedAt || null;
+    if (!offer.lastSeenAt) offer.lastSeenAt = offer.capturedAt || ctx.seenAt || null;
   }
   return offers;
 }
@@ -209,18 +242,26 @@ export function writeRawSource(sourceId, payload, opts = {}) {
       /* corrupt existing — allow overwrite */
     }
   }
-  writeFileSync(path, `${JSON.stringify(payload, null, 2)}\n`, "utf8");
+  const tmp = `${path}.${process.pid}.tmp`;
+  try {
+    writeFileSync(tmp, `${JSON.stringify(payload)}\n`, "utf8");
+    renameSync(tmp, path);
+  } finally {
+    if (existsSync(tmp)) unlinkSync(tmp);
+  }
   return path;
 }
 
 export function loadCatalogSnapshot() {
-  const path = existsSync(PUBLIC_SNAPSHOT_PATH) ? PUBLIC_SNAPSHOT_PATH : CATALOG_PATH;
-  if (!existsSync(path)) return null;
-  try {
-    return JSON.parse(readFileSync(path, "utf8"));
-  } catch {
-    return null;
+  // latest keeps historical observations and removal markers; public is the display subset.
+  for (const path of [CATALOG_PATH, PUBLIC_SNAPSHOT_PATH]) {
+    if (!existsSync(path)) continue;
+    try {
+      const data = JSON.parse(readFileSync(path, "utf8"));
+      if (Array.isArray(data.offers) && Array.isArray(data.sources)) return data;
+    } catch { /* try the other atomic snapshot */ }
   }
+  return null;
 }
 
 /**
@@ -279,7 +320,7 @@ export function loadRawLastGoodBySourceId(rawDir = RAW_DIR) {
           platform,
           collectorKind,
           host:
-            shopInfo.host ||
+            shopInfo.host || src.host ||
             (src.baseUrl ? safeHost(src.baseUrl) : "") ||
             (meta.baseUrl ? safeHost(meta.baseUrl) : ""),
           ...(src.listedAt ? { listedAt: String(src.listedAt) } : {}),
@@ -374,7 +415,7 @@ export function mergeCatalogBySourceId(input) {
 
   const offers = [];
   for (const list of offersBy.values()) {
-    for (const offer of list) offers.push(reclassifyOffer(offer));
+    for (const offer of list) offers.push(input.deferClassification ? offer : reclassifyOffer(offer));
   }
   const sources = [...metaBy.entries()]
     .filter(([sid]) => offersBy.has(sid) && (offersBy.get(sid) || []).length > 0)

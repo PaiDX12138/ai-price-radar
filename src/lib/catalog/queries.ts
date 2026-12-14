@@ -1,4 +1,4 @@
-import { isOfferLive, isOfferVisible } from "@/lib/catalog/format";
+import { exclusionTest, isOfferLive, isOfferVisible, OFFER_VISIBLE_MS } from "@/lib/catalog/format";
 import { demoOffers, demoProducts, demoSources, platformTabs } from "@/data/demo/catalog";
 import { loadPersistedCatalogEntry } from "@/lib/catalog/store";
 import type {
@@ -97,29 +97,45 @@ function normalizeOfferSlug(slug: string): string {
   return LEGACY_OFFER_SLUG[slug] || slug;
 }
 
+// Reuse normalized rows across requests, but never extend the 24h visibility window.
+let cached: { snapshot: object; bundle: CatalogBundle; expires: number } | undefined;
+
 function resolveCatalog(): CatalogBundle {
   const entry = loadPersistedCatalogEntry();
   if (entry) {
+    const now = Date.now();
+    if (cached?.snapshot === entry.snapshot && cached.bundle.degraded === entry.degraded && now < cached.expires) {
+      return cached.bundle;
+    }
     const products = entry.snapshot.products.map(normalizeProduct);
     if (!products.some(product => product.slug === "other-product")) {
       products.push({ slug: "other-product", name: "其他商品", platform: "other", deliveryType: "其他",
         summary: "未命中其他分类的商品，保留原始标题和店铺信息供排查" });
     }
     const slugs = new Set(products.map(product => product.slug));
-    return {
-      sources: entry.snapshot.sources,
+    let expires = Infinity;
+    const bundle: CatalogBundle = {
+      sources: entry.snapshot.sources.map(({ id, name, platform, collectorKind, host, listedAt, collectStatus }) =>
+        ({ id, name, platform, collectorKind, host, listedAt, collectStatus })),
       products,
-      offers: entry.snapshot.offers.filter((offer) => isOfferVisible(offer)).map((offer) => {
+      offers: entry.snapshot.offers.filter((offer) => isOfferVisible(offer, now)).map((offer) => {
+        expires = Math.min(expires, Date.parse(offer.lastSeenAt || offer.capturedAt) + OFFER_VISIBLE_MS + 1);
         const normalized = normalizeOfferSlug(offer.productSlug);
         const unmatched = offer.productSlug === "other-unclassified" || !slugs.has(normalized);
         const productSlug = unmatched ? "other-product" : normalized;
-        return productSlug === offer.productSlug ? offer : { ...offer, productSlug };
+        // Keep collector metadata out of the RSC payload and the personal drawer.
+        const { id, sourceId, sourceTitle, price, listedPrice, status, stockCount, stockLabel,
+          url, tags, capturedAt, collectorKind, lastSeenAt, lifecycle, lifecycleReason, warranty } = offer;
+        return { id, sourceId, sourceTitle, productSlug, price, listedPrice, status, stockCount,
+          stockLabel, url, tags, capturedAt, collectorKind, lastSeenAt, lifecycle, lifecycleReason, warranty };
       }),
       isDemo: false,
       generatedAt: entry.snapshot.generatedAt,
       mode: entry.snapshot.mode,
       degraded: entry.degraded,
     };
+    cached = { snapshot: entry.snapshot, bundle, expires };
+    return bundle;
   }
   return {
     sources: demoSources,
@@ -132,8 +148,32 @@ function resolveCatalog(): CatalogBundle {
   };
 }
 
-function sourceById(sources: Source[], id: string): Source | undefined {
-  return sources.find((source) => source.id === id);
+function buildIndex(catalog: CatalogBundle) {
+  const sources = new Map(catalog.sources.map(s => [s.id, s]));
+  const bySlug = new Map<string, Offer[]>();
+  const byId = new Map<string, Offer>();
+  for (const offer of catalog.offers) {
+    const group = bySlug.get(offer.productSlug);
+    if (group) group.push(offer);
+    else bySlug.set(offer.productSlug, [offer]);
+    byId.set(offer.id, offer);
+  }
+  return { sources, bySlug, byId };
+}
+
+const indexes = new WeakMap<CatalogBundle, ReturnType<typeof buildIndex>>();
+function indexOf(catalog: CatalogBundle) {
+  let index = indexes.get(catalog);
+  if (!index) {
+    index = buildIndex(catalog);
+    indexes.set(catalog, index);
+  }
+  return index;
+}
+
+export function catalogIndex() {
+  const catalog = resolveCatalog();
+  return { ...indexOf(catalog), version: `${catalog.generatedAt ?? "demo"}:${catalog.offers.length}:${+catalog.degraded}` };
 }
 
 /** True when reading in-repo demo catalog (no persisted snapshot). */
@@ -440,27 +480,21 @@ export function listDeliveryTypes(platform: PlatformTabId = "all"): string[] {
   return [...set].sort((a, b) => a.localeCompare(b, "zh-CN"));
 }
 
-/**
- * Offer / source text match for catalog search (e.g. 「菲」→ 菲区充值标题).
- * @param {import('./types').Offer} offer
- * @param {import('./types').Source | undefined} source
- * @param {string} needle lower-cased
- */
-function offerMatchesSearch(offer: Offer, source: Source | undefined, needle: string): boolean {
-  const parts = [
-    offer.sourceTitle,
-    ...(Array.isArray(offer.tags) ? offer.tags : []),
-    source?.name ?? "",
-    source?.host ?? "",
-  ];
-  return parts.join("\n").toLowerCase().includes(needle);
+// Snapshot rows are immutable; release their search strings with the old snapshot.
+const offerText = new WeakMap<Offer, string>();
+function searchText(offer: Offer, source?: Source): string {
+  let text = offerText.get(offer);
+  if (text === undefined) {
+    text = [offer.sourceTitle, ...(offer.tags ?? []), source?.name, source?.host].join("\n").toLowerCase();
+    offerText.set(offer, text);
+  }
+  return text;
 }
 
-function productMetaMatchesSearch(product: Product, needle: string): boolean {
+function productText(product: Product): string {
   return [product.name, product.summary ?? "", product.slug, product.deliveryType]
     .join("\n")
-    .toLowerCase()
-    .includes(needle);
+    .toLowerCase();
 }
 
 /**
@@ -469,13 +503,13 @@ function productMetaMatchesSearch(product: Product, needle: string): boolean {
  */
 export function filterProductSummaries(
   platform: PlatformTabId,
-  opts: { type?: string; q?: string } = {},
+  opts: { type?: string; q?: string; blocked?: Set<string>; exclude?: string[] } = {},
 ): ProductSummary[] {
   const type = opts.type?.trim();
   const needle = opts.q?.trim().toLowerCase();
 
   // 无关键词：沿用全量摘要
-  if (!needle) {
+  if (!needle && !opts.blocked?.size && !opts.exclude?.length) {
     let products = listProductSummaries(platform);
     if (type) {
       products = products.filter((product) => product.deliveryType === type);
@@ -491,25 +525,34 @@ export function filterProductSummaries(
 
   /** @type {ProductSummary[]} */
   const out: ProductSummary[] = [];
+  const { bySlug, sources } = indexOf(catalog);
+  const excluded = exclusionTest(opts.exclude);
 
   for (const product of baseProducts) {
     if (type && product.deliveryType !== type) continue;
 
-    const metaHit = productMetaMatchesSearch(product, needle);
-    const productOffers = catalog.offers.filter((o) => o.productSlug === product.slug);
-    const matchedOffers = productOffers.filter((o) => {
-      const source = sourceById(catalog.sources, o.sourceId);
-      return offerMatchesSearch(o, source, needle);
-    });
+    const meta = productText(product);
+    if (excluded(meta)) continue;
+    const metaHit = !needle || meta.includes(needle);
+    const productOffers: Offer[] = [];
+    const matchedOffers: Offer[] = [];
+    let removed = false;
+    for (const offer of bySlug.get(product.slug) ?? []) {
+      if (opts.blocked?.has(offer.sourceId)) continue;
+      const text = needle || opts.exclude?.length ? searchText(offer, sources.get(offer.sourceId)) : "";
+      if (excluded(text)) {
+        removed = true;
+        continue;
+      }
+      productOffers.push(offer);
+      if (needle && text.includes(needle)) matchedOffers.push(offer);
+    }
+    if (removed && !productOffers.length) continue;
 
     if (!metaHit && matchedOffers.length === 0) continue;
 
     // 有报价标题命中 → 用匹配子集重算最低价 / 渠道数；仅类型名命中则保留全量价
-    if (matchedOffers.length > 0) {
-      out.push(summarizeProduct(product, catalog, matchedOffers));
-    } else {
-      out.push(summarizeProduct(product, catalog));
-    }
+    out.push(summarizeProduct(product, catalog, matchedOffers.length ? matchedOffers : productOffers));
   }
 
   // 保持与 listProductSummaries 相同的平台排序（按 slug 名即可近似；再走一遍排序函数）
@@ -518,16 +561,17 @@ export function filterProductSummaries(
 
 export function getOffersForProduct(slug: string): OfferWithSource[] {
   const catalog = resolveCatalog();
-  return catalog.offers
-    .filter((offer) => offer.productSlug === slug && offer.lifecycle !== "delisted")
+  const { bySlug, sources } = indexOf(catalog);
+  return (bySlug.get(slug) ?? [])
     .map((offer) => {
-      const source = sourceById(catalog.sources, offer.sourceId);
+      const source = sources.get(offer.sourceId);
       if (!source) return null;
       return { ...offer, source };
     })
     .filter((offer): offer is OfferWithSource => Boolean(offer))
     .sort((a, b) => {
-      const rank = (offer: Offer) => !isOfferLive(offer) ? 2 : offer.status === "out_of_stock" ? 1 : 0;
+      const rank = (offer: OfferWithSource) => offer.source.collectStatus === "failed" || offer.lifecycle === "pending"
+        ? 2 : offer.status === "out_of_stock" ? 1 : 0;
       const byStock = rank(a) - rank(b);
       if (byStock !== 0) return byStock;
       return a.price - b.price;
@@ -562,11 +606,9 @@ export function summarizeProduct(
   catalog: CatalogBundle = resolveCatalog(),
   offersOverride?: Offer[],
 ): ProductSummary {
-  const offers =
-    offersOverride ??
-    catalog.offers.filter((offer) => offer.productSlug === product.slug);
-  const failedSourceIds = new Set(catalog.sources.filter((source) => source.collectStatus === "failed").map((source) => source.id));
-  const unconfirmed = (offer: Offer) => !catalog.isDemo && (!isOfferLive(offer) || failedSourceIds.has(offer.sourceId));
+  const { bySlug, sources } = indexOf(catalog);
+  const offers = offersOverride ?? bySlug.get(product.slug) ?? [];
+  const unconfirmed = (offer: Offer) => !catalog.isDemo && (!isOfferLive(offer) || sources.get(offer.sourceId)?.collectStatus === "failed");
   const confirmed = offers.filter((offer) => !unconfirmed(offer));
   const inStock = confirmed.filter((offer) => offer.status !== "out_of_stock");
   const outStock = confirmed.filter((offer) => offer.status === "out_of_stock");
@@ -574,12 +616,13 @@ export function summarizeProduct(
   const warrantyPriced = priced.filter((offer) => offer.warranty);
   const nonWarrantyPriced = priced.filter((offer) => !offer.warranty);
 
-  const lowest = priced.slice().sort((a, b) => a.price - b.price)[0] ?? null;
-  const warrantyLowest = warrantyPriced.slice().sort((a, b) => a.price - b.price)[0] ?? null;
-  const nonWarrantyLowest =
-    nonWarrantyPriced.slice().sort((a, b) => a.price - b.price)[0] ?? null;
-  const updatedAt = offers.map((offer) => offer.capturedAt).sort().at(-1) ?? null;
-  const lowestSource = lowest ? sourceById(catalog.sources, lowest.sourceId) : null;
+  const cheapest = (rows: Offer[]) => rows.reduce<Offer | null>(
+    (best, row) => !best || row.price < best.price ? row : best, null);
+  const lowest = cheapest(priced);
+  const warrantyLowest = cheapest(warrantyPriced);
+  const nonWarrantyLowest = cheapest(nonWarrantyPriced);
+  const updatedAt = offers.reduce<string | null>((last, o) => !last || o.capturedAt > last ? o.capturedAt : last, null);
+  const lowestSource = lowest ? sources.get(lowest.sourceId) : null;
   const availability = (warranty: boolean): ProductSummary["warrantyAvailability"] => {
     const group = offers.filter((offer) => offer.warranty === warranty);
     if (priced.some((offer) => offer.warranty === warranty)) return "in_stock";

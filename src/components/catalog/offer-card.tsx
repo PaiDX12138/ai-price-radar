@@ -1,6 +1,9 @@
 "use client";
 
 import { CardCornerArrow } from "@/components/catalog/card-corner-arrow";
+import { Ban, Star } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import type { Mark, Preferences } from "@/lib/catalog/preferences";
 
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -26,6 +29,9 @@ import { cn } from "@/lib/utils";
 
 type OfferCardProps = {
   offer: OfferWithSource;
+  preferences: Preferences;
+  busy: boolean;
+  onMark: (kind: Mark, id: string, active: boolean) => void;
   /** Kept for call-site compat; delivery type is not shown on the card. */
   deliveryType?: string;
 };
@@ -48,8 +54,15 @@ function visibleProductTags(tags: string[]): string[] {
 }
 
 /** Shared channel offer card — all platforms. */
-export function OfferCard({ offer }: OfferCardProps) {
+export function OfferCard({ offer, preferences, busy, onMark }: OfferCardProps) {
+  const favorite = preferences.favorites.includes(offer.id);
+  const blocked = preferences.blocked.includes(offer.sourceId);
+  const stars = preferences.favoriteCounts[offer.id] ?? 0;
+  const blocks = preferences.blockCounts[offer.sourceId] ?? 0;
+  const starLabel = favorite ? "取消收藏商品" : "收藏商品";
+  const blockLabel = blocked ? "取消拉黑店铺" : "拉黑店铺";
   const live = isOfferLive(offer);
+  const stale = isOfferStale(offer);
   const badge = live ? statusBadge(offer.status) : { label: "待核验", className: "" };
   const inStock = live && offer.status !== "out_of_stock";
   const passedKyc = offerPassedKyc(offer);
@@ -71,17 +84,6 @@ export function OfferCard({ offer }: OfferCardProps) {
 
   return (
     <div className="group relative flex h-full w-full min-w-0 flex-1">
-      <a
-        href={offer.url}
-        data-tooltip-surface
-        target="_blank"
-        rel="noopener noreferrer"
-        className={cn(
-          "absolute inset-0 z-10 rounded-xl outline-none",
-          "focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
-        )}
-        aria-label={`打开原站 ${offer.source.name}`}
-      />
       <Card
         size="sm"
         className={cn(
@@ -91,10 +93,18 @@ export function OfferCard({ offer }: OfferCardProps) {
           "group-hover:-translate-y-0.5 group-hover:shadow-md group-hover:ring-foreground/20"
         )}
       >
+        <a
+          href={offer.url}
+          data-tooltip-surface
+          target="_blank"
+          rel="noopener noreferrer"
+          className="absolute inset-0 z-10 rounded-xl outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+          aria-label={`打开原站 ${offer.source.name}`}
+        />
         {/* 顶行：店名 / 质保 / 自建；右上角外链图标（整卡可点） */}
         <CardHeader className="gap-0 rounded-none border-0 px-(--card-spacing) pt-(--card-spacing) pr-11 pb-2.5">
-          <div className="flex min-w-0 items-center justify-between gap-2">
-            <div className="flex min-w-0 flex-1 items-center gap-2.5">
+          <div className="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-1">
+            <div className="flex min-w-0 max-w-full items-center gap-2">
               <SourcePlatformLogo
                 platform={offer.source.platform}
                 host={offer.source.host}
@@ -102,14 +112,24 @@ export function OfferCard({ offer }: OfferCardProps) {
                 framed={false}
                 className="shrink-0"
               />
-              <div className="flex min-w-0 flex-1 items-center gap-1.5 overflow-hidden">
-                <CardTitle className="relative inline-block min-w-0 max-w-full truncate text-sm font-semibold tracking-tight text-foreground">
+                <CardTitle data-tooltip={offer.source.name} className="relative inline-block min-w-0 max-w-[12rem] truncate text-sm font-semibold tracking-tight text-foreground">
                   <span
                     aria-hidden
                     className="pointer-events-none absolute inset-x-0 bottom-0 h-[50%] rounded-md bg-violet-200/75 dark:bg-violet-400/25"
                   />
                   <span className="relative">{offer.source.name}</span>
                 </CardTitle>
+                <span className="inline-flex shrink-0 items-center gap-2 text-[11px] tabular-nums text-muted-foreground">
+                  <span className="inline-flex items-center gap-1" data-tooltip={`${stars} 人收藏了这件商品`}>
+                    <Star aria-hidden className="size-3.5 text-amber-600" />
+                    <span className="sr-only">收藏商品人数</span>{stars}
+                  </span>
+                  <span className="inline-flex items-center gap-1" data-tooltip={`${blocks} 人拉黑了这家店铺`}>
+                    <Ban aria-hidden className="size-3.5 text-rose-500" />
+                    <span className="sr-only">拉黑店铺人数</span>{blocks}
+                  </span>
+                </span>
+            </div>
                 {offer.warranty ? (
                   <Badge
                     variant="outline"
@@ -133,12 +153,13 @@ export function OfferCard({ offer }: OfferCardProps) {
                     过Kyc
                   </Badge>
                 ) : null}
-                {!live || isOfferStale(offer) ? (
+                {!live || stale ? (
                   <Badge
                     variant="outline"
                     data-tooltip={
                       offer.source.collectStatus === "failed"
                         ? "最近一次采集失败，显示的是上次成功采到的数据"
+                        : offer.lifecycleReason === "unknown_stock" ? "店铺未提供可核实的库存，暂不参与最低价"
                         : offer.lifecycle === "pending" ? "商品未在最新完整列表中确认，暂不参与最低价" : "超过 2 小时未更新，价格和库存沿用上次成功采集，不代表实时库存"
                     }
                     className="h-5 shrink-0 px-1.5 text-[11px] font-medium text-muted-foreground"
@@ -146,8 +167,6 @@ export function OfferCard({ offer }: OfferCardProps) {
                     {offer.lifecycle === "pending" ? "待核验" : "待更新"}
                   </Badge>
                 ) : null}
-              </div>
-            </div>
             {selfBuilt ? (
               <span
                 data-tooltip="商家自建卡网（非联动/云猫/QXVX 平台店）"
@@ -277,15 +296,15 @@ export function OfferCard({ offer }: OfferCardProps) {
               {live && offer.stockCount !== null && offer.stockCount !== undefined ? (
                 <>
                   <span>{offer.stockCount}</span>
-                  <span className="ml-1.5 text-sm font-medium">{badge.label}</span>
+                  <span className="ml-1.5 text-sm font-medium">{stale ? "上次 · " : ""}{badge.label}</span>
                 </>
               ) : live && qual ? (
                 // 无计件：库存一般 / 库存非常多；16688 人工发货 → 琥珀色「人工发货」
-                <span className="text-sm font-medium">{qual}</span>
+                <span className="text-sm font-medium">{stale ? "上次 · " : ""}{qual}</span>
               ) : (
                 <>
                   {/* 有货未计件且无文案：只显示状态，避免像漏数 */}
-                  <span className="text-sm font-medium">{badge.label}</span>
+                  <span className="text-sm font-medium">{live && stale ? "上次 · " : ""}{badge.label}</span>
                 </>
               )}
             </div>
@@ -293,9 +312,25 @@ export function OfferCard({ offer }: OfferCardProps) {
             })()}
           </div>
         </div>
-        <div className="text-xs tabular-nums text-[var(--apr-amber)]">
-          上次更新 · {formatCardTime(offer.capturedAt)}
-          {updatedAgo ? ` · ${updatedAgo}` : null}
+        <div className="flex items-center gap-2">
+          <span className="min-w-0 flex-1 truncate text-xs tabular-nums text-[var(--apr-amber)]"
+            data-tooltip={`上次更新 · ${formatRelativeTime(offer.capturedAt)}`}>
+            上次更新 · {formatCardTime(offer.capturedAt)}
+            {updatedAgo ? ` · ${updatedAgo}` : null}
+          </span>
+          <span className="h-3.5 w-px shrink-0 bg-border" aria-hidden />
+          <div className="relative z-20 -my-1 flex shrink-0 gap-0.5">
+            <Button variant="ghost" size="icon-sm" aria-label={starLabel} data-tooltip={starLabel}
+              aria-pressed={favorite} disabled={busy} onClick={() => onMark("favorite", offer.id, !favorite)}
+              className={cn("text-muted-foreground hover:bg-amber-100 hover:text-amber-700", favorite && "text-amber-600")}>
+              <Star aria-hidden className={cn("size-4", favorite && "fill-current")} />
+            </Button>
+            <Button variant="ghost" size="icon-sm" aria-label={blockLabel} data-tooltip={blockLabel}
+              aria-pressed={blocked} disabled={busy} onClick={() => onMark("block", offer.sourceId, !blocked)}
+              className={cn("text-muted-foreground hover:bg-rose-100 hover:text-rose-700", blocked && "text-rose-600")}>
+              <Ban aria-hidden className="size-4" />
+            </Button>
+          </div>
         </div>
       </CardContent>
       </Card>

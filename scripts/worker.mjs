@@ -6,7 +6,7 @@
  *   pnpm worker -- --once
  *   pnpm worker -- --once --shop=<id>   # 单店立即采一次（收录申请用）
  *
- * - Polls shops.sqlite every 10m for due shops
+ * - Polls shops.sqlite every minute; drain full batches without another idle minute
  * - Concurrent by platform group; 链动 uses optional proxy channels
  * - Batch-writes catalog snapshot + optional prewarm
  *
@@ -15,16 +15,17 @@
  */
 import { verifyMissingShopApiOffers } from "../collectors/offer-lifecycle.mjs";
 import { existsSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { hostname } from "node:os";
-import { spawn, spawnSync } from "node:child_process";
+import { spawn } from "node:child_process";
 import { loadEnvLocal } from "./load-env-local.mjs";
 import { collectByKind } from "../collectors/dispatch.mjs";
-import { seedProducts } from "../collectors/classify.mjs";
+import { boundedMs, closedState, failureKind, refreshInterval, runShopRead } from "../collectors/shop-refresh.mjs";
 import {
   appendCrawlRun,
   CATALOG_PATH,
+  PUBLIC_SNAPSHOT_PATH,
   loadCatalogSnapshot,
   loadRawLastGoodBySourceId,
   mergeCatalogBySourceId,
@@ -37,8 +38,8 @@ import {
   closeShopsDb,
   completeShopCollect,
   deferShopsOnChannel,
+  releaseDeferredShop,
   requireShopsDb,
-  scheduleShopCollectNow,
   shopsDbExists,
 } from "../collectors/shops-db.mjs";
 import {
@@ -65,8 +66,11 @@ loadEnvLocal();
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 
-const TICK_MS = Number(process.env.WORKER_TICK_MS || 600_000);
-const CLAIM_LIMIT = Number(process.env.WORKER_CLAIM_LIMIT || 64);
+const TICK_MS = boundedMs(process.env.WORKER_TICK_MS, 60_000, 1000, 3600000);
+const CLAIM_LIMIT = boundedMs(process.env.WORKER_CLAIM_LIMIT, 64, 1, 500);
+const PUBLISH_MS = boundedMs(process.env.WORKER_PUBLISH_MS, 45000, 15000, 300000);
+const SHOP_BUDGET_MS = boundedMs(process.env.WORKER_SHOP_BUDGET_MS, 90000, 15000, 180000);
+const LEASE_MS = Math.max(600000, 5 * SHOP_BUDGET_MS + 120000);
 const ONCE = process.argv.includes("--once");
 
 /** Optional: force collect one shop then exit (`--shop=<id>` or `--shop <id>`). Implies once. */
@@ -315,10 +319,12 @@ async function collectOne(source, opts = {}) {
       shopDelayMs: shopDelayMs || undefined,
     });
   }
-  return collectByKind(source, {});
+  return collectByKind(source, { fetchImpl: opts.fetchImpl });
 }
 
+let warming = false;
 async function prewarmAfterCollect() {
+  if (warming) return;
   const base = (process.env.PREWARM_BASE_URL || process.env.NEXT_PUBLIC_SITE_URL || "").replace(
     /\/$/,
     "",
@@ -329,17 +335,16 @@ async function prewarmAfterCollect() {
   }
   const prewarm = join(root, "scripts/prewarm-catalog.mjs");
   console.log("[worker] prewarm via", prewarm);
-  const result = spawnSync(process.execPath, [prewarm], {
+  warming = true;
+  const child = spawn(process.execPath, [prewarm], {
     cwd: root,
     env: process.env,
-    encoding: "utf8",
+    stdio: "inherit",
+    timeout: 60000,
     shell: false,
   });
-  if (result.stdout) process.stdout.write(result.stdout);
-  if (result.stderr) process.stderr.write(result.stderr);
-  if (result.status) {
-    console.warn("[worker] prewarm exited", result.status, "(non-fatal)");
-  }
+  child.on("error", error => console.warn("[worker] prewarm", error.message));
+  child.on("close", () => { warming = false; });
 }
 
 /**
@@ -349,36 +354,33 @@ async function prewarmAfterCollect() {
  */
 async function writeBatchCatalog(batchSuccess, failedById, stats, withdrawSourceIds = []) {
   const previous = loadCatalogSnapshot();
-  const rawLastGood = loadRawLastGoodBySourceId();
+  if (!previous && (existsSync(CATALOG_PATH) || existsSync(PUBLIC_SNAPSHOT_PATH))) {
+    throw new Error("Cannot read existing snapshot; refusing partial replacement");
+  }
+  const rawLastGood = previous ? new Map() : loadRawLastGoodBySourceId();
   const merged = mergeCatalogBySourceId({
     previous,
     rawLastGood,
     batchSuccess,
     withdrawSourceIds,
+    deferClassification: true,
   });
-  const attemptAt = new Date().toISOString();
+  const changedIds = new Set([...merged.overlaySourceIds, ...withdrawSourceIds]);
   merged.sources = merged.sources.map((src) => {
     const f = failedById.get(src?.id);
     if (f) {
       return {
         ...src,
         collectStatus: "failed",
-        collectError: f.waf ? "waf" : f.error.slice(0, 160),
+        collectError: f.waf ? "waf" : failureKind(f.error),
         lastAttemptAt: f.at,
       };
     }
-    if (merged.overlaySourceIds.includes(src?.id)) {
-      const { collectError, ...rest } = src;
-      return { ...rest, collectStatus: "ok", lastAttemptAt: attemptAt };
+    if (changedIds.has(src?.id)) {
+      return { ...src, collectError: undefined, collectStatus: "ok" };
     }
     return src;
   });
-
-  const products = seedProducts();
-  const seedSlugs = new Set(products.map((p) => p.slug));
-  const publicOffers = merged.offers
-    .filter((o) => seedSlugs.has(o.productSlug))
-    .map(({ goodsKey, classified, ...rest }) => rest);
 
   const snapshot = {
     generatedAt: new Date().toISOString(),
@@ -389,29 +391,20 @@ async function writeBatchCatalog(batchSuccess, failedById, stats, withdrawSource
       sourcesAttempted: stats.attempted,
       sourcesSuccess: stats.success,
       sourcesFailed: stats.failed,
-      offersClassified: publicOffers.length,
+      sourcesDeferred: stats.deferred,
+      sourcesWithdrawn: stats.withdrawn,
+      sourcesPartial: stats.partial,
+      retries: stats.retries,
+      timeouts: stats.timeouts,
       sourcesRetained: merged.retainedSourceIds.length,
       sourcesOverlay: merged.overlaySourceIds.length,
     },
     sources: merged.sources,
-    products,
-    offers: publicOffers,
+    offers: merged.offers,
   };
 
-  const path = await writeCatalogSnapshot(snapshot);
-  appendCrawlRun({
-    id: `${stats.runId}-batch`,
-    type: "worker_batch",
-    runId: stats.runId,
-    attempted: stats.attempted,
-    success: stats.success,
-    failed: stats.failed,
-    overlay: merged.overlaySourceIds.length,
-    retained: merged.retainedSourceIds.length,
-    catalogPath: path,
-    finishedAt: new Date().toISOString(),
-  });
-  return path;
+  const path = await writeCatalogSnapshot(snapshot, { previous, changedIds });
+  return { catalogPath: path, overlay: merged.overlaySourceIds.length, retained: merged.retainedSourceIds.length };
 }
 
 /**
@@ -419,13 +412,12 @@ async function writeBatchCatalog(batchSuccess, failedById, stats, withdrawSource
  * @param {ReturnType<typeof getSharedProxyPool>} pool
  * @param {{ shopId?: string | null }} [opts]
  */
-async function runTick(db, pool, opts = {}) {
+export async function runTick(db, pool, opts = {}) {
   const channelCount = pool.channelCount;
   const forceId = String(opts.shopId || "").trim();
   /** @type {ReturnType<typeof claimDueShops>} */
   let claimed;
   if (forceId) {
-    scheduleShopCollectNow(db, forceId);
     const one = claimShopById(db, {
       id: forceId,
       owner: WORKER_OWNER,
@@ -433,13 +425,15 @@ async function runTick(db, pool, opts = {}) {
     });
     claimed = one ? [one] : [];
     if (!claimed.length) {
-      console.warn(`[worker] shop ${forceId} not claimed (missing / disabled / leased)`);
+      console.warn(`[worker] shop ${forceId} not claimed (missing / disabled / resting / leased)`);
       return { claimed: 0 };
     }
   } else {
     claimed = claimDueShops(db, {
       owner: WORKER_OWNER,
       limit: CLAIM_LIMIT,
+      balance: true,
+      leaseMs: LEASE_MS,
       channelCount,
     });
   }
@@ -466,187 +460,157 @@ async function runTick(db, pool, opts = {}) {
   const withdrawSourceIds = [];
   /** @type {Map<string, { error: string, at: string, waf: boolean }>} */
   const failedById = new Map();
-  let success = 0;
-  let failed = 0;
-
-  /**
-   * @param {any} source
-   * @param {{ fetchImpl?: typeof fetch, channelIndex?: number }} [ctx]
-   */
-  async function finishShop(source, result, ctx = {}) {
-    if (result.collectionComplete === true && (source.collectorKind || source.kind) === "shopApi") {
-      const old = loadCatalogSnapshot()?.offers?.filter((offer) => offer.sourceId === source.id) || [];
-      await verifyMissingShopApiOffers(old, result, { fetchImpl: ctx.fetchImpl });
+  // Read and group the previous snapshot once, not once per ShopApi shop.
+  // Publication still merges against the latest file in writeBatchCatalog.
+  const previousByShop = new Map();
+  const verifying = new Set(claimed.map(s => s.id));
+  if (verifying.size) {
+    for (const offer of loadCatalogSnapshot()?.offers ?? []) {
+      if (!verifying.has(offer.sourceId)) continue;
+      if (!previousByShop.has(offer.sourceId)) previousByShop.set(offer.sourceId, []);
+      previousByShop.get(offer.sourceId).push(offer);
     }
-    const finishedAt = new Date().toISOString();
-    const waf = !result.ok && isWafError(result.error);
-    const withdraw = Boolean(result.withdrawDisplay);
-    appendCrawlRun({
-      id: `${runId}-${source.id}`,
-      runId,
-      sourceId: source.id,
-      kind: source.collectorKind || source.kind,
-      status: result.ok ? "success" : "failed",
-      offerCount: result.offers?.length || 0,
-      message: withdraw
-        ? `withdraw:${result.withdrawReason || result.displayState || "closed"}`
-        : result.ok
-          ? `collected ${result.offers?.length || 0}`
-          : result.error,
-      channelIndex: ctx.channelIndex ?? source.channelIndex,
-      finishedAt,
-    });
+  }
+  const started = Date.now();
+  let success = 0, failed = 0, deferred = 0, withdrawn = 0, partial = 0, retries = 0, timeouts = 0;
 
-    // 打样/封禁：强制写空 raw，避免 last-good 复活；其它失败仍保留上次成功
-    if (result.ok || withdraw || !existsSync(join(root, "data/raw", `${source.id}.json`))) {
-      writeRawSource(
-        source.id,
-        {
-          source,
-          result: {
-            ok: result.ok,
-            error: result.error,
-            shopInfo: result.shopInfo || null,
-            offerCount: result.offers?.length || 0,
-            withdrawDisplay: withdraw,
-            withdrawReason: result.withdrawReason || null,
-            displayState: result.displayState || null,
-          },
-          offers: result.offers || [],
-          capturedAt: finishedAt,
-        },
-        { force: withdraw },
-      );
+  // Each completed source is merged exactly once, including when a slow lane
+  // is still working. Never count a progress flush as another missing scan.
+  let publication = { overlay: 0 };
+  async function publish() {
+    if (!batchSuccess.length && !withdrawSourceIds.length && !failedById.size) return;
+    const done = batchSuccess.splice(0);
+    const removed = withdrawSourceIds.splice(0);
+    const failures = new Map(failedById);
+    failedById.clear();
+    try {
+      const written = await writeBatchCatalog(done, failures, {
+        runId, attempted: success + failed, success, failed, deferred,
+        withdrawn, partial, retries, timeouts,
+      }, removed);
+      publication = { ...written, overlay: publication.overlay + written.overlay };
+    } catch (error) {
+      batchSuccess.unshift(...done);
+      withdrawSourceIds.unshift(...removed);
+      for (const [id, failure] of failures) failedById.set(id, failure);
+      throw error;
     }
+  }
 
-    completeShopCollect(db, source.id, {
-      ok: result.ok,
-      error: result.error,
-      owner: WORKER_OWNER,
-      at: finishedAt,
-      displayState: result.displayState || null,
-      withdrawReason: result.withdrawReason || null,
-    });
+  function defer(source, reason, delayMs) {
+    releaseDeferredShop(db, source.id, WORKER_OWNER, delayMs);
+    deferred++;
+    appendCrawlRun({ runId, sourceId: source.id, status: "deferred", message: reason,
+      finishedAt: new Date().toISOString() });
+  }
 
-    if (withdraw) {
-      withdrawSourceIds.push(source.id);
-    }
-
-    if (result.ok) {
-      success += 1;
-      if (((result.offers?.length || 0) > 0 || result.collectionComplete === true) && !withdraw) {
-        batchSuccess.push({
-          sourceId: source.id,
-          sourceMeta: buildSourceMeta(source, result),
-          collectionComplete: result.collectionComplete === true,
-          offers: result.offers,
-        });
+  async function processShop(source, transport) {
+    const old = previousByShop.get(source.id) ?? [];
+    const result = await runShopRead(async (fetchImpl, remainingMs) => {
+      const collected = await collectOne(source, { fetchImpl });
+      if (collected.ok && collected.collectionComplete && source.collectorKind === "shopApi") {
+        await verifyMissingShopApiOffers(old, collected, { fetchImpl, remainingMs });
       }
-      const tag = withdraw ? ` withdraw=${result.withdrawReason || result.displayState}` : "";
-      console.log(`  ok ${source.id} offers=${result.offers?.length || 0}${tag}`);
-    } else {
-      failed += 1;
-      failedById.set(source.id, {
-        error: String(result.error || ""),
-        at: finishedAt,
-        waf,
-      });
-      const tag = withdraw ? " (withdraw display)" : "";
-      console.log(`  FAIL ${source.id}: ${result.error}${tag}`);
+      return collected;
+    }, { transport, budgetMs: SHOP_BUDGET_MS });
+    const finishedAt = new Date().toISOString();
+    const withdraw = Boolean(result.withdrawDisplay || closedState(result.displayState));
+    const restricted = result.restricted || (!result.ok && (isWafError(result.error) || failureKind(result.error) === "restricted"));
+    const offers = result.ok && !withdraw ? result.offers ?? [] : [];
+    const incomplete = result.ok && !withdraw && result.collectionComplete === false;
+    const retryAfterMs = Math.max(result.retryAfterMs || 0, restricted ? 30 * 60000 : 0);
+    const completed = completeShopCollect(db, source.id, {
+      ok: result.ok, error: result.error, owner: WORKER_OWNER, at: finishedAt,
+      displayState: result.displayState || (withdraw ? "closed" : null),
+      withdrawReason: result.withdrawReason, retryAfterMs,
+      successIntervalMs: refreshInterval(offers, old, incomplete),
+    });
+    if (completed.action !== "completed") {
+      defer(source, "lost-lease");
+      return;
     }
-    return { waf };
+
+    retries += result.retries;
+    if (incomplete) partial++;
+    if (withdraw) { withdrawn++; withdrawSourceIds.push(source.id); }
+    if (result.ok) {
+      success++;
+      if (!withdraw) batchSuccess.push({
+        sourceId: source.id,
+        sourceMeta: { ...buildSourceMeta(source, result), lastAttemptAt: finishedAt },
+        collectionComplete: result.collectionComplete === true,
+        offers,
+      });
+    } else {
+      failed++;
+      if (failureKind(result.error) === "timeout") timeouts++;
+      if (!withdraw) failedById.set(source.id, {
+        error: String(result.error || ""), at: finishedAt, waf: restricted,
+      });
+    }
+
+    appendCrawlRun({
+      id: runId + "-" + source.id, runId, sourceId: source.id, kind: source.collectorKind,
+      status: withdraw ? "withdrawn" : incomplete ? "partial" : result.ok ? "success" : "failed",
+      offerCount: offers.length, requests: result.requests, retries: result.retries, durationMs: result.durationMs,
+      message: withdraw ? result.displayState || "closed" : result.ok ? "collected" : failureKind(result.error),
+      nextCollectAt: completed.nextCollectAt, finishedAt,
+    });
+    if (result.ok || withdraw) {
+      // Do not duplicate connection parameters in raw inventory history.
+      const meta = buildSourceMeta(source, result);
+      writeRawSource(source.id, {
+        source: meta,
+        result: { ok: result.ok, offerCount: offers.length, withdrawDisplay: withdraw,
+          displayState: result.displayState, collectionComplete: result.collectionComplete },
+        offers, capturedAt: finishedAt,
+      }, { force: withdraw });
+    }
+    return retryAfterMs;
+  }
+
+  async function safeShop(source, transport) {
+    try {
+      return await processShop(source, transport);
+    } catch (error) {
+      console.error("[worker] shop persistence error", source.id, error.message);
+      releaseDeferredShop(db, source.id, WORKER_OWNER);
+      return 0;
+    }
   }
 
   async function runIndependentGroup(shops, concurrency) {
-    await mapPool(shops, concurrency, async (source) => {
-      console.log(`==> [${source.collectorKind}] ${source.id}`);
-      const result = await collectOne(source);
-      await finishShop(source, result);
-    });
-  }
-
-  /**
-   * Release remaining shops on a cooled channel without double-finishing the current one.
-   * @param {any[]} channelShops
-   * @param {number} fromIndex inclusive
-   * @param {number} channelIndex
-   * @param {string} reason
-   */
-  function deferRestOnChannel(channelShops, fromIndex, channelIndex, reason) {
-    deferShopsOnChannel(db, {
-      channelIndex,
-      delayMs: 5 * 60 * 1000,
-      platforms: ["liandong"],
-    });
-    for (let i = fromIndex; i < channelShops.length; i += 1) {
-      const shop = channelShops[i];
-      const at = new Date().toISOString();
-      completeShopCollect(db, shop.id, {
-        ok: false,
-        error: `channel_deferred:${reason}`,
-        at,
-      });
-      failed += 1;
-      failedById.set(shop.id, { error: reason, at, waf: true });
-      console.log(`  defer ${shop.id} channel=${channelIndex} (${reason})`);
-    }
+    await mapPool(shops, concurrency, source => safeShop(source));
   }
 
   async function runLiandongGroup(shops) {
-    /** @type {Map<number, any[]>} */
     const byChannel = new Map();
     for (const shop of shops) {
-      const idx =
-        shop.channelIndex != null && Number.isFinite(shop.channelIndex)
-          ? Number(shop.channelIndex) % channelCount
-          : 0;
-      if (!byChannel.has(idx)) byChannel.set(idx, []);
-      byChannel.get(idx).push(shop);
+      const index = (shop.channelIndex ?? 0) % channelCount;
+      if (!byChannel.has(index)) byChannel.set(index, []);
+      byChannel.get(index).push(shop);
     }
-
-    await Promise.all(
-      [...byChannel.entries()].map(async ([channelIndex, channelShops]) => {
-        for (let i = 0; i < channelShops.length; i += 1) {
-          const source = channelShops[i];
-          const ensured = await pool.ensureChannel(channelIndex);
-          if (ensured.deferred) {
-            deferRestOnChannel(
-              channelShops,
-              i,
-              channelIndex,
-              ensured.reason || "channel_cooldown",
-            );
-            break;
-          }
-
-          console.log(`==> [liandong/ch${channelIndex}] ${source.id}`);
-          let result = await collectOne(source, { fetchImpl: ensured.fetchImpl });
-          if (!result.ok && isWafError(result.error)) {
-            const rotated = await pool.reportBlocked(channelIndex);
-            if (rotated.rotated) {
-              console.log(`  WAF → rotated channel=${channelIndex} via ${rotated.source}`);
-              const again = await pool.ensureChannel(channelIndex);
-              result = await collectOne(source, { fetchImpl: again.fetchImpl });
-            } else {
-              await finishShop(source, result, { channelIndex });
-              deferRestOnChannel(
-                channelShops,
-                i + 1,
-                channelIndex,
-                rotated.reason || "waf_cooldown",
-              );
-              break;
-            }
-          }
-
-          const fin = await finishShop(source, result, { channelIndex });
-          if (fin.waf && pool.isChannelCooling(channelIndex)) {
-            deferRestOnChannel(channelShops, i + 1, channelIndex, "waf_cooldown");
-            break;
-          }
+    await Promise.all([...byChannel.entries()].map(async ([index, queue]) => {
+      let cooldown = 0;
+      for (const source of queue) {
+        if (cooldown) { defer(source, "channel_cooldown", cooldown); continue; }
+        let channel;
+        try {
+          channel = await pool.ensureChannel(index);
+        } catch {
+          cooldown = 5 * 60000;
+          defer(source, "channel_unavailable", cooldown);
+          continue;
         }
-      }),
-    );
+        if (channel.deferred) {
+          cooldown = 5 * 60000;
+          defer(source, "channel_deferred", cooldown);
+          continue;
+        }
+        cooldown = await safeShop(source, channel.fetchImpl);
+      }
+      if (cooldown) deferShopsOnChannel(db, { channelIndex: index, channelCount, delayMs: cooldown });
+    }));
   }
 
   const groupJobs = [];
@@ -658,25 +622,29 @@ async function runTick(db, pool, opts = {}) {
       groupJobs.push(runIndependentGroup(shops, conc));
     }
   }
-  await Promise.all(groupJobs);
-
-  const path = await writeBatchCatalog(
-    batchSuccess,
-    failedById,
-    {
-      runId,
-      attempted: claimed.length,
-      success,
-      failed,
-    },
-    withdrawSourceIds,
-  );
-  console.log(
-    `[worker] batch done success=${success} failed=${failed} withdrawn=${withdrawSourceIds.length} catalog=${path || CATALOG_PATH}`,
-  );
+  let flushing;
+  const timer = setInterval(() => {
+    if (!flushing) flushing = publish()
+      .catch(error => console.warn("[worker] progress publish failed:", error.message))
+      .finally(() => { flushing = null; });
+  }, PUBLISH_MS);
+  const jobs = await Promise.allSettled(groupJobs);
+  clearInterval(timer);
+  await flushing;
+  await publish();
+  appendCrawlRun({
+    id: runId + "-batch", type: "worker_batch", runId, ...publication,
+    attempted: success + failed, success, failed, deferred, withdrawn, partial, retries, timeouts,
+    durationMs: Date.now() - started, finishedAt: new Date().toISOString(),
+  });
+  for (const job of jobs) if (job.status === "rejected") console.error("[worker] lane error", job.reason);
+  console.log("[worker] batch", { success, failed, deferred, withdrawn, partial, retries, timeouts });
   if (success > 0) await prewarmAfterCollect();
 
-  return { claimed: claimed.length, success, failed };
+  const backlog = db.prepare(`SELECT 1 FROM shops WHERE enabled=1 AND status!='unsupported'
+    AND (next_collect_at IS NULL OR next_collect_at <= ?) AND (lease_until IS NULL OR lease_until < ?) LIMIT 1`);
+  const now = new Date().toISOString();
+  return { claimed: claimed.length, success, failed, backlog: !!backlog.get(now, now) };
 }
 
 async function main() {
@@ -712,15 +680,19 @@ async function main() {
   process.on("SIGTERM", onStop);
 
   do {
+    let delay = TICK_MS;
     try {
       maybeRunOfficialCollect();
       maybeRunOtpCollect();
-      if(db) await runTick(db, pool, { shopId: FORCE_SHOP_ID });
+      if (db) {
+        const { backlog } = await runTick(db, pool, { shopId: FORCE_SHOP_ID });
+        if (backlog && !process.env.WORKER_TICK_MS) delay = 5_000;
+      }
     } catch (error) {
       console.error("[worker] tick error:", error instanceof Error ? error.message : error);
     }
     if (once || stopping) break;
-    await sleep(TICK_MS);
+    await sleep(delay);
   } while (!stopping);
 
   if (once) {
@@ -732,7 +704,7 @@ async function main() {
   }
 }
 
-main().catch((error) => {
+if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) main().catch((error) => {
   try{transitDispatcher?.stop();closeTransitDb();}catch{/* preserve the original startup failure */}
   console.error("[worker]", error instanceof Error ? error.message : error);
   process.exit(1);

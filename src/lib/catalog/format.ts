@@ -147,3 +147,9 @@ export function isOfferVisible(offer: { lifecycle?: string; lastSeenAt?: string 
   const seen = Date.parse(offer.lastSeenAt || offer.capturedAt);
   return Number.isFinite(seen) && nowMs - seen <= OFFER_VISIBLE_MS;
 }
+
+/** Compile once per filter change; callers pass already normalized search text. */
+export function exclusionTest(terms: string[] = []) {
+  const needles = terms.map(term => term.toLowerCase());
+  return (text: string) => needles.some(term => text.includes(term));
+}

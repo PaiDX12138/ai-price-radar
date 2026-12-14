@@ -1,4 +1,8 @@
 import { connection } from "next/server";
+import { getViewerPreferences } from "@/lib/catalog/viewer";
+import { catalogIndex } from "@/lib/catalog/queries";
+import { parseExclusions } from "@/lib/catalog/exclusions";
+import { CatalogSync } from "@/components/catalog/use-preferences";
 import { Badge } from "@/components/ui/badge";
 import { CatalogPagination } from "@/components/catalog/catalog-pagination";
 import { CATALOG_PAGE_SIZE, parseCatalogPage } from "@/lib/catalog/pagination";
@@ -25,6 +29,7 @@ type CatalogBoardProps = {
   pageParam?: string;
   typeParam?: string;
   qParam?: string;
+  excludeParam?: string | string[];
   basePath: string;
   title?: string;
 };
@@ -34,6 +39,7 @@ export async function CatalogBoard({
   pageParam,
   typeParam,
   qParam,
+  excludeParam,
   basePath,
   title = BRAND_NAME_ZH,
 }: CatalogBoardProps) {
@@ -63,7 +69,19 @@ export async function CatalogBoard({
     productPlatforms.map((id) => [id, listDeliveryTypes(id)]),
   ) as Partial<Record<PlatformTabId, string[]>>;
 
-  const filtered = filterProductSummaries(platform, { type, q });
+  const viewer = await getViewerPreferences("board");
+  const blocked = new Set(viewer.blocked);
+  const exclude = parseExclusions(excludeParam);
+  const filtered = filterProductSummaries(platform, { type, q, blocked, exclude });
+  if (viewer.favorites.length) {
+    const { byId } = catalogIndex();
+    const pinned = new Set<string>();
+    for (const id of viewer.favorites) {
+      const offer = byId.get(id);
+      if (offer && !blocked.has(offer.sourceId)) pinned.add(offer.productSlug);
+    }
+    filtered.sort((a, b) => Number(pinned.has(b.slug)) - Number(pinned.has(a.slug)));
+  }
   const totalItems = filtered.length;
   const totalPages = Math.max(1, Math.ceil(totalItems / CATALOG_PAGE_SIZE));
   const page = parseCatalogPage(pageParam, totalPages);
@@ -73,6 +91,7 @@ export async function CatalogBoard({
   return (
     <div className="mx-auto w-full max-w-[var(--apr-content-max)] px-4 pb-8 pt-4 lg:px-6">
       <CatalogNavState />
+      <CatalogSync initial={viewer} />
       <div className="mb-3">
         {/* 标题与收录申请同一行垂直居中；副标题/徽章不参与该行对齐 */}
         <div className="flex items-center justify-between gap-3">
@@ -136,7 +155,7 @@ export async function CatalogBoard({
         <>
           <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
             {products.map((product) => (
-              <ProductCard key={product.slug} product={product} q={q} />
+              <ProductCard key={product.slug} product={product} q={q} exclude={exclude} />
             ))}
           </div>
           <CatalogPagination
@@ -147,6 +166,7 @@ export async function CatalogBoard({
             totalItems={totalItems}
             type={type}
             q={q}
+            exclude={exclude}
           />
         </>
       )}

@@ -1,5 +1,6 @@
 "use client";
 
+import { exclusionTest, parseExclusions } from "@/lib/catalog/exclusions";
 import Link from "next/link";
 import { useEffect, useLayoutEffect, useRef } from "react";
 import { SearchX } from "lucide-react";
@@ -39,13 +40,16 @@ export function TransitBoard({ sites: transitDemos }: { sites: TransitDemo[] }) 
   const gridRef = useRef<HTMLDivElement>(null);
   const scrollSnapshot = useRef<{ x: number; y: number } | null>(null);
   const query = params.get("q") ?? "";
+  const excluded = exclusionTest(parseExclusions(params.getAll("exclude")));
+  const needle = query.trim().toLowerCase();
   const active = transitTabs.find((tab) => tab.id === params.get("platform"))?.id ?? "all";
   const system = params.get("type");
-  const filtered = transitDemos.filter((site) =>
-    (!system || !systemTypes.includes(system) || site.system === system) &&
-    supports(site, active) &&
-    [site.name, site.system, ...site.prices.filter(price => matchesTransitTab(price, active) && (active === "image" || active === "video" || transitModelModality(price, site.modelCatalog) === "text")).map(price => price.modelName), ...site.channels, ...Object.entries(platformNames).filter(([id]) => supports(site, id)).flatMap(([, names]) => names)].join(" ").toLowerCase().includes(query.trim().toLowerCase()),
-  );
+  const filtered = transitDemos.filter((site) => {
+    if ((system && systemTypes.includes(system) && site.system !== system) || !supports(site, active)) return false;
+    if (!needle && !params.has("exclude")) return true;
+    const text = [site.name, site.system, ...site.prices.filter(price => matchesTransitTab(price, active) && (active === "image" || active === "video" || transitModelModality(price, site.modelCatalog) === "text")).map(price => price.modelName), ...site.channels, ...Object.entries(platformNames).filter(([id]) => supports(site, id)).flatMap(([, names]) => names)].join(" ").toLowerCase();
+    return text.includes(needle) && !excluded(text);
+  });
   const pagination = paginateTransitSites(filtered, params.get("page"));
   const hrefForPage = (page: number) => transitSitePageHref(pageSearch, page);
 

@@ -171,7 +171,7 @@ export async function postJson(url, body, opts = {}) {
   await throttleHost(url);
   const timeoutMs = opts.timeoutMs ?? 20_000;
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  const timer = fetchImpl.managesTimeout && opts.timeoutMs == null ? null : setTimeout(() => controller.abort(), timeoutMs);
   const origin =
     opts.origin ||
     (() => {
@@ -315,6 +315,8 @@ export async function collectShopApi(source, options = {}) {
     const referer = `${base}/shop/${encodeURIComponent(token)}`;
     const sourceUrl = shopInfo.link || referer;
     const display = shopDisplayStateFromInfo(shopInfo);
+    // A missing/malformed status is not affirmative evidence of a closed shop.
+    if (!/^\d+$/.test(String(shopInfo.custom_status ?? "").trim())) throw new Error("Unknown shop status");
 
     // 打样：info 仍 code===1 且 goodsList 有货，但买家端不可下单 → 清空展示、保留店铺继续采
     if (!display.open) {
@@ -361,6 +363,9 @@ export async function collectShopApi(source, options = {}) {
     let collectionComplete = true;
     for (const categoryId of categoryIds) {
       let ended = false;
+      let received = 0;
+      let expected = numberOrNull(categories.find(c => Number(c.id) === categoryId)?.goods_count) ?? 0;
+      const pageKeys = new Set();
       for (let page = 1; page <= maxPages; page += 1) {
         await delay(pageDelayMs);
         const listPayload = await postJson(
@@ -380,20 +385,27 @@ export async function collectShopApi(source, options = {}) {
           break;
         }
         const items = listPayload.data.list;
+        expected = Math.max(expected, numberOrNull(listPayload.data.total) ?? 0);
+        received += items.length;
         if (!items.length) { ended = true; break; }
 
         for (const item of items) {
           const title = cleanText(item.name);
           const listedPrice = numberOrNull(item.price ?? item.real_price);
-          if (!title || listedPrice === null) continue;
+          if (!title || listedPrice === null) { collectionComplete = false; continue; }
 
           const goodsKey = item.goods_key ? String(item.goods_key) : "";
           const itemUrl = item.link || (goodsKey ? `${base}/item/${goodsKey}` : sourceUrl);
           const dedupeKey = goodsKey || itemUrl;
+          if ((!goodsKey && !item.link) || pageKeys.has(dedupeKey)) { collectionComplete = false; continue; }
+          pageKeys.add(dedupeKey);
           if (seen.has(dedupeKey)) continue;
           seen.add(dedupeKey);
 
-          const stockCount = numberOrNull(item.extend?.stock_count);
+          const rawStock = item.extend?.stock_count;
+          const parsed = typeof rawStock === "number" || (typeof rawStock === "string" && rawStock.trim())
+            ? numberOrNull(rawStock) : null;
+          const stockCount = Number.isSafeInteger(parsed) && parsed >= 0 ? parsed : null;
           const disabled = Number(item.status ?? 1) !== 1;
           const status = disabled ? "out_of_stock" : statusFromStock(stockCount);
           const categoryName = cleanText(item.category?.name || "");
@@ -407,8 +419,8 @@ export async function collectShopApi(source, options = {}) {
             price: listedPrice,
             listedPrice,
             status,
-            lifecycle: disabled ? "delisted" : "active",
-            lifecycleReason: disabled ? "explicit_listing_status" : null,
+            lifecycle: disabled ? "delisted" : stockCount == null ? "pending" : "active",
+            lifecycleReason: disabled ? "explicit_listing_status" : stockCount == null ? "unknown_stock" : null,
             lastVerifiedAt: capturedAt,
             stockCount: disabled ? 0 : stockCount,
             url: itemUrl,
@@ -422,7 +434,7 @@ export async function collectShopApi(source, options = {}) {
 
         if (items.length < pageSize) { ended = true; break; }
       }
-      if (!ended) collectionComplete = false;
+      if (!ended || received < expected) collectionComplete = false;
     }
 
     return {

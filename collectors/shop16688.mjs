@@ -23,8 +23,8 @@ function statusFrom16688(item) {
   // -1 = 未披露数量，不当成 0 库存
   const qty = qtyRaw !== null && qtyRaw < 0 ? null : qtyRaw;
 
-  if (raw === "out" || raw === "sold_out" || raw === "empty") {
-    return { status: "out_of_stock", stockCount: qty ?? 0 };
+  if (qty === 0 || raw === "out" || raw === "sold_out" || raw === "empty") {
+    return { status: "out_of_stock", stockCount: 0 };
   }
   if (raw === "low" || raw === "soon" || raw === "limited") {
     return { status: "low_stock", stockCount: qty };
@@ -39,8 +39,8 @@ function statusFrom16688(item) {
     if (qty <= 5) return { status: "low_stock", stockCount: qty };
     return { status: "in_stock", stockCount: qty };
   }
-  // 无 status、qty=-1/空：在售列表里的商品默认有货、件数未知
-  return { status: "in_stock", stockCount: null };
+  // -1 是明确的未计件标识；缺字段不等于还有库存。
+  return { status: "in_stock", stockCount: null, unknown: qtyRaw !== -1 };
 }
 
 /**
@@ -53,7 +53,7 @@ async function postJson(url, body, opts = {}) {
   if (!fetchImpl) throw new Error("fetch is unavailable");
   const timeoutMs = opts.timeoutMs ?? Number(process.env.COLLECTOR_TIMEOUT_MS || 20000);
   const ctrl = new AbortController();
-  const timer = setTimeout(() => ctrl.abort(), timeoutMs);
+  const timer = fetchImpl.managesTimeout && opts.timeoutMs == null ? null : setTimeout(() => ctrl.abort(), timeoutMs);
   try {
     const res = await fetchImpl(url, {
       method: "POST",
@@ -142,7 +142,8 @@ export async function collectShop16688(source, options = {}) {
       };
     }
 
-    const list = Array.isArray(goodsPayload?.data?.list) ? goodsPayload.data.list : [];
+    if (!Array.isArray(goodsPayload?.data?.list)) throw new Error("Incomplete goods list");
+    const list = goodsPayload.data.list;
     /** @type {any[]} */
     const offers = [];
 
@@ -152,7 +153,7 @@ export async function collectShop16688(source, options = {}) {
       const goodsNo = cleanText(item?.goods_no);
       if (!title || price === null || !goodsNo) continue;
 
-      const { status, stockCount } = statusFrom16688(item);
+      const { status, stockCount, unknown } = statusFrom16688(item);
       const { productSlug, warranty } = classifyCatalogTitle(title, { price, url: `${base}/goods/${goodsNo}` });
       // 已探针：1=自动发货；2/3=人工发货（代充/现做常见，qty 多为 -1）
       const dm = Number(item?.delivery_method);
@@ -169,6 +170,7 @@ export async function collectShop16688(source, options = {}) {
         price,
         listedPrice: price,
         status,
+        ...(unknown ? { lifecycle: "pending", lifecycleReason: "unknown_stock" } : {}),
         stockCount,
         ...(stockLabel ? { stockLabel } : {}),
         url: `${base}/goods/${encodeURIComponent(goodsNo)}`,
@@ -192,6 +194,7 @@ export async function collectShop16688(source, options = {}) {
 
     return {
       ok: true,
+      collectionComplete: offers.length === list.length && (numberOrNull(goodsPayload.data.total) ?? list.length) === list.length,
       sourceId: source.id,
       offers,
       meta: {

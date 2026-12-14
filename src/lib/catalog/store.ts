@@ -6,6 +6,7 @@ export type CatalogSnapshot = {
   generatedAt: string;
   mode: "live" | "fixture" | string;
   isDemo: false;
+  publicView?: boolean;
   runId?: string;
   stats?: {
     sourcesAttempted?: number;
@@ -62,7 +63,8 @@ function isValidSnapshot(parsed: unknown): parsed is CatalogSnapshot {
   if (!parsed || typeof parsed !== "object") return false;
   const value = parsed as CatalogSnapshot;
   if (typeof value.generatedAt !== "string" || !value.generatedAt) return false;
-  if (!Array.isArray(value.offers) || value.offers.length === 0) return false;
+  if (!Array.isArray(value.offers)) return false;
+  if (!value.offers.length && !(value.mode === "worker" && value.publicView === true)) return false;
   if (!Array.isArray(value.products) || !Array.isArray(value.sources)) return false;
   return true;
 }

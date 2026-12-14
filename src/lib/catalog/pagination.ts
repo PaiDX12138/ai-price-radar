@@ -11,12 +11,13 @@ export const OFFICIAL_PLANS_PAGE_SIZE = 24;
 
 export function hrefForCatalog(
   basePath: string,
-  opts: { platform: PlatformTabId; page?: number; type?: string; q?: string },
+  opts: { platform: PlatformTabId; page?: number; type?: string; q?: string; exclude?: string[] },
 ): string {
   const params = new URLSearchParams();
   if (opts.platform !== "all") params.set("platform", opts.platform);
   if (opts.type) params.set("type", opts.type);
   if (opts.q) params.set("q", opts.q);
+  for (const term of opts.exclude ?? []) params.append("exclude", term);
   if (opts.page && opts.page > 1) params.set("page", String(opts.page));
   const qs = params.toString();
   return qs ? `${basePath}?${qs}` : basePath;

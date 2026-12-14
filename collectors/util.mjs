@@ -68,7 +68,7 @@ export async function fetchJson(url, opts = {}) {
   if (!fetchImpl) throw new Error("fetch is unavailable");
   const timeoutMs = opts.timeoutMs ?? Number(process.env.COLLECTOR_TIMEOUT_MS || 20000);
   const ctrl = new AbortController();
-  const timer = setTimeout(() => ctrl.abort(), timeoutMs);
+  const timer = fetchImpl.managesTimeout && opts.timeoutMs == null ? null : setTimeout(() => ctrl.abort(), timeoutMs);
   try {
     const res = await fetchImpl(url, {
       method: "GET",
@@ -100,7 +100,7 @@ export async function fetchText(url, opts = {}) {
   if (!fetchImpl) throw new Error("fetch is unavailable");
   const timeoutMs = opts.timeoutMs ?? Number(process.env.COLLECTOR_TIMEOUT_MS || 25000);
   const ctrl = new AbortController();
-  const timer = setTimeout(() => ctrl.abort(), timeoutMs);
+  const timer = fetchImpl.managesTimeout && opts.timeoutMs == null ? null : setTimeout(() => ctrl.abort(), timeoutMs);
   try {
     const res = await fetchImpl(url, {
       method: "GET",

@@ -1,3 +1,4 @@
+import { exclusionTest } from "@/lib/catalog/exclusions";
 import "server-only";
 
 import { applyLiveFxToQuotes } from "@/lib/otp/apply-live-fx";
@@ -74,9 +75,10 @@ function toCard(
 /** 官网定价接码不展示的类型（KYC 等走卡网行情）。 */
 const OFFICIAL_SMS_HIDDEN = new Set(["kyc"]);
 
-export function listSmsTypeCards(opts: { q?: string } = {}): SmsTypeCard[] {
+export function listSmsTypeCards(opts: { q?: string; exclude?: string[] } = {}): SmsTypeCard[] {
   const snap = loadSmsPlatformsSnapshot();
   if (!snap) return [];
+  const excluded = exclusionTest(opts.exclude);
   const needle = opts.q?.trim().toLowerCase() || "";
   const updatedAt = snap.capturedAt || snap.generatedAt || null;
   const { quotes, fxRate, fxDate } = withLiveFx(snap.quotes);
@@ -85,7 +87,7 @@ export function listSmsTypeCards(opts: { q?: string } = {}): SmsTypeCard[] {
     .filter((t) => !OFFICIAL_SMS_HIDDEN.has(t.id))
     .map((t) => toCard(t, quotes, updatedAt, fxRate, fxDate))
     .filter((card) => {
-      if (!needle) return true;
+      if (!needle && !opts.exclude?.length) return true;
       const hay = [
         card.label,
         card.summary,
@@ -95,7 +97,7 @@ export function listSmsTypeCards(opts: { q?: string } = {}): SmsTypeCard[] {
         .filter(Boolean)
         .join(" ")
         .toLowerCase();
-      return hay.includes(needle);
+      return hay.includes(needle) && !excluded(hay);
     });
 }
 

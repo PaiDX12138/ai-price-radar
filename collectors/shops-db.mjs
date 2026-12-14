@@ -5,6 +5,7 @@
  * listed_at: set once on INSERT, never overwritten by upsert.
  */
 import Database from "better-sqlite3";
+import { closedState, nextOpeningCheck } from "./shop-refresh.mjs";
 import { existsSync, mkdirSync, readFileSync, statSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -553,7 +554,7 @@ export function upsertShop(db, shop) {
 export function updateShopProbeHealth(db, shopId, result) {
   const at = result.at || new Date().toISOString();
   const displayState = String(result.displayState || "").trim();
-  const resting = displayState === "dayang" ? 1 : 0;
+  const resting = closedState(displayState) ? 1 : 0;
   const error =
     result.ok && resting
       ? String(result.withdrawReason || "店铺已打样")
@@ -564,6 +565,7 @@ export function updateShopProbeHealth(db, shopId, result) {
     `UPDATE shops SET
       last_probe_at = @at,
       last_probe_ok = @ok,
+      next_collect_at = CASE WHEN @resting = 1 THEN @recheck ELSE next_collect_at END,
       last_error = @error,
       updated_at = @at,
       status = CASE
@@ -576,6 +578,7 @@ export function updateShopProbeHealth(db, shopId, result) {
     WHERE id = @id`,
   ).run({
     id: shopId,
+    recheck: nextOpeningCheck(at, hashShopId(shopId)),
     at,
     ok: result.ok ? 1 : 0,
     resting,
@@ -700,7 +703,8 @@ export function scheduleShopCollectNow(db, shopId, opts = {}) {
       `UPDATE shops SET
          next_collect_at = @now,
          updated_at = @now
-       WHERE id = @id AND enabled = 1`,
+       WHERE id = @id AND enabled = 1
+         AND (status != 'resting' OR next_collect_at IS NULL OR next_collect_at <= @now)`,
     )
     .run({ id, now: nowIso });
   return {
@@ -743,6 +747,7 @@ export function claimShopById(db, opts) {
        WHERE id = @id
          AND enabled = 1
          AND status != 'unsupported'
+         AND (status != 'resting' OR next_collect_at IS NULL OR next_collect_at <= @now)
          AND (lease_until IS NULL OR lease_until < @now)`,
     )
     .run({
@@ -779,13 +784,12 @@ export function claimDueShops(db, opts) {
   const leaseUntil = new Date(Date.parse(nowIso) + leaseMs).toISOString();
 
   const selectIds = db.prepare(
-    `SELECT id FROM shops
+    `SELECT id, platform, collector_kind, channel_index FROM shops
      WHERE enabled = 1
        AND status != 'unsupported'
        AND (next_collect_at IS NULL OR next_collect_at <= ?)
        AND (lease_until IS NULL OR lease_until < ?)
-     ORDER BY next_collect_at ASC, id ASC
-     LIMIT ?`,
+     ORDER BY next_collect_at ASC, id ASC`,
   );
   const claimOne = db.prepare(
     `UPDATE shops SET
@@ -803,9 +807,16 @@ export function claimDueShops(db, opts) {
   /** @type {ReturnType<typeof shopRowToCollectTarget>[]} */
   const claimed = [];
   const tx = db.transaction(() => {
-    const rows = selectIds.all(nowIso, nowIso, limit);
-    for (const { id } of rows) {
-      const channelIndex = hashShopId(id) % channelCount;
+    const rows = selectIds.all(nowIso, nowIso);
+    const lanes = new Map();
+    for (const { id, platform, collector_kind: kind, channel_index: index } of rows) {
+      if (claimed.length >= limit) break;
+      const channelIndex = (index ?? hashShopId(id)) % channelCount;
+      // Bound queued waves so one slow serial group cannot occupy all leases.
+      const lane = platform === "liandong" ? "liandong:" + channelIndex :
+        kind === "shop16688" ? "shop16688" : kind === "shopApi" ? (platform === "qxvx" ? platform : "yunmao") : "independent";
+      const capacity = lane === "independent" ? 48 : lane.startsWith("liandong:") ? 4 : 12;
+      if (opts.balance && (lanes.get(lane) || 0) >= capacity) continue;
       const info = claimOne.run({
         id,
         owner,
@@ -815,10 +826,13 @@ export function claimDueShops(db, opts) {
       });
       if (info.changes !== 1) continue;
       const row = getRow.get(id);
-      if (row) claimed.push(shopRowToCollectTarget(row));
+      if (row) {
+        lanes.set(lane, (lanes.get(lane) || 0) + 1);
+        claimed.push(shopRowToCollectTarget(row));
+      }
     }
   });
-  tx();
+  tx.immediate();
   return claimed;
 }
 
@@ -845,23 +859,24 @@ export function completeShopCollect(db, shopId, result) {
 
   const prevFail = Number(row.fail_count) || 0;
   const ok = Boolean(result.ok);
-  const failCount = ok ? 0 : prevFail + 1;
+  const displayState = String(result.displayState || "").trim();
+  const resting = closedState(displayState) ? 1 : 0;
+  const failCount = ok || resting ? 0 : prevFail + 1;
   const successMs =
     Number(result.successIntervalMs) > 0
       ? Number(result.successIntervalMs)
       : COLLECT_SUCCESS_INTERVAL_MS;
-  const nextMs = ok ? successMs : collectFailBackoffMs(failCount);
-  const nextCollectAt = new Date(Date.parse(at) + nextMs).toISOString();
-  const displayState = String(result.displayState || "").trim();
-  const resting = displayState === "dayang" ? 1 : 0;
+  const nextMs = Math.max(ok ? successMs : collectFailBackoffMs(failCount), result.retryAfterMs || 0);
+  const nextCollectAt = resting ? nextOpeningCheck(at, hashShopId(id))
+    : new Date(Date.parse(at) + nextMs).toISOString();
   const note =
-    ok && resting
+    resting
       ? String(result.withdrawReason || "店铺已打样")
       : ok
         ? null
         : String(result.error || "collect failed");
 
-  db.prepare(
+  const update = db.prepare(
     `UPDATE shops SET
       fail_count = @fail_count,
       next_collect_at = @next_collect_at,
@@ -880,9 +895,10 @@ export function completeShopCollect(db, shopId, result) {
         WHEN @ok = 0 THEN 'probe_failed'
         ELSE status
       END
-    WHERE id = @id`,
+    WHERE id = @id AND (@owner IS NULL OR (lease_owner = @owner AND enabled = 1))`,
   ).run({
     id,
+    owner: result.owner || null,
     fail_count: failCount,
     next_collect_at: nextCollectAt,
     at,
@@ -891,7 +907,16 @@ export function completeShopCollect(db, shopId, result) {
     error: note,
   });
 
+  if (!update.changes) return { action: "lost-lease", id };
   return { action: "completed", id, ok, failCount, nextCollectAt };
+}
+
+// Unattempted work is not a failure and must not invalidate the previous stock.
+export function releaseDeferredShop(db, id, owner, delayMs = 5 * 60_000) {
+  const next = isoAfter(delayMs);
+  return db.prepare(`UPDATE shops SET lease_owner=NULL, lease_until=NULL,
+    next_collect_at=MAX(COALESCE(next_collect_at, ''), ?)
+    WHERE id=? AND lease_owner=?`).run(next, id, owner).changes;
 }
 
 /**
@@ -914,20 +939,19 @@ export function deferShopsOnChannel(db, opts) {
     ? opts.platforms
     : ["liandong"];
   const placeholders = platforms.map(() => "?").join(",");
-  const info = db
-    .prepare(
-      `UPDATE shops SET
-         next_collect_at = CASE
-           WHEN next_collect_at IS NULL OR next_collect_at < ? THEN ?
-           ELSE next_collect_at
-         END,
-         lease_owner = NULL,
-         lease_until = NULL,
-         updated_at = ?
-       WHERE channel_index = ?
-         AND enabled = 1
-         AND platform IN (${placeholders})`,
-    )
-    .run(next, next, nowIso, channelIndex, ...platforms);
-  return { changes: info.changes, nextCollectAt: next, channelIndex };
+  // Don't cancel other workers' leases. New shops may have no assigned channel yet.
+  const count = Math.max(1, Math.trunc(Number(opts.channelCount) || 1));
+  const candidates = db.prepare(`SELECT id, channel_index FROM shops
+    WHERE enabled=1 AND status NOT IN ('resting','unsupported') AND platform IN (${placeholders})
+    AND (next_collect_at IS NULL OR next_collect_at < ?)
+    AND (lease_until IS NULL OR lease_until < ?)`);
+  const postpone = db.prepare("UPDATE shops SET next_collect_at=?, updated_at=? WHERE id=?");
+  return db.transaction(() => {
+    let changes = 0;
+    for (const row of candidates.all(...platforms, next, nowIso)) {
+      if ((row.channel_index ?? hashShopId(row.id)) % count !== channelIndex) continue;
+      changes += postpone.run(next, nowIso, row.id).changes;
+    }
+    return { changes, nextCollectAt: next, channelIndex };
+  }).immediate();
 }

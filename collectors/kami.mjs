@@ -86,6 +86,10 @@ export async function collectKami(source, options = {}) {
   const capturedAt = new Date().toISOString();
   /** @type {any[]} */
   const offers = [];
+  let ended = false;
+  let valid = true;
+  let expected = 0;
+  const seen = new Set();
 
   try {
     for (let page = 1; page <= maxPages; page += 1) {
@@ -94,13 +98,17 @@ export async function collectKami(source, options = {}) {
         `${base}/user/api/index/commodity?limit=100&page=${page}`,
         { fetchImpl: options.fetchImpl },
       );
-      const items = Array.isArray(payload?.data) ? payload.data : [];
-      if (!items.length) break;
+      if (!Array.isArray(payload?.data) || (payload.code != null && ![1, 200].includes(Number(payload.code)))) {
+        throw new Error("Incomplete commodity list");
+      }
+      expected = Math.max(expected, numberOrNull(payload.total) ?? 0);
+      const items = payload.data;
+      if (!items.length) { ended = true; break; }
 
       for (const item of items) {
         const title = cleanText(item.name);
         const price = numberOrNull(item.user_price ?? item.price);
-        if (!title || price === null) continue;
+        if (!title || price === null) { valid = false; continue; }
 
         const inventory = kamiInventoryFromStock(item.stock, item.stock_state);
         const hidden = Number(item.hide || 0) !== 0;
@@ -108,10 +116,11 @@ export async function collectKami(source, options = {}) {
         const status = disabled ? "out_of_stock" : inventory.status;
         const categoryName = cleanText(item.category?.name || "");
         const url = kamiCommodityUrl(base, item);
-        if (!url) continue;
+        if (!url || seen.has(url)) { valid = false; continue; }
+        seen.add(url);
         const { productSlug, warranty, classified } = classifyCatalogTitle(title, { price, url, category: categoryName });
-        const stockCount =
-          disabled && inventory.stockCount === null ? 0 : inventory.stockCount;
+        const stockCount = disabled ? 0 : inventory.stockCount;
+        const unknown = stockCount == null && !inventory.stockLabel;
 
         offers.push({
           id: `${source.id}-${item.id ?? offers.length}`,
@@ -121,6 +130,8 @@ export async function collectKami(source, options = {}) {
           price,
           listedPrice: price,
           status,
+          lifecycle: disabled ? "delisted" : unknown ? "pending" : "active",
+          lifecycleReason: disabled ? "explicit_listing_status" : unknown ? "unknown_stock" : null,
           stockCount,
           ...(inventory.stockLabel && !disabled
             ? { stockLabel: inventory.stockLabel }
@@ -137,10 +148,10 @@ export async function collectKami(source, options = {}) {
         });
       }
 
-      if (items.length < 100) break;
+      if (items.length < 100) { ended = true; break; }
     }
 
-    return { ok: true, sourceId: source.id, error: null, offers };
+    return { ok: true, collectionComplete: ended && valid && offers.length >= expected, sourceId: source.id, error: null, offers };
   } catch (error) {
     return {
       ok: false,

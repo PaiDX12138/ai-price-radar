@@ -1,0 +1,119 @@
+import { setTimeout as pause } from "node:timers/promises";
+
+const minute = 60_000;
+const day = 24 * 60 * minute;
+const shanghai = 8 * 60 * minute;
+
+export function closedState(state) {
+  return ["dayang", "closed", "banned"].includes(state);
+}
+
+// China Standard Time has no DST. Spread first rechecks over the first 30 minutes.
+export function nextOpeningCheck(iso, hash) {
+  const nextDay = (Math.floor((Date.parse(iso) + shanghai) / day) + 1) * day - shanghai;
+  const stagger = (Math.imul(hash, 0x9e3779b1) >>> 0) % (30 * minute);
+  return new Date(nextDay + stagger).toISOString();
+}
+
+export function refreshInterval(offers, previous, partial = false) {
+  if (partial) return 10 * minute;
+  const before = new Map(previous.map(o => [o.id, o]));
+  let low = false;
+  let available = false;
+  let missing = false;
+  for (const o of offers) {
+    if (o.lifecycle === "delisted") continue;
+    if (o.lifecycle === "pending") { missing = true; continue; }
+    const old = before.get(o.id);
+    if (old && (old.status !== o.status || old.stockCount !== o.stockCount)) return 8 * minute;
+    if (o.status === "low_stock") low = true;
+    if (o.status !== "out_of_stock") available = true;
+  }
+  if (low || missing) return 10 * minute;
+  return (available ? 30 : 15) * minute;
+}
+
+export function failureKind(message) {
+  const text = String(message || "");
+  if (/\b(401|403|429)\b|访问频率|频率过快|禁止访问|验证码|forbidden|too many requests/i.test(text)) return "restricted";
+  if (/timeout|timed out|aborted|超时/i.test(text)) return "timeout";
+  if (/ECONNRESET|ETIMEDOUT|EAI_AGAIN|fetch failed|socket hang up|HTTP 50[0234]\b/i.test(text)) return "transient";
+  return "other";
+}
+
+export function boundedMs(value, fallback, min, max) {
+  const n = Number(value);
+  return Number.isFinite(n) && n > 0 ? Math.min(max, Math.max(min, Math.trunc(n))) : fallback;
+}
+
+// Wrap only read-only catalog requests. One retry budget across the entire shop,
+// never repeat completed pages and never retry limits, denials or invalid payloads.
+export async function runShopRead(read, {
+  transport = globalThis.fetch,
+  requestMs = boundedMs(process.env.COLLECTOR_TIMEOUT_MS, 15000, 1000, 30000),
+  budgetMs = boundedMs(process.env.WORKER_SHOP_BUDGET_MS, 90000, 15000, 180000),
+  retryDelay = 600 + Math.floor(Math.random() * 800),
+} = {}) {
+  const start = Date.now();
+  const controller = new AbortController();
+  let retries = 0;
+  let requests = 0;
+  let denial = "";
+  let retryAfterMs = 0;
+  let timer;
+  const deadline = new Promise((_, reject) => {
+    timer = setTimeout(() => {
+      const error = new Error("shop timeout");
+      controller.abort(error);
+      reject(error);
+    }, budgetMs);
+  });
+  async function fetchImpl(url, init = {}) {
+    for (;;) {
+      controller.signal.throwIfAborted();
+      init.signal?.throwIfAborted();
+      if (denial) throw new Error(denial);
+      const timeout = AbortSignal.timeout(requestMs);
+      const signal = AbortSignal.any([controller.signal, timeout, ...(init.signal ? [init.signal] : [])]);
+      try {
+        requests++;
+        const res = await transport(url, { ...init, signal });
+        if ([401, 403, 429, 500, 502, 503, 504].includes(res.status)) {
+          const header = res.headers?.get("retry-after");
+          if (header) {
+            const delay = /^\d+$/.test(header) ? Number(header) * 1000 : Date.parse(header) - Date.now();
+            if (Number.isFinite(delay)) retryAfterMs = Math.max(retryAfterMs, Math.min(delay, 7 * day));
+          }
+          if ([401, 403, 429].includes(res.status) || retryAfterMs) denial = "HTTP " + res.status;
+          await res.body?.cancel().catch(() => {});
+          throw new Error("HTTP " + res.status);
+        }
+        return res;
+      } catch (error) {
+        const kind = timeout.aborted ? "timeout" : failureKind(error.message);
+        if (denial || retries || (signal.aborted && !timeout.aborted) ||
+            !["timeout", "transient"].includes(kind) ||
+            Date.now() - start + retryDelay + requestMs >= budgetMs) throw error;
+        retries++;
+        await pause(retryDelay, undefined, { signal: controller.signal });
+      }
+    }
+  }
+
+  // Tell built-in collectors not to wrap both attempts in one short timeout.
+  // Their explicit deadlines (e.g. a supplementary detail lookup) still apply.
+  fetchImpl.managesTimeout = true;
+  let result;
+  try {
+    result = await Promise.race([read(fetchImpl, () => budgetMs - (Date.now() - start)), deadline]);
+    if (!result.withdrawDisplay && result.ok && !result.offers?.length && result.collectionComplete !== true) {
+      result = { ...result, ok: false, error: "empty unconfirmed list" };
+    }
+  } catch (error) {
+    result = { ok: false, offers: [], error: error.message || "collect failed" };
+  } finally {
+    clearTimeout(timer);
+    controller.abort();
+  }
+  return { ...result, retries, requests, retryAfterMs, restricted: failureKind(denial) === "restricted", durationMs: Date.now() - start };
+}
