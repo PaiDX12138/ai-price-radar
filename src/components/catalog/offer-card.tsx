@@ -63,6 +63,13 @@ export function OfferCard({ offer, preferences, busy, onMark }: OfferCardProps) 
   const blockLabel = blocked ? "取消拉黑店铺" : "拉黑店铺";
   const live = isOfferLive(offer);
   const stale = isOfferStale(offer);
+  const stockHint = offer.lifecycleReason === "unknown_stock"
+    ? "店铺未提供可核实的库存，暂不参与最低价"
+    : offer.lifecycle === "pending"
+      ? "商品未在最新完整列表中确认，暂不参与最低价"
+      : offer.source.collectStatus === "failed"
+        ? "最近一次采集失败，显示的是上次成功采到的数据"
+        : stale ? "超过 2 小时未更新，价格和库存沿用上次成功采集，不代表实时库存" : undefined;
   const badge = live ? statusBadge(offer.status) : { label: "待核验", className: "" };
   const inStock = live && offer.status !== "out_of_stock";
   const passedKyc = offerPassedKyc(offer);
@@ -101,72 +108,55 @@ export function OfferCard({ offer, preferences, busy, onMark }: OfferCardProps) 
           className="absolute inset-0 z-10 rounded-xl outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
           aria-label={`打开原站 ${offer.source.name}`}
         />
-        {/* 顶行：店名 / 质保 / 自建；右上角外链图标（整卡可点） */}
-        <CardHeader className="gap-0 rounded-none border-0 px-(--card-spacing) pt-(--card-spacing) pr-11 pb-2.5">
-          <div className="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-1">
-            <div className="flex min-w-0 max-w-full items-center gap-2">
-              <SourcePlatformLogo
-                platform={offer.source.platform}
-                host={offer.source.host}
-                size={36}
-                framed={false}
-                className="shrink-0"
+        {/* 店名用尽可用空间后才省略；计数、标记和箭头始终同排。 */}
+        <CardHeader className="min-w-0 grid-cols-[minmax(0,1fr)] gap-0 rounded-none border-0 py-2.5">
+          <div className="flex min-w-0 items-center gap-2 whitespace-nowrap @max-[22rem]/card-header:gap-1">
+            <SourcePlatformLogo
+              platform={offer.source.platform}
+              host={offer.source.host}
+              size={32}
+              framed={false}
+              className="size-8 shrink-0 [&>img]:max-h-full [&>img]:max-w-full @max-[22rem]/card-header:size-6"
+            />
+            <CardTitle
+              data-tooltip={offer.source.name}
+              className="relative min-w-0 truncate text-sm font-semibold tracking-tight text-foreground"
+            >
+              <span
+                aria-hidden
+                className="pointer-events-none absolute inset-x-0 bottom-0 h-[50%] rounded-md bg-violet-200/75 dark:bg-violet-400/25"
               />
-                <CardTitle data-tooltip={offer.source.name} className="relative inline-block min-w-0 max-w-[12rem] truncate text-sm font-semibold tracking-tight text-foreground">
-                  <span
-                    aria-hidden
-                    className="pointer-events-none absolute inset-x-0 bottom-0 h-[50%] rounded-md bg-violet-200/75 dark:bg-violet-400/25"
-                  />
-                  <span className="relative">{offer.source.name}</span>
-                </CardTitle>
-                <span className="inline-flex shrink-0 items-center gap-2 text-[11px] tabular-nums text-muted-foreground">
-                  <span className="inline-flex items-center gap-1" data-tooltip={`${stars} 人收藏了这件商品`}>
-                    <Star aria-hidden className="size-3.5 text-amber-600" />
-                    <span className="sr-only">收藏商品人数</span>{stars}
-                  </span>
-                  <span className="inline-flex items-center gap-1" data-tooltip={`${blocks} 人拉黑了这家店铺`}>
-                    <Ban aria-hidden className="size-3.5 text-rose-500" />
-                    <span className="sr-only">拉黑店铺人数</span>{blocks}
-                  </span>
-                </span>
-            </div>
-                {offer.warranty ? (
-                  <Badge
-                    variant="outline"
-                    className="h-5 shrink-0 border-emerald-800/25 bg-emerald-800/10 px-1.5 text-[11px] font-medium text-emerald-800 dark:border-emerald-400/30 dark:bg-emerald-400/10 dark:text-emerald-400"
-                  >
-                    有质保
-                  </Badge>
-                ) : (
-                  <Badge
-                    variant="outline"
-                    className="h-5 shrink-0 border-amber-700/25 bg-amber-500/12 px-1.5 text-[11px] font-medium text-amber-800 dark:border-amber-400/30 dark:bg-amber-400/12 dark:text-amber-300"
-                  >
-                    无质保
-                  </Badge>
-                )}
-                {passedKyc ? (
-                  <Badge
-                    variant="outline"
-                    className="h-5 shrink-0 border-violet-700/30 bg-violet-600/12 px-1.5 text-[11px] font-medium text-violet-800 dark:border-violet-400/35 dark:bg-violet-400/15 dark:text-violet-300"
-                  >
-                    过Kyc
-                  </Badge>
-                ) : null}
-                {!live || stale ? (
-                  <Badge
-                    variant="outline"
-                    data-tooltip={
-                      offer.source.collectStatus === "failed"
-                        ? "最近一次采集失败，显示的是上次成功采到的数据"
-                        : offer.lifecycleReason === "unknown_stock" ? "店铺未提供可核实的库存，暂不参与最低价"
-                        : offer.lifecycle === "pending" ? "商品未在最新完整列表中确认，暂不参与最低价" : "超过 2 小时未更新，价格和库存沿用上次成功采集，不代表实时库存"
-                    }
-                    className="h-5 shrink-0 px-1.5 text-[11px] font-medium text-muted-foreground"
-                  >
-                    {offer.lifecycle === "pending" ? "待核验" : "待更新"}
-                  </Badge>
-                ) : null}
+              <span className="relative">{offer.source.name}</span>
+            </CardTitle>
+            <span className="inline-flex shrink-0 items-center gap-2 text-[11px] tabular-nums text-muted-foreground @max-[22rem]/card-header:gap-1">
+              <span className="inline-flex items-center gap-0.5" data-tooltip={`${stars} 人收藏了这件商品`}>
+                <Star aria-hidden className="size-3.5 text-amber-600" />
+                <span className="sr-only">收藏商品人数</span>{stars}
+              </span>
+              <span className="inline-flex items-center gap-0.5" data-tooltip={`${blocks} 人拉黑了这家店铺`}>
+                <Ban aria-hidden className="size-3.5 text-rose-500" />
+                <span className="sr-only">拉黑店铺人数</span>{blocks}
+              </span>
+            </span>
+            <Badge
+              variant="outline"
+              className={cn(
+                "h-5 shrink-0 px-1.5 text-[11px] font-medium @max-[22rem]/card-header:px-1",
+                offer.warranty
+                  ? "border-emerald-800/25 bg-emerald-800/10 text-emerald-800 dark:border-emerald-400/30 dark:bg-emerald-400/10 dark:text-emerald-400"
+                  : "border-amber-700/25 bg-amber-500/12 text-amber-800 dark:border-amber-400/30 dark:bg-amber-400/12 dark:text-amber-300"
+              )}
+            >
+              {offer.warranty ? "有质保" : "无质保"}
+            </Badge>
+            {passedKyc ? (
+              <Badge
+                variant="outline"
+                className="h-5 shrink-0 border-violet-700/30 bg-violet-600/12 px-1.5 text-[11px] font-medium text-violet-800 dark:border-violet-400/35 dark:bg-violet-400/15 dark:text-violet-300 @max-[22rem]/card-header:px-1"
+              >
+                过Kyc
+              </Badge>
+            ) : null}
             {selfBuilt ? (
               <span
                 data-tooltip="商家自建卡网（非联动/云猫/QXVX 平台店）"
@@ -176,11 +166,11 @@ export function OfferCard({ offer, preferences, busy, onMark }: OfferCardProps) 
                   aria-hidden
                   className="pointer-events-none absolute inset-x-0 bottom-0 h-[50%] rounded-md bg-orange-400/70 dark:bg-orange-500/45"
                 />
-                <span className="relative">自建卡网</span>
+                <span className="relative">自建<span className="@max-[22rem]/card-header:hidden">卡网</span></span>
               </span>
             ) : null}
+            <CardCornerArrow className="ml-auto @max-[22rem]/card-header:size-5" />
           </div>
-          <CardCornerArrow className="absolute right-3 top-3" />
         </CardHeader>
 
       {/* 标题区可伸缩：多余空白留在标题与标签之间，标签始终贴分割线上方 */}
@@ -282,6 +272,7 @@ export function OfferCard({ offer, preferences, busy, onMark }: OfferCardProps) 
               const isManual = qual === "人工发货";
               return (
             <div
+              data-tooltip={stockHint}
               className={cn(
                 "font-mono text-xl font-semibold tabular-nums tracking-tight",
                 !inStock
