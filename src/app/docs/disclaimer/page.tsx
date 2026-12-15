@@ -123,7 +123,14 @@ export default function DisclaimerPage() {
               </p>
             </Section>
 
-            <Section n="07" title="反馈">
+            <Section n="07" title="使用次数统计">
+              <p>
+                累计使用次数为每天访问本站的独立 IP 数之和。以北京时间零点为界，同一 IP 同一天只计一次，次日再次使用会重新计数。
+                统计库仅保存日期、按日生成的 IP 摘要和汇总数，不保存原始 IP 或浏览记录。该数值不代表实际人数或页面浏览量。
+              </p>
+            </Section>
+
+            <Section n="08" title="反馈">
               <p>
                 问题与数据更正请通过 GitHub Issues 提交。欺诈等事项请同时向原平台举报；本项目无法代为追偿或担保。
               </p>
@@ -131,7 +138,7 @@ export default function DisclaimerPage() {
           </div>
 
           <footer className="mt-10 border-t border-border/70 pt-4 text-center text-[11px] tabular-nums text-muted-foreground">
-            最近修订 · 2026-10-16
+            最近修订 · 2026-12-15
           </footer>
         </div>
       </article>

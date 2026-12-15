@@ -3,10 +3,9 @@ import type { Metadata } from "next";
 import { Suspense } from "react";
 import { CatalogBoard } from "@/components/catalog/catalog-board";
 import { CatalogLoading } from "@/components/catalog/catalog-loading";
-import { BRAND_NAME_ZH } from "@/lib/brand";
 
 export const metadata: Metadata = {
-  title: BRAND_NAME_ZH,
+  title: "卡网行情",
 };
 
 type PageProps = {

@@ -1,7 +1,39 @@
 @import "tailwindcss";
 @import "tw-animate-css";
+@source "./page.tsx";
+@source "../components/home";
 
 @custom-variant dark (&:is(.dark *));
+
+/* Quote Board wordmark and reduced-motion-aware SVG fallback for non-WebGL devices. */
+.qb-grid {
+  background-image: radial-gradient(circle, color-mix(in srgb, currentColor 22%, transparent) .8px, transparent 1px);
+  background-size: 16px 16px;
+  mask-image: radial-gradient(ellipse 48% 76% at 73% 48%, black 20%, transparent 92%);
+}
+@media (max-width: 859px) {
+  .qb-grid { mask-image: radial-gradient(ellipse 75% 44% at 50% 75%, black, transparent); }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .qb-wordmark { animation: qb-print .7s cubic-bezier(.2,.8,.22,1) both; }
+  .qb-rosette { animation: qb-rotate 25s linear infinite; }
+  .qb-sweep { animation: qb-rotate 5s linear infinite; }
+  .qb-pulse { animation: qb-ping 2.8s ease-out infinite; }
+  .qb-meridian { animation: qb-globe 6s linear infinite; }
+  .qb-orbit { animation: qb-transmit 5s linear infinite; }
+  .qb-wave { animation: qb-vu 1.45s ease-in-out alternate infinite; }
+}
+@keyframes qb-print {
+  from { opacity: 0; transform: translateY(.18em); }
+}
+@keyframes qb-rotate { to { transform: rotate(1turn); } }
+@keyframes qb-ping {
+  from { opacity: .95; transform: scale(.45); }
+  74%, to { opacity: 0; transform: scale(2.2); }
+}
+@keyframes qb-globe { from { transform: scaleX(0); } to { transform: scaleX(1.1); } }
+@keyframes qb-transmit { to { stroke-dashoffset: -100; } }
+@keyframes qb-vu { from { transform: scaleY(.14); } to { transform: scaleY(1); } }
 
 /* Base UI keeps the portal mounted while these exit transitions finish. */
 .apr-drawer {

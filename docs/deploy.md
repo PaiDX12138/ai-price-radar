@@ -103,6 +103,20 @@ pnpm build
 # 重启你的 process manager
 ```
 
+## 首页累计使用次数（每日独立 IP 之和）
+
+用与 Web 相同的系统用户，在新版代码目录里确认 `data` 指向线上共享数据目录。**切换流量前**执行：
+
+```bash
+node scripts/import-visitor-baseline.mjs
+```
+
+默认流式读取 `/www/wwwlogs/radar.ftuashcahs.xyz.log` 及同名数字轮转日志（含 .gz），也可指定多个本站 Nginx combined 日志路径。日志首列需为真实客户端 IP。输出有效页面访问数 `pages`、新增计数 `added` 和累计使用次数 `total`。旧版累计浏览器数没有逐日 IP 数据，不能直接转换；重新导入可用日志即可补录。重复导入或与在线访问重叠不会重复计数。
+
+生产环境须确保 Next 只接受受信反代请求，Nginx 为 `/api/visitors` 覆盖写入 `proxy_set_header X-Radar-Client-IP $remote_addr;`，Web 进程设置 `RADAR_API_TRUST_PROXY=1` 并重启。若有 CDN，需先正确还原真实客户端地址。缺少可信 IP 时只读已有总数，不按 Cookie 或共享出口兜底。开发环境 localhost 直连按本机 IP 计一次。
+
+保留共享 `data/visitors.sqlite` 及 WAL。在线与日志均按北京时间自然日、完整 IP 的按日摘要去重。排除已知爬虫；同 IP 刷新、切换浏览器、重复导入均不累加，次日再次访问才新增。可用 `SELECT day, uses FROM usage_daily ORDER BY day DESC LIMIT 7;` 核对近日统计。
+
 ## 常见问题
 
 **`pnpm bootstrap` 后 dev 起不来？**  

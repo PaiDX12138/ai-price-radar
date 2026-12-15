@@ -1,38 +1,44 @@
-import { connection } from "next/server";
-import type { Metadata } from "next";
 import { Suspense } from "react";
-import { CatalogBoard } from "@/components/catalog/catalog-board";
-import { CatalogLoading } from "@/components/catalog/catalog-loading";
+import type { Metadata } from "next";
+import { redirect } from "next/navigation";
+import { connection } from "next/server";
+import { StudioHero } from "@/components/home/studio-hero";
+import { SiteSponsors } from "@/components/layout/site-sponsors";
 import { BRAND_NAME_EN, BRAND_NAME_ZH } from "@/lib/brand";
 
 export const metadata: Metadata = {
-  title: BRAND_NAME_ZH,
-  description: `${BRAND_NAME_ZH}（${BRAND_NAME_EN}）— 渠道汇总最低价与质保价。`,
+  title: { absolute: `AI ${BRAND_NAME_ZH} · ${BRAND_NAME_EN}` },
+  description: "对比 AI 订阅在不同地区的官方价格，查卡网报价、库存和质保，按模型比较 API 中转费用。",
 };
 
-type PageProps = {
-  searchParams: Promise<{ platform?: string; page?: string; type?: string; q?: string; exclude?: string | string[] }>;
-};
+type Props = { searchParams: Promise<Record<string, string | string[] | undefined>> };
 
-export default function Home({ searchParams }: PageProps) {
+export default function Home({ searchParams }: Props) {
   return (
-    <Suspense fallback={<CatalogLoading />}>
-      <HomeBoard searchParams={searchParams} />
+    <Suspense fallback={<div className="min-h-[55svh]" />}>
+      <Overview searchParams={searchParams} />
     </Suspense>
   );
 }
 
-async function HomeBoard({ searchParams }: PageProps) {
+async function Overview({ searchParams }: Props) {
   await connection();
   const params = await searchParams;
+  // Keep previously shared catalog searches, including repeated exclusions.
+  if (["platform", "page", "q", "exclude", "type"].some(key => params[key] !== undefined)) {
+    const query = new URLSearchParams();
+    for (const [key, values] of Object.entries(params)) {
+      if (values !== undefined) for (const value of [values].flat()) query.append(key, value);
+    }
+    redirect(`/channels?${query}`);
+  }
+
   return (
-    <CatalogBoard
-      platformParam={params.platform}
-      pageParam={params.page}
-      typeParam={params.type}
-      qParam={params.q}
-      excludeParam={params.exclude}
-      basePath="/"
-    />
+    <div className="overflow-clip">
+      <StudioHero />
+      <div className="mx-auto max-w-[var(--apr-content-max)] px-4 pb-10 lg:px-6">
+        <SiteSponsors />
+      </div>
+    </div>
   );
 }

@@ -21,6 +21,7 @@ export function SiteHeader() {
       <div className="relative mx-auto flex h-12 w-full max-w-[var(--apr-content-max)] items-center px-1 min-[420px]:px-4 lg:px-6">
         <Link
           href="/"
+          aria-label={`${BRAND_NAME_EN} 首页`}
           className={cn(
             buttonVariants({ variant: "ghost", size: "sm" }),
             "relative z-10 shrink-0 gap-2 px-1 font-semibold text-foreground sm:px-2",
@@ -48,7 +49,7 @@ export function SiteHeader() {
         </div>
 
         <div className="relative z-10 ml-auto flex shrink-0 items-center gap-0.5">
-          <div className="hidden md:contents"><GithubStarMascot /></div>
+          <div className="hidden lg:contents"><GithubStarMascot /></div>
           <a
             href="https://github.com/PaiDX12138/ai-price-radar"
             target="_blank"
@@ -57,7 +58,7 @@ export function SiteHeader() {
             data-tooltip="GitHub"
             className={cn(
               buttonVariants({ variant: "ghost", size: "icon-sm" }),
-              "hidden text-muted-foreground min-[460px]:inline-flex",
+              "hidden text-muted-foreground min-[500px]:inline-flex",
             )}
           >
             <GitHubIcon className="size-4" />
@@ -69,7 +70,7 @@ export function SiteHeader() {
             data-tooltip="接口文档"
             className={cn(
               buttonVariants({ variant: "ghost", size: "icon-sm" }),
-              "text-muted-foreground hover:text-foreground",
+              "hidden text-muted-foreground hover:text-foreground min-[360px]:inline-flex",
             )}
           >
             <BookOpenText className="size-4" aria-hidden />

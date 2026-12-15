@@ -1,6 +1,6 @@
 import { redirect } from "next/navigation";
 
-/** 收录申请已改为首页弹窗，旧路由跳回比价。 */
+/** 收录申请弹窗位于卡网行情。 */
 export default function SubmitPage() {
-  redirect("/");
+  redirect("/channels");
 }

@@ -1,16 +1,22 @@
 "use client";
 
 import { usePathname, useRouter } from "next/navigation";
-import { ChartColumn, CircleDollarSign, Waypoints } from "lucide-react";
+import { ChartColumn, CircleDollarSign, House, Waypoints } from "lucide-react";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { clearCatalogScroll } from "@/lib/catalog/nav-state";
 import { cn } from "@/lib/utils";
 
 const NAV = [
   {
+    id: "home",
+    label: "首页",
+    href: "/",
+    icon: House,
+  },
+  {
     id: "catalog",
     label: "卡网行情",
-    href: "/",
+    href: "/channels",
     icon: ChartColumn,
   },
   {
@@ -33,10 +39,10 @@ type NavId = (typeof NAV)[number]["id"];
 const NAV_NONE = "none" as const;
 
 function resolveNavValue(pathname: string): NavId | typeof NAV_NONE {
+  if (pathname === "/") return "home";
   if (pathname.startsWith("/api-transit")) return "transit";
   if (pathname.startsWith("/official")) return "official";
   if (
-    pathname === "/" ||
     pathname.startsWith("/channels") ||
     pathname.startsWith("/products")
   ) {
@@ -92,8 +98,8 @@ export function SitePrimaryNav({ className }: { className?: string }) {
                 if (item.id === value) navigateHome(item.href);
               }}
               className={cn(
-                "h-12 gap-1.5 rounded-none border-0 px-1 min-[420px]:px-2 sm:px-3",
-                "text-[13px] leading-none tracking-tight",
+                "h-12 gap-1.5 rounded-none border-0 px-0.5 min-[420px]:px-1.5 sm:px-2 lg:px-3",
+                "text-xs leading-none tracking-tight min-[420px]:text-[13px]",
                 "font-medium text-muted-foreground",
                 "hover:text-foreground",
                 "focus-visible:border-transparent focus-visible:outline-none focus-visible:ring-0 focus-visible:bg-accent/60",
@@ -106,7 +112,7 @@ export function SitePrimaryNav({ className }: { className?: string }) {
                 "data-active:[&_svg]:opacity-100",
               )}
             >
-              <Icon aria-hidden strokeWidth={2} className="hidden sm:block" />
+              <Icon aria-hidden strokeWidth={2} className="hidden lg:block" />
               {item.label}
             </TabsTrigger>
           );

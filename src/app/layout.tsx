@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import localFont from "next/font/local";
 import { SiteFooter } from "@/components/layout/site-footer";
+import { VisitorProvider } from "@/components/layout/visitor-count";
 import { SiteHeader } from "@/components/layout/site-header";
 import { SiteTooltips } from "@/components/ui/site-tooltips";
 import { BRAND_NAME_EN, BRAND_NAME_ZH } from "@/lib/brand";
@@ -36,7 +37,9 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
     >
       <body className="flex min-h-full flex-col bg-background text-foreground font-sans">
         <SiteHeader />
-        <main className="flex-1">{children}</main>
+        <VisitorProvider>
+          <main className="flex-1">{children}</main>
+        </VisitorProvider>
         <SiteFooter />
         <SiteTooltips />
       </body>
