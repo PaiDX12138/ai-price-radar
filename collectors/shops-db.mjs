@@ -235,12 +235,12 @@ export function shopsDbExists(dbPath) {
 
 /** Rows in shops — the indexed shop registry, not the offer snapshot. */
 export function countShops(dbPath) {
-  if (!shopsDbExists(dbPath)) return 0;
-  const db = openShopsDb(dbPath, { readonly: true });
+  const path = resolveShopsDbPath(dbPath);
+  if (!existsSync(path)) return null;
+  const db = new Database(path, { readonly: true, fileMustExist: true, timeout: 250 });
   try {
-    const row = db.prepare("SELECT COUNT(*) AS n FROM shops").get();
-    const n = Number(row?.n);
-    return Number.isFinite(n) ? n : 0;
+    const n = db.prepare("SELECT COUNT(*) FROM shops").pluck().get();
+    return typeof n === "number" && Number.isSafeInteger(n) && n >= 0 ? n : null;
   } finally {
     db.close();
   }

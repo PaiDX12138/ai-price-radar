@@ -53,6 +53,7 @@ export async function CatalogBoard({
   const meta = getCatalogMeta();
   const demo = meta.isDemo;
   const shopCount = getIndexedShopCount();
+  const snapshotCount = shopCount === null && !demo ? catalogIndex().sources.size : null;
 
   const productPlatforms: PlatformId[] = [
     "chatgpt",
@@ -105,7 +106,7 @@ export async function CatalogBoard({
             </p>
           </div>
           <div className="flex shrink-0 flex-wrap items-center justify-end gap-2">
-            <ShopIndexedCard count={shopCount} className="shrink-0" />
+            <ShopIndexedCard count={shopCount} snapshotCount={snapshotCount} className="shrink-0" />
             <ShopSubmitDialog
               className="shrink-0"
               deliveryTypesByPlatform={deliveryTypesByPlatform}
