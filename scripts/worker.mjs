@@ -14,6 +14,7 @@
  *   PROXY_API_URL=...   or   PROXY_URL=http://user:pass@host:port
  */
 import { verifyMissingShopApiOffers } from "../collectors/offer-lifecycle.mjs";
+import { maintainShopHistory } from "../collectors/collection-retention.mjs";
 import { existsSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -25,6 +26,7 @@ import { boundedMs, closedState, failureKind, refreshInterval, runShopRead } fro
 import {
   appendCrawlRun,
   CATALOG_PATH,
+  DATA_DIR,
   PUBLIC_SNAPSHOT_PATH,
   loadCatalogSnapshot,
   loadRawLastGoodBySourceId,
@@ -637,6 +639,7 @@ export async function runTick(db, pool, opts = {}) {
     attempted: success + failed, success, failed, deferred, withdrawn, partial, retries, timeouts,
     durationMs: Date.now() - started, finishedAt: new Date().toISOString(),
   });
+  maintainShopHistory(DATA_DIR);
   for (const job of jobs) if (job.status === "rejected") console.error("[worker] lane error", job.reason);
   console.log("[worker] batch", { success, failed, deferred, withdrawn, partial, retries, timeouts });
   if (success > 0) await prewarmAfterCollect();
@@ -648,6 +651,7 @@ export async function runTick(db, pool, opts = {}) {
 }
 
 async function main() {
+  maintainShopHistory(DATA_DIR);
   maybeRunTransitCollect();
   const transitTimer=ONCE||FORCE_SHOP_ID?null:setInterval(maybeRunTransitCollect,60000);
   if (!shopsDbExists()) {

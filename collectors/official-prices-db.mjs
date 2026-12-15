@@ -1001,6 +1001,9 @@ export function insertCollectRun(db, run) {
     startedAt: run.startedAt,
     finishedAt: run.finishedAt,
   });
+  db.prepare(`DELETE FROM official_collect_runs WHERE mode=? AND id NOT IN
+    (SELECT id FROM official_collect_runs WHERE mode=? ORDER BY finished_at DESC,id DESC LIMIT 2)`)
+    .run(run.mode, run.mode);
 }
 
 /**

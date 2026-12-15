@@ -12,6 +12,7 @@ import { seedProducts } from "../collectors/classify.mjs";
 import { createProxiedFetch, describeCollectorProxy } from "../collectors/http-proxy.mjs";
 import {
   appendCrawlRun,
+  DATA_DIR,
   CATALOG_PATH,
   CRAWL_RUNS_PATH,
   loadCatalogSnapshot,
@@ -20,6 +21,7 @@ import {
   writeCatalogSnapshot,
   writeRawSource,
 } from "../collectors/persist.mjs";
+import { maintainShopHistory } from "../collectors/collection-retention.mjs";
 import { sanitizeShopDisplayName } from "../collectors/sanitize-shop-name.mjs";
 import { collectShop16688 } from "../collectors/shop16688.mjs";
 import {
@@ -222,6 +224,7 @@ async function main() {
   };
 
   const path = await writeCatalogSnapshot(snapshot);
+  maintainShopHistory(DATA_DIR);
   console.log(`\n[collect:16688] wrote ${path}`);
   console.log(
     `[collect:16688] success=${successShops} failed=${failedShops} offers_classified=${publicOffers.length}`,

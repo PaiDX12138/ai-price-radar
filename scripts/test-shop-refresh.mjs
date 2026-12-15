@@ -97,6 +97,8 @@ try {
   assert.equal((await tick()).failed, 1);
   assert.equal(snapshot().offers[0].capturedAt, sold.capturedAt);
   assert.equal(snapshot().sources[0].collectStatus, "failed");
+  const readLogs = () => readFileSync(join(dir, "data/crawl_runs.jsonl"), "utf8").trim().split("\n").map(JSON.parse);
+  assert.equal(readLogs().find(row => row.message === "restricted").requests, 1);
   assert.ok(Date.parse(getShop(db, "shop").next_collect_at) >= Date.now() + 59 * minute);
   mode = "malformed";
   assert.equal((await tick()).failed, 1);
@@ -120,10 +122,11 @@ try {
   assert.equal(batch.failed, 0);
   assert.equal(batch.backlog, false);
   assert.equal(getShop(db, "waiting0").fail_count, 0);
-  const logs = readFileSync(join(dir, "data/crawl_runs.jsonl"), "utf8").trim().split("\n").map(JSON.parse);
+  const logs = readLogs();
   assert.equal(logs.at(-1).deferred, 4);
   assert.equal(logs.at(-1).attempted, 0);
-  assert.equal(logs.find(row => row.message === "restricted").requests, 1);
+  assert.equal(logs.filter(row => row.sourceId === "shop").length, 2);
+  assert.equal(logs.filter(row => row.type === "worker_batch").length, 2);
   console.log("shop refresh OK");
 } finally {
   globalThis.fetch = fetchBefore;

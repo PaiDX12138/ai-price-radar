@@ -15,6 +15,7 @@ import { collectShopApi, isWafError } from "../collectors/shopApi.mjs";
 import { seedProducts } from "../collectors/classify.mjs";
 import {
   appendCrawlRun,
+  DATA_DIR,
   CATALOG_PATH,
   CRAWL_RUNS_PATH,
   loadCatalogSnapshot,
@@ -24,6 +25,7 @@ import {
   writeCatalogSnapshot,
   writeRawSource,
 } from "../collectors/persist.mjs";
+import { maintainShopHistory } from "../collectors/collection-retention.mjs";
 import { FIXTURE_SOURCES, mockShopApiFetch } from "../collectors/fixtures/shopapi-mock-fetch.mjs";
 import { createProxiedFetch, describeCollectorProxy } from "../collectors/http-proxy.mjs";
 import { sanitizeShopDisplayName, looksLikeAgentCodeName } from "../collectors/sanitize-shop-name.mjs";
@@ -439,6 +441,7 @@ async function main() {
     finishedAt: new Date().toISOString(),
   };
   appendCrawlRun({ id: `${runId}-batch`, type: "crawl_batch", ...crawlBatch });
+  maintainShopHistory(DATA_DIR);
 
   console.log(`\n[collect:shopapi] wrote ${path}`);
   console.log(

@@ -26,6 +26,7 @@ try {
 
 const log = join(dirname(fileURLToPath(import.meta.url)), "../data/crawl_runs.jsonl");
 const batches = [];
+const batchIds = new Set();
 const failures = { timeout: 0, restricted: 0, transient: 0, other: 0 };
 const durations = [];
 if (existsSync(log)) {
@@ -38,10 +39,12 @@ if (existsSync(log)) {
       let row;
       try { row = JSON.parse(line); } catch { continue; }
       if (row.type === "worker_batch") {
-        if (batches.length >= 10) break;
+        if (batches.length >= 2) break;
+        batchIds.add(row.runId);
         const { finishedAt, attempted, success, failed, deferred, partial, withdrawn, retries, timeouts, durationMs } = row;
         batches.push({ finishedAt, attempted, success, failed, deferred, partial, withdrawn, retries, timeouts, durationMs });
       } else if (row.sourceId && Number.isFinite(row.durationMs) && /^(success|partial|withdrawn|failed)$/.test(row.status)) {
+        if (batches.length && !batchIds.has(row.runId)) continue;
         durations.push(row.durationMs);
         if (row.status === "failed") failures[Object.hasOwn(failures, row.message) ? row.message : "other"]++;
       }

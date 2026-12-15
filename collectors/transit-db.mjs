@@ -739,6 +739,7 @@ export function upsertTransitCollection(db, input) {
 /** Preserve the exact public response (JSON or HTML) for later re-parsing. */
 export function recordTransitSourceSnapshot(db, snapshot) {
   const text = String(snapshot.payloadText ?? "");
+  const capturedAt = snapshot.capturedAt || new Date().toISOString();
   const hash = String(snapshot.payloadHash || createHash("sha256").update(text).digest("hex"));
   const result = db.prepare(`
     INSERT OR IGNORE INTO transit_source_snapshots
@@ -759,7 +760,7 @@ export function recordTransitSourceSnapshot(db, snapshot) {
     etag: snapshot.etag || null,
     last_modified: snapshot.lastModified || null,
     source_generated_at: snapshot.sourceGeneratedAt || null,
-    captured_at: snapshot.capturedAt || new Date().toISOString(),
+    captured_at: capturedAt,
     payload_hash: hash,
     payload_path: snapshot.payloadPath || null,
     payload_text: text,
@@ -767,6 +768,13 @@ export function recordTransitSourceSnapshot(db, snapshot) {
     error_code: snapshot.errorCode || null,
     error_message: snapshot.errorMessage || null,
   });
+  // A → B → A is a fresh observation of A, not a reason to evict A next.
+  if (!result.changes) {
+    db.prepare(`UPDATE transit_source_snapshots SET captured_at=?,run_id=?,payload_path=COALESCE(?,payload_path)
+      WHERE station_id=? AND source_kind=? AND payload_hash=? AND captured_at<=?`)
+      .run(capturedAt, snapshot.runId || null, snapshot.payloadPath || null, snapshot.stationId,
+        String(snapshot.sourceKind || "unknown"), hash, capturedAt);
+  }
   return { inserted: result.changes === 1, payloadHash: hash };
 }
 

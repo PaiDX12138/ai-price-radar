@@ -15,6 +15,7 @@ import { seedProducts } from "../collectors/classify.mjs";
 import { collectByKind } from "../collectors/dispatch.mjs";
 import {
   appendCrawlRun,
+  DATA_DIR,
   CATALOG_PATH,
   CRAWL_RUNS_PATH,
   loadCatalogSnapshot,
@@ -23,6 +24,7 @@ import {
   writeCatalogSnapshot,
   writeRawSource,
 } from "../collectors/persist.mjs";
+import { maintainShopHistory } from "../collectors/collection-retention.mjs";
 import { syncHostFavicons } from "../collectors/favicon.mjs";
 import {
   listShops,
@@ -240,6 +242,7 @@ async function main() {
   };
 
   const path = await writeCatalogSnapshot(snapshot);
+  maintainShopHistory(DATA_DIR);
   console.log(`\n[collect:prices] wrote ${path}`);
   console.log(
     `[collect:prices] success=${success} failed=${failed} offersRaw=${offersRaw} classified=${publicOffers.length}`,

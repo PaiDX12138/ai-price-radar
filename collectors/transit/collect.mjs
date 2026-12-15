@@ -16,6 +16,7 @@ import { collectSudoCodeSource } from "./sudocode.mjs";
 import { fetchTransitPublic, describeTransitError } from "./transport.mjs";
 import { collectPackyPerformance } from "./packyapi-performance.mjs";
 import {collectChickenerSource} from "./chickener.mjs";
+import {pruneTransitHistory} from "./retention.mjs";
 
 const root=resolve(dirname(fileURLToPath(import.meta.url)),"../..");
 export const TRANSIT_INTERVAL_MS=6*60*60*1000;
@@ -262,6 +263,19 @@ export async function runTransitCollection(db,options={}) {
       try{upsertTransitCollection(db,{station:{...config,status:"candidate",sourceType:"official_public"},
         run:{runId:`transit-${config.id}-${randomUUID()}`,collectorKind:config.collectorKind,stage:"dispatch",
           status:"failed",startedAt:at,finishedAt:at,errorMessage:message}});}catch{/* retain original error and last-good snapshot data */}
+    }
+  }
+  for (const result of results) {
+    if (result.status === "skipped") continue;
+    try {
+      pruneTransitHistory(db, result.id, {
+        apply: true,
+        rawDir: options.rawDir ?? join(root, "data/transit/raw"),
+        pricing: result.pricingStatus !== "skipped",
+      });
+    } catch (error) {
+      // Retention must never turn a successful collection into a failure.
+      console.warn("[retention]", result.id, error.message);
     }
   }
   exportTransitSnapshot(db,options.snapshotPath);
