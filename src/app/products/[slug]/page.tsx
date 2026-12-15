@@ -38,7 +38,7 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
 
 export default function ProductPage({ params, searchParams }: PageProps) {
   return (
-    <div className="mx-auto w-full max-w-[var(--apr-content-max)] space-y-4 px-4 py-5 lg:px-6">
+    <div className="mx-auto w-full max-w-[var(--apr-content-max)] space-y-3 px-3 py-4 sm:space-y-4 sm:px-4 sm:py-5 lg:px-6">
       <Suspense fallback={<CatalogLoading className="min-h-[min(50vh,22rem)]" />}>
         <ProductDetail params={params} searchParams={searchParams} />
       </Suspense>
@@ -69,7 +69,7 @@ async function ProductDetail({ params, searchParams }: PageProps) {
     <>
       <nav
         aria-label="面包屑"
-        className="flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground"
+        className="flex items-center gap-1.5 text-xs [&>a]:shrink-0 sm:flex-wrap text-muted-foreground"
       >
         <ProductBackLink
           fallbackHref={catalogFallbackHref}
@@ -121,7 +121,7 @@ async function ProductDetail({ params, searchParams }: PageProps) {
           {officialQuote ? (
             <Link
               href={`/official/${encodeURIComponent(officialQuote.planId)}`}
-              className="flex shrink-0 flex-wrap items-stretch gap-1.5 rounded-md outline-none focus-visible:ring-2 focus-visible:ring-ring sm:gap-2"
+              className="flex min-w-0 max-w-full flex-wrap items-stretch max-md:w-full gap-1.5 rounded-md outline-none focus-visible:ring-2 focus-visible:ring-ring sm:gap-2"
               data-tooltip="查看官网各地区报价"
             >
               {officialQuote.usCny != null ? (

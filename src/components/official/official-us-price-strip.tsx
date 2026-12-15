@@ -22,7 +22,7 @@ export function OfficialUsPriceStrip({
   return (
     <div
       className={cn(
-        "inline-flex h-[3.75rem] w-max max-w-none shrink-0 items-center gap-2 rounded-md border border-sky-200/90 bg-sky-50 px-2.5 py-1.5 dark:border-sky-400/25 dark:bg-sky-400/10",
+        "inline-flex h-[3.75rem] w-max max-w-none max-sm:w-full max-sm:justify-between shrink-0 items-center gap-2 rounded-md border border-sky-200/90 bg-sky-50 px-2.5 py-1.5 dark:border-sky-400/25 dark:bg-sky-400/10",
         className,
       )}
       aria-label="美区参考价"

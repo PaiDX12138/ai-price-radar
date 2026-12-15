@@ -117,9 +117,9 @@ function BillingBlock({
   tone: "ink" | "amber";
 }) {
   return (
-    <TonePanel tone={tone}>
-      <div className="flex h-4 min-w-0 flex-nowrap items-center justify-between gap-0.5">
-        <span className="inline-flex min-w-0 flex-nowrap items-center gap-1">
+    <TonePanel tone={tone} className="@container">
+      <div className="flex min-h-4 min-w-0 flex-wrap items-center justify-between gap-0.5 @max-[8.5rem]:min-h-8 @max-[8.5rem]:flex-col @max-[8.5rem]:items-start">
+        <span className="inline-flex flex-nowrap items-center gap-1">
           <span className="shrink-0 whitespace-nowrap text-[10px] font-semibold tracking-[0.04em] text-muted-foreground">
             {label}
           </span>

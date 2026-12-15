@@ -39,8 +39,8 @@ export function TransitModelDetection({ site, family, query, catalog = site.mode
               </div>
               <SupportedModels models={sample.models} showCount={false} overlayExpanded selectedModel={selectedModel} onModelSelect={(model) => setSelectedByPlatform(previous => ({ ...previous, [`${site.id}:${sample.id}`]: model }))} />
             </CardHeader>
-            <CardContent className="flex min-w-0 shrink-0 flex-col">
-              <div className="grid h-[140px] min-h-[140px] min-w-0 shrink-0 grid-cols-2 items-stretch gap-3">
+            <CardContent className="@container flex min-w-0 shrink-0 flex-col">
+              <div className="grid auto-rows-[140px] min-w-0 shrink-0 grid-cols-1 @[24rem]:grid-cols-2 items-stretch gap-3">
               <TransitModelMonitor site={site} model={selectedModel} />
               <ModelAuthenticityPanel platform={sample.id} models={sample.models} selectedModel={selectedModel} hasData={false} isLive />
               </div>

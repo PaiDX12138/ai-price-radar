@@ -256,6 +256,84 @@
   box-shadow: none !important;
 }
 
+/* Keep filter controls aligned as groups rather than wrapping individual buttons. */
+@media (width < 48rem) {
+  .apr-tab-stick[data-stuck="false"],
+  .apr-tab-stick .apr-tab-stick-inner {
+    width: 100%;
+    min-width: 0;
+  }
+
+  .apr-tab-stick[data-stuck="true"] .apr-tab-stick-inner {
+    padding: 0.375rem 0.75rem;
+  }
+
+  .apr-tab-stick :is([data-slot="select-trigger"], [role="switch"], input:not([type="hidden"], .h-6)) {
+    min-height: 2.25rem;
+  }
+
+  .apr-offer-options {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 0.375rem;
+  }
+
+  .apr-offer-options [data-slot="select-trigger"] {
+    grid-column: span 2;
+    width: 100%;
+    min-width: 0;
+  }
+
+  .apr-offer-options button:not([data-slot="select-trigger"]) {
+    min-width: 0;
+    height: 2.25rem;
+    justify-content: center;
+    gap: 0.25rem;
+    padding-inline: 0.125rem;
+    white-space: nowrap;
+  }
+
+  .apr-offer-options [data-slot="kyc-filter"] {
+    grid-area: 3 / 1;
+  }
+
+  .apr-offer-options [data-slot="price-range"] {
+    grid-column: 1 / -1;
+    min-width: 0;
+  }
+
+  .apr-offer-options [data-slot="kyc-filter"] ~ [data-slot="price-range"] {
+    grid-column-start: 2;
+  }
+
+  .apr-offer-options input {
+    flex: 1;
+    min-width: 0;
+    width: 0;
+  }
+}
+
+@media (width < 25rem) {
+  .apr-offer-options button:not([data-slot="select-trigger"]) > [aria-hidden="true"] {
+    display: none;
+  }
+}
+
+/* Leave room for results and the on-screen keyboard on short displays. */
+@media (height < 31.25rem) and (width < 64rem) {
+  .apr-tab-stick[data-stuck] {
+    position: relative;
+    top: auto;
+  }
+}
+
+@media (pointer: coarse) and (width < 64rem) {
+  /* Keep iOS from zooming the entire page when focusing a compact input. */
+  :is(input, textarea):focus {
+    font-size: max(1rem, 16px);
+  }
+}
+
 /* Header drops its bottom edge; sticky bar owns the single fused bottom hairline */
 html[data-apr-tabs-stuck="1"] .site-header {
   border-bottom-color: transparent !important;

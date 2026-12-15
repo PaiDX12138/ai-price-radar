@@ -35,9 +35,9 @@ export function TransitHomepageLink({ site, variant = "name" }: {
   }
 
   return <a href={url.href} target="_blank" rel={rel} aria-label={`${site.name}：${label}`} data-tooltip={label} className="group/homepage max-w-full shrink-0 rounded-lg outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2">
-    <TonePanel tone="ink" className="flex h-[54px] w-max min-w-[7rem] max-w-full flex-col justify-center gap-1 px-2.5 py-1.5 transition-colors group-hover/homepage:bg-muted">
+    <TonePanel tone="ink" className="flex h-[54px] w-max min-w-[7rem] max-w-full max-md:w-full max-md:min-w-0 max-md:px-1.5 flex-col justify-center gap-1 px-2.5 py-1.5 transition-colors group-hover/homepage:bg-muted">
       <span className="flex items-center gap-1 whitespace-nowrap text-[10px] leading-3 text-muted-foreground"><ExternalLink className="size-3 shrink-0 transition-colors group-hover/homepage:text-foreground" aria-hidden />站点首页</span>
-      <TextBand tone="ink" className="w-fit max-w-36 self-start truncate text-[11px] font-medium leading-4">{url.hostname.replace(/^www\./, "")}</TextBand>
+      <TextBand tone="ink" className="w-fit max-w-36 max-md:max-w-full self-start truncate text-[11px] font-medium leading-4">{url.hostname.replace(/^www\./, "")}</TextBand>
     </TonePanel>
   </a>;
 }

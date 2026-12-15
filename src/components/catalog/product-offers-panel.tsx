@@ -278,9 +278,9 @@ export function ProductOffersPanel({
       <StickyPlatformFilter wide>
         <div
           data-slot="product-offer-filter"
-          className="flex w-full min-w-0 flex-col gap-2 px-0.5 py-0.5"
+          className="flex w-full min-w-0 scroll-mt-14 flex-col gap-2 px-0.5 py-0.5"
         >
-          <div className="flex min-w-0 flex-wrap items-center gap-2">
+          <div className="apr-offer-options flex min-w-0 flex-wrap items-center gap-2">
             <Select
               value={type}
               onValueChange={(v) => changeFilter(() => setType(v ?? ALL))}
@@ -377,6 +377,7 @@ export function ProductOffersPanel({
               <button
                 type="button"
                 role="switch"
+                data-slot="kyc-filter"
                 aria-checked={kycOnly}
                 onClick={() => changeFilter(() => setKycOnly((v) => !v))}
                 className={cn(
@@ -399,7 +400,7 @@ export function ProductOffersPanel({
               </button>
             ) : null}
 
-            <div className="flex shrink-0 items-center gap-1.5">
+            <div className="flex shrink-0 items-center gap-1.5 max-md:contents">
               {([["favorite", "最多收藏", Star], ["block", "最多拉黑", Ban]] as const).map(([key, label, Icon]) => (
                 <Button key={key} variant="outline" size="sm" aria-pressed={order === key}
                   onClick={() => changeFilter(() => setOrder(order === key ? null : key))}
@@ -412,7 +413,7 @@ export function ProductOffersPanel({
               ))}
             </div>
 
-            <div className="flex shrink-0 items-center gap-1">
+            <div data-slot="price-range" className="flex shrink-0 items-center gap-1">
               <Input
                 type="number"
                 inputMode="decimal"
@@ -477,7 +478,7 @@ export function ProductOffersPanel({
         </p>
       ) : (
         <>
-          <ul className="grid items-stretch gap-3 sm:grid-cols-1 md:grid-cols-2 xl:grid-cols-3">
+          <ul className="grid grid-cols-1 items-stretch gap-3 md:grid-cols-2 xl:grid-cols-3">
             {pageOffers.map((offer) => (
               <li key={offer.id} className="flex min-w-0">
                 <OfferCard offer={offer} preferences={preferences} busy={busy} onMark={setMark} />

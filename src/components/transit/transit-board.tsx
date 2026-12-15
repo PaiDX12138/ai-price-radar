@@ -78,13 +78,13 @@ export function TransitBoard({ sites: transitDemos }: { sites: TransitDemo[] }) 
 
       <CatalogFilterChrome tabs={transitTabs} active={active} basePath="/api-transit" deliveryTypes={systemTypes} searchPlaceholder="搜索 AI 平台 / 站点名称 / 模型" searchLabel="搜索中转站点" clientNavigation />
 
-      <div ref={gridRef} className="grid grid-cols-1 content-start gap-4 [overflow-anchor:none] sm:grid-cols-2 lg:grid-cols-4">
+      <div ref={gridRef} className="grid grid-cols-1 content-start gap-4 [overflow-anchor:none] sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
         {pagination.items.map((site) => <div key={site.id} className="group h-full rounded-xl outline-none"><Card size="sm" className="relative h-full gap-2 bg-card shadow-sm ring-1 ring-foreground/10 transition-[box-shadow,transform,ring-color] duration-200 group-hover:-translate-y-0.5 group-hover:shadow-md group-hover:ring-foreground/20">
           <Link href={`/api-transit/${site.id}`} data-tooltip-surface aria-label={`查看 ${site.name} 详情`} className="absolute inset-0 z-10 cursor-pointer rounded-xl outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background" />
-          <CardHeader className="h-12 shrink-0 pb-1">
+          <CardHeader className="min-h-12 grid-cols-1 shrink-0 pb-1">
             <div className="flex items-start gap-3">
               <Image src={site.logoPath} alt={`${site.name} Logo`} width={32} height={32} className={`size-8 shrink-0 rounded-lg${site.id === "soleapi" ? " dark:invert" : ""}`} />
-              <div className="min-w-0 flex-1"><h2 className="flex min-w-0 items-center gap-1.5 text-[15px] font-semibold"><TransitHomepageLink site={site} /><TransitSponsorMark sponsorship={site.sponsorship} /></h2><div className="mt-1 flex items-center gap-2 text-xs text-muted-foreground"><TransitBillingBadge site={site} />{site.serviceState && (!site.serviceState.allowSignup || !site.serviceState.allowTopup) && <TransitServiceStatus site={site} />}<TransitMonitorSource stats={getTransitMonitor(site)} /></div></div>
+              <div className="min-w-0 flex-1"><h2 className="flex min-w-0 items-center gap-1.5 text-[15px] font-semibold"><TransitHomepageLink site={site} /><TransitSponsorMark sponsorship={site.sponsorship} /></h2><div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground"><TransitBillingBadge site={site} />{site.serviceState && (!site.serviceState.allowSignup || !site.serviceState.allowTopup) && <TransitServiceStatus site={site} />}<TransitMonitorSource stats={getTransitMonitor(site)} /></div></div>
               <CardCornerArrow />
             </div>
           </CardHeader>

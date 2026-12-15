@@ -78,6 +78,30 @@ export function OfferCard({ offer, preferences, busy, onMark }: OfferCardProps) 
     host: offer.source.host,
     collectorKind: offer.source.collectorKind,
   });
+  const shopBadges = (
+    <>
+      {passedKyc ? (
+        <Badge
+          variant="outline"
+          className="h-5 shrink-0 border-violet-700/30 bg-violet-600/12 px-1.5 text-[11px] font-medium text-violet-800 dark:border-violet-400/35 dark:bg-violet-400/15 dark:text-violet-300 @max-[23.5rem]/offer:px-1"
+        >
+          过Kyc
+        </Badge>
+      ) : null}
+      {selfBuilt ? (
+        <span
+          data-tooltip="商家自建卡网（非联动/云猫/QXVX 平台店）"
+          className="relative inline-block shrink-0 text-[11px] font-medium tracking-tight text-foreground"
+        >
+          <span
+            aria-hidden
+            className="pointer-events-none absolute inset-x-0 bottom-0 h-[50%] rounded-md bg-orange-400/70 dark:bg-orange-500/45"
+          />
+          <span className="relative">自建<span className="@max-[23.5rem]/offer:hidden">卡网</span></span>
+        </span>
+      ) : null}
+    </>
+  );
   const productTags = visibleProductTags(offer.tags);
   const platformId = resolveSourcePlatform(offer.source.platform, offer.source.host);
   const platformLabel = SOURCE_PLATFORM_LABEL[platformId];
@@ -90,7 +114,7 @@ export function OfferCard({ offer, preferences, busy, onMark }: OfferCardProps) 
       : "var(--apr-price)";
 
   return (
-    <div className="group relative flex h-full w-full min-w-0 flex-1">
+    <div className="group @container/offer relative flex h-full w-full min-w-0 flex-1">
       <Card
         size="sm"
         className={cn(
@@ -149,26 +173,7 @@ export function OfferCard({ offer, preferences, busy, onMark }: OfferCardProps) 
             >
               {offer.warranty ? "有质保" : "无质保"}
             </Badge>
-            {passedKyc ? (
-              <Badge
-                variant="outline"
-                className="h-5 shrink-0 border-violet-700/30 bg-violet-600/12 px-1.5 text-[11px] font-medium text-violet-800 dark:border-violet-400/35 dark:bg-violet-400/15 dark:text-violet-300 @max-[22rem]/card-header:px-1"
-              >
-                过Kyc
-              </Badge>
-            ) : null}
-            {selfBuilt ? (
-              <span
-                data-tooltip="商家自建卡网（非联动/云猫/QXVX 平台店）"
-                className="relative inline-block shrink-0 text-[11px] font-medium tracking-tight text-foreground"
-              >
-                <span
-                  aria-hidden
-                  className="pointer-events-none absolute inset-x-0 bottom-0 h-[50%] rounded-md bg-orange-400/70 dark:bg-orange-500/45"
-                />
-                <span className="relative">自建<span className="@max-[22rem]/card-header:hidden">卡网</span></span>
-              </span>
-            ) : null}
+            <span className="contents @max-[21rem]/offer:hidden">{shopBadges}</span>
             <CardCornerArrow className="ml-auto @max-[22rem]/card-header:size-5" />
           </div>
         </CardHeader>
@@ -190,7 +195,7 @@ export function OfferCard({ offer, preferences, busy, onMark }: OfferCardProps) 
           </p>
         </div>
 
-        <div className="mt-auto flex flex-wrap items-center gap-2 border-b border-border/80 px-(--card-spacing) pt-1 pb-1.5">
+        <div className="mt-auto flex flex-wrap items-center gap-2 max-sm:gap-1.5 border-b border-border/80 px-(--card-spacing) pt-1 pb-1.5">
           <span
             className="inline-flex min-w-0 items-center gap-1.5 text-[11px] text-muted-foreground"
             data-tooltip="卡网平台"
@@ -207,7 +212,7 @@ export function OfferCard({ offer, preferences, busy, onMark }: OfferCardProps) 
             <>
               <span className="h-3 w-px shrink-0 bg-border" aria-hidden />
               <span
-                className="relative inline-block shrink-0 tracking-tight text-neutral-900"
+                className="relative inline-block shrink-0 tracking-tight text-neutral-900 max-sm:text-xs"
                 data-tooltip={
                   offer.source.listedAt
                     ? `收录于 ${formatRelativeTime(offer.source.listedAt)}`
@@ -222,32 +227,37 @@ export function OfferCard({ offer, preferences, busy, onMark }: OfferCardProps) 
               </span>
             </>
           ) : null}
+          <span className="hidden @max-[21rem]/offer:contents">{shopBadges}</span>
           {productTags.length > 0 ? (
-            <span className="h-3 w-px shrink-0 bg-border" aria-hidden />
+            <span className="hidden h-3 w-px shrink-0 bg-border sm:block" aria-hidden />
           ) : null}
-          {productTags.map((tag) => (
-            <span
-              key={tag}
-              data-tooltip={`商品类型：${tag}`}
-              className={cn(
-                "inline-flex h-5 max-w-[10rem] items-center truncate rounded-md px-1.5",
-                "bg-[var(--apr-ink-soft)] text-[11px] font-medium tracking-tight text-[var(--apr-ink)]",
-                "ring-1 ring-[color-mix(in_oklab,var(--apr-ink)_18%,transparent)]"
-              )}
-            >
-              {tag}
+          {productTags.length > 0 && (
+            <span className="inline-flex min-w-0 max-w-full items-center gap-1.5">
+              {productTags.map((tag) => (
+                <span
+                  key={tag}
+                  data-tooltip={`商品类型：${tag}`}
+                  className={cn(
+                    "max-w-[10rem] truncate rounded-md px-1.5 leading-5",
+                    "bg-[var(--apr-ink-soft)] text-[11px] font-medium tracking-tight text-[var(--apr-ink)]",
+                    "ring-1 ring-[color-mix(in_oklab,var(--apr-ink)_18%,transparent)]"
+                  )}
+                >
+                  {tag}
+                </span>
+              ))}
             </span>
-          ))}
+          )}
         </div>
       </div>
 
       {/* 底栏：价格 | 库存（全宽贴边） */}
       <CardContent className="mt-auto shrink-0 space-y-2 bg-[#f0f5fb] pt-2.5 pb-(--card-spacing)">
-        <div className="flex items-baseline gap-3">
-          <div className="min-w-0 flex-[1.25]">
+        <div className="flex items-baseline gap-2 sm:gap-3">
+          <div className="min-w-0 flex-[1.25] @max-[21rem]/offer:flex-1">
             <div
               className={cn(
-                "font-mono text-xl font-semibold tabular-nums tracking-tight",
+                "font-mono text-xl font-semibold tabular-nums tracking-tight max-sm:text-lg max-sm:wrap-anywhere",
                 !inStock && "text-muted-foreground line-through"
               )}
               style={priceColor ? { color: priceColor } : undefined}
@@ -274,7 +284,7 @@ export function OfferCard({ offer, preferences, busy, onMark }: OfferCardProps) 
             <div
               data-tooltip={stockHint}
               className={cn(
-                "font-mono text-xl font-semibold tabular-nums tracking-tight",
+                "font-mono text-xl font-semibold tabular-nums tracking-tight max-sm:text-lg max-sm:wrap-anywhere",
                 !inStock
                   ? "text-muted-foreground"
                   : isManual
@@ -287,15 +297,15 @@ export function OfferCard({ offer, preferences, busy, onMark }: OfferCardProps) 
               {live && offer.stockCount !== null && offer.stockCount !== undefined ? (
                 <>
                   <span>{offer.stockCount}</span>
-                  <span className="ml-1.5 text-sm font-medium">{stale ? "上次 · " : ""}{badge.label}</span>
+                  <span className="ml-1.5 inline-block whitespace-nowrap text-sm font-medium max-sm:text-xs @max-[21rem]/offer:ml-1 @max-[21rem]/offer:text-[11px]">{stale ? "上次 · " : ""}{badge.label}</span>
                 </>
               ) : live && qual ? (
                 // 无计件：库存一般 / 库存非常多；16688 人工发货 → 琥珀色「人工发货」
-                <span className="text-sm font-medium">{stale ? "上次 · " : ""}{qual}</span>
+                <span className="text-sm font-medium max-sm:text-xs">{stale ? "上次 · " : ""}{qual}</span>
               ) : (
                 <>
                   {/* 有货未计件且无文案：只显示状态，避免像漏数 */}
-                  <span className="text-sm font-medium">{live && stale ? "上次 · " : ""}{badge.label}</span>
+                  <span className="text-sm font-medium max-sm:text-xs">{live && stale ? "上次 · " : ""}{badge.label}</span>
                 </>
               )}
             </div>
@@ -306,11 +316,11 @@ export function OfferCard({ offer, preferences, busy, onMark }: OfferCardProps) 
         <div className="flex items-center gap-2">
           <span className="min-w-0 flex-1 truncate text-xs tabular-nums text-[var(--apr-amber)]"
             data-tooltip={`上次更新 · ${formatRelativeTime(offer.capturedAt)}`}>
-            上次更新 · {formatCardTime(offer.capturedAt)}
+            <span className="max-[24rem]:sr-only">上次更新 · </span>{formatCardTime(offer.capturedAt)}
             {updatedAgo ? ` · ${updatedAgo}` : null}
           </span>
           <span className="h-3.5 w-px shrink-0 bg-border" aria-hidden />
-          <div className="relative z-20 -my-1 flex shrink-0 gap-0.5">
+          <div className="relative z-20 -my-1 flex shrink-0 gap-0.5 max-sm:[&>button]:size-8">
             <Button variant="ghost" size="icon-sm" aria-label={starLabel} data-tooltip={starLabel}
               aria-pressed={favorite} disabled={busy} onClick={() => onMark("favorite", offer.id, !favorite)}
               className={cn("text-muted-foreground hover:bg-amber-100 hover:text-amber-700", favorite && "text-amber-600")}>

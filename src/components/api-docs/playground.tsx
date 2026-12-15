@@ -172,7 +172,7 @@ export function Playground({
           }}
         >
           {params.length > 0 && (
-            <div className="grid grid-cols-2 gap-x-3 gap-y-2.5">
+            <div className="grid grid-cols-1 min-[26rem]:grid-cols-2 gap-x-3 gap-y-2.5">
               {params.slice(0, expanded ? undefined : 4).map(([name, p]) => {
                 const change = (v: string) => set((prev) => ({ ...prev, [name]: v }));
                 return (

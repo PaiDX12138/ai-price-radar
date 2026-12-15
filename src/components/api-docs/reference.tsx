@@ -180,14 +180,14 @@ function Detail({ e }: { e: Endpoint }) {
           <p className="text-sm text-muted-foreground">无需传入参数，直接发送 GET 请求。</p>
         ) : (
           <div className="overflow-hidden rounded-xl border">
-            <div className="grid grid-cols-[minmax(102px,32%)_1fr] gap-2 border-b bg-muted/45 px-3.5 py-2 text-xs font-medium text-muted-foreground">
+            <div className="grid grid-cols-[minmax(102px,32%)_minmax(0,1fr)] wrap-anywhere gap-2 border-b bg-muted/45 px-3.5 py-2 text-xs font-medium text-muted-foreground">
               <span>参数名</span>
               <span>说明与可选值</span>
             </div>
             {params.map(([key, v]) => (
               <div
                 key={key}
-                className="grid grid-cols-[minmax(102px,32%)_1fr] items-start gap-2 border-b px-3.5 py-3 text-[13px] last:border-0"
+                className="grid grid-cols-[minmax(102px,32%)_minmax(0,1fr)] wrap-anywhere items-start gap-2 border-b px-3.5 py-3 text-[13px] last:border-0"
               >
                 <div>
                   <code className="font-medium break-all">{key}</code>
@@ -236,7 +236,7 @@ function Detail({ e }: { e: Endpoint }) {
         </p>
         <dl className="divide-y rounded-xl border">
           {Object.entries(e.fields).map(([k, v]) => (
-            <div key={k} className="grid grid-cols-[minmax(110px,43%)_1fr] gap-2 px-3.5 py-2.5 text-[13px]">
+            <div key={k} className="grid grid-cols-[minmax(110px,43%)_minmax(0,1fr)] wrap-anywhere gap-2 px-3.5 py-2.5 text-[13px]">
               <dt className="font-mono break-all">
                 {k}
                 <span className="mt-0.5 block text-[11px] text-muted-foreground">
@@ -322,7 +322,7 @@ export function ApiReference() {
     JSON.stringify(exampleOf(e)),
   ].join("\n");
   return (
-    <div className="mx-auto max-w-[var(--apr-content-max)] px-4 pb-12 lg:px-6">
+    <div className="mx-auto max-w-[var(--apr-content-max)] px-3 pb-12 sm:px-4 lg:px-6">
       <div className="flex h-16 items-center gap-2 border-b">
         <Button
           className="md:hidden"

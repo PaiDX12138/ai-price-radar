@@ -27,7 +27,7 @@ export function TransitSponsorCard({ sponsorship }: { sponsorship?: TransitSpons
   if (!sponsorship) return null;
   return <section aria-label="赞助合作" tabIndex={0} {...tooltipDetails(sponsorshipHint())}
     className="max-w-full shrink-0 rounded-lg outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2">
-    <TonePanel tone="ink" className="flex h-[54px] w-max min-w-[7rem] max-w-full flex-col justify-center gap-1 px-2.5 py-1.5">
+    <TonePanel tone="ink" className="flex h-[54px] w-max min-w-[7rem] max-w-full max-md:w-full max-md:min-w-0 max-md:px-1.5 flex-col justify-center gap-1 px-2.5 py-1.5">
       <span className="flex items-center gap-1 whitespace-nowrap text-[10px] leading-3 text-muted-foreground">
         <Handshake className="size-3 shrink-0 text-[var(--apr-ink)]" strokeWidth={1.8} aria-hidden />
         赞助合作

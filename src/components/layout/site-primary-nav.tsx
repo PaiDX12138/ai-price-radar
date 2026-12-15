@@ -98,14 +98,14 @@ export function SitePrimaryNav({ className }: { className?: string }) {
                 if (item.id === value) navigateHome(item.href);
               }}
               className={cn(
-                "h-12 gap-1.5 rounded-none border-0 px-0.5 min-[420px]:px-1.5 sm:px-2 lg:px-3",
+                "h-12 gap-1.5 rounded-none border-0 px-0.5 min-[390px]:px-1 min-[460px]:px-1.5 sm:px-2 lg:px-3",
                 "text-xs leading-none tracking-tight min-[420px]:text-[13px]",
                 "font-medium text-muted-foreground",
                 "hover:text-foreground",
                 "focus-visible:border-transparent focus-visible:outline-none focus-visible:ring-0 focus-visible:bg-accent/60",
                 "data-active:bg-transparent data-active:font-semibold data-active:text-foreground data-active:shadow-none",
                 "dark:data-active:bg-transparent dark:data-active:text-foreground",
-                "group-data-[orientation=horizontal]/tabs:after:inset-x-3 group-data-[orientation=horizontal]/tabs:after:bottom-0 group-data-[orientation=horizontal]/tabs:after:h-0.5",
+                "group-data-[orientation=horizontal]/tabs:after:inset-x-1 sm:group-data-[orientation=horizontal]/tabs:after:inset-x-3 group-data-[orientation=horizontal]/tabs:after:bottom-0 group-data-[orientation=horizontal]/tabs:after:h-0.5",
                 "after:rounded-full after:bg-foreground after:opacity-0",
                 "group-data-[variant=line]/tabs-list:data-active:after:opacity-100",
                 "[&_svg]:size-3.5 [&_svg]:opacity-70",

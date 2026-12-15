@@ -16,7 +16,7 @@ export const metadata: Metadata = {
  */
 export default function DisclaimerPage() {
   return (
-    <div className="mx-auto w-full max-w-2xl px-4 py-8 sm:px-6 sm:py-12">
+    <div className="mx-auto w-full max-w-2xl px-3 py-5 sm:px-6 sm:py-12">
       <p className="mb-5 text-xs text-muted-foreground">
         <HistoryBackLink
           fallbackHref="/"
@@ -165,7 +165,7 @@ function Section({
           {title}
         </TextBand>
       </h2>
-      <div className="space-y-2 pl-8 text-muted-foreground [&_p]:text-[13.5px] sm:[&_p]:text-sm">
+      <div className="space-y-2 wrap-anywhere sm:pl-8 text-muted-foreground [&_p]:text-[13.5px] sm:[&_p]:text-sm">
         {children}
       </div>
     </section>

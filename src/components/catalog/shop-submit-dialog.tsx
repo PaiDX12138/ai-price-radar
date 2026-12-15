@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useId, useMemo, useState, type ReactNode } from "react";
+import { useId, useMemo, useState, type ReactNode } from "react";
 import {
   CheckCircle2,
   ChevronRight,
@@ -147,7 +147,7 @@ export function ShopSubmitDialog({
   const [mode, setMode] = useState<string>(MODE_HOME);
   const [url, setUrl] = useState("");
   const [productLine, setProductLine] = useState<PlatformId>("chatgpt");
-  const [deliveryType, setDeliveryType] = useState<string>("");
+  const [chosenType, setDeliveryType] = useState<string>("");
   const [fieldHint, setFieldHint] = useState<string | null>(null);
   const [fieldTone, setFieldTone] = useState<FieldTone>("idle");
   const [pending, setPending] = useState(false);
@@ -158,15 +158,7 @@ export function ShopSubmitDialog({
     return list.filter(Boolean);
   }, [deliveryTypesByPlatform, productLine]);
 
-  useEffect(() => {
-    if (!typeOptions.length) {
-      setDeliveryType("");
-      return;
-    }
-    if (!typeOptions.includes(deliveryType)) {
-      setDeliveryType(typeOptions[0]);
-    }
-  }, [typeOptions, deliveryType]);
+  const deliveryType = typeOptions.includes(chosenType) ? chosenType : (typeOptions[0] ?? "");
 
   const reset = () => {
     setMode(MODE_HOME);
@@ -297,10 +289,10 @@ export function ShopSubmitDialog({
           <Send className="size-3.5" aria-hidden strokeWidth={2} />
         </span>
         <span className="min-w-0 flex-1 leading-none">
-          <span className="block text-[11px] leading-none text-muted-foreground">
+          <span className="hidden text-[11px] leading-none text-muted-foreground min-[480px]:block">
             没有你的／想看见的店铺？
           </span>
-          <span className="mt-1 flex items-center gap-0.5">
+          <span className="flex items-center gap-0.5 min-[480px]:mt-1">
             <span className="relative inline-block font-semibold tracking-[-0.02em] text-foreground">
               <span
                 className="absolute inset-x-[-2px] bottom-[0.08em] z-0 h-[0.42em] rounded-[1px] bg-[color-mix(in_oklab,var(--apr-ink)_22%,transparent)]"
@@ -370,15 +362,15 @@ export function ShopSubmitDialog({
                 <span className="h-4 w-[3px] rounded-full bg-[var(--apr-ink)]" aria-hidden />
                 收录申请
               </DialogTitle>
-              <DialogDescription className="text-[13px]">
+              <DialogDescription className="text-[13px] text-pretty">
                 贴公开链接，通过检查后写入店铺档案。
               </DialogDescription>
             </DialogHeader>
 
-            <form id={formId} onSubmit={onSubmit} className="grid gap-4">
+            <form id={formId} onSubmit={onSubmit} className="grid grid-cols-1 gap-4">
               <div className="grid gap-2">
                 <Label className="text-muted-foreground">方式</Label>
-                <div className="grid grid-cols-2 gap-2">
+                <div className="grid min-w-0 grid-cols-2 gap-2 max-[23rem]:[&>button]:px-2">
                   <ChoiceCard
                     selected={mode === MODE_HOME}
                     onClick={() => {
@@ -387,7 +379,7 @@ export function ShopSubmitDialog({
                     }}
                   >
                     <p className="text-[13px] font-semibold text-foreground">店铺首页</p>
-                    <div className="mt-2 flex items-center gap-1">
+                    <div className="mt-2 flex items-center gap-1 max-[23rem]:-space-x-1.5 max-[23rem]:gap-0">
                       {HOME_PLATFORM_LOGOS.map((id) => (
                         <SourcePlatformLogo key={id} platform={id} size={14} framed />
                       ))}
@@ -419,6 +411,8 @@ export function ShopSubmitDialog({
                           key={id}
                           selected={productLine === id}
                           onClick={() => {
+                            const nextTypes = deliveryTypesByPlatform[id] ?? [];
+                            setDeliveryType(nextTypes.includes(deliveryType) ? deliveryType : "");
                             setProductLine(id);
                             clearHint();
                           }}

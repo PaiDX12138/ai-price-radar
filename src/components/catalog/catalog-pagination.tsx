@@ -76,7 +76,7 @@ export function ListPagination({
       </p>
 
       <Pagination>
-        <PaginationContent>
+        <PaginationContent className="max-sm:gap-0.5 max-sm:[&_a]:min-w-8 max-sm:[&_a]:px-1">
           <PaginationItem>
             {page > 1 ? (
               <PaginationPrevious {...bind(page - 1)} />
@@ -90,11 +90,11 @@ export function ListPagination({
           </PaginationItem>
           {items.map((item, idx) =>
             item === "ellipsis" ? (
-              <PaginationItem key={`e-${idx}`}>
+              <PaginationItem key={`e-${idx}`} className="max-[26.25rem]:hidden">
                 <PaginationEllipsis />
               </PaginationItem>
             ) : (
-              <PaginationItem key={item}>
+              <PaginationItem key={item} className={Math.abs(page - item) > 1 ? "max-[26.25rem]:hidden" : undefined}>
                 <PaginationLink {...bind(item)} isActive={item === page}>
                   {item}
                 </PaginationLink>

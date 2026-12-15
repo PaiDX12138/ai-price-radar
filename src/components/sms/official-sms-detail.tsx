@@ -29,10 +29,10 @@ export function OfficialSmsDetail({
   const lowest = card.lowest;
 
   return (
-    <div className="mx-auto w-full max-w-[var(--apr-content-max)] space-y-6 px-4 pb-10 pt-4 lg:px-6">
+    <div className="mx-auto w-full max-w-[var(--apr-content-max)] space-y-4 sm:space-y-6 px-3 pb-10 pt-4 sm:px-4 lg:px-6">
       <nav
         aria-label="面包屑"
-        className="flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground"
+        className="flex items-center gap-1.5 text-xs max-sm:whitespace-nowrap sm:flex-wrap text-muted-foreground"
       >
         <ProductBackLink
           fallbackHref={SMS_LIST_FALLBACK}
@@ -69,7 +69,7 @@ export function OfficialSmsDetail({
           <div className="flex min-w-0 items-center gap-2.5">
             <ProductLogo slug={card.catalogSlug} name={card.label} size={28} />
             <div className="min-w-0">
-              <h1 className="truncate text-2xl font-bold tracking-[-0.03em] text-foreground sm:text-[1.75rem]">
+              <h1 className="max-sm:wrap-anywhere text-xl sm:truncate font-bold tracking-[-0.03em] text-foreground sm:text-[1.75rem]">
                 {card.label}
               </h1>
               <p className="mt-1 text-sm text-muted-foreground">{card.summary}</p>

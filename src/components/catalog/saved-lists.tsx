@@ -9,7 +9,7 @@ import { resolveSourcePlatform, SOURCE_PLATFORM_LABEL, SourcePlatformLogo } from
 import { usePreferences } from "./use-preferences";
 
 const emptyStyle = "flex flex-col items-center gap-3 py-24 text-sm text-muted-foreground";
-const listStyle = "min-h-0 min-w-0 flex-1 overflow-x-hidden overflow-y-auto overscroll-contain border-t bg-muted/25 p-4 sm:p-5 motion-safe:animate-in motion-safe:fade-in-0 motion-safe:slide-in-from-bottom-1 duration-200";
+const listStyle = "min-h-0 min-w-0 flex-1 overflow-x-hidden overflow-y-auto overscroll-contain border-t bg-muted/25 p-3 pb-[max(.75rem,env(safe-area-inset-bottom))] sm:p-5 motion-safe:animate-in motion-safe:fade-in-0 motion-safe:slide-in-from-bottom-1 duration-200";
 const gridStyle = "grid grid-cols-1 gap-3 md:grid-cols-2";
 const countStyle = "rounded-full bg-muted px-1.5 text-[11px] font-medium tabular-nums text-muted-foreground";
 
@@ -19,7 +19,7 @@ export default function SavedLists() {
   if (!data) return retry || <p className="text-center text-xs text-muted-foreground">正在加载…</p>;
   return (
     <Tabs defaultValue="favorites" className="min-h-0 w-full min-w-0 flex-1 flex-col gap-0">
-      <TabsList variant="line" className="mx-4 shrink-0 gap-4 p-0 group-data-[orientation=horizontal]/tabs:h-9 sm:mx-5" aria-label="我的清单">
+      <TabsList variant="line" className="mx-3 shrink-0 gap-2 sm:gap-4 p-0 group-data-[orientation=horizontal]/tabs:h-9 sm:mx-5" aria-label="我的清单">
         <TabsTrigger value="favorites" className="h-9 px-1 text-[13px] group-data-[orientation=horizontal]/tabs:after:bottom-0 data-active:[&_svg]:text-amber-600">
           <Star aria-hidden className="size-3.5" />我的收藏
           <span className={countStyle}>{data.favorites.length}</span>

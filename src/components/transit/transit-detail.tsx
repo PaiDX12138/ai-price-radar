@@ -98,16 +98,16 @@ export function TransitDetail({ site }: { site: TransitDemo }) {
   }, [pagination.page, pageSearch]);
 
   return (
-    <div className="mx-auto w-full min-w-0 max-w-[var(--apr-content-max)] space-y-4 px-4 pb-10 pt-4 lg:px-6">
+    <div className="mx-auto w-full min-w-0 max-w-[var(--apr-content-max)] space-y-4 px-3 sm:px-4 pb-10 pt-4 lg:px-6">
       <nav aria-label="面包屑" className="flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground"><Link href="/api-transit" className={cn(buttonVariants({ variant: "secondary", size: "sm" }), "mr-1 gap-1")}><ArrowLeft className="size-3.5" />返回</Link><Link href="/api-transit" className="shrink-0 hover:text-foreground">中转站点</Link><ChevronRight className="size-3 shrink-0" /><span className="min-w-0 truncate font-medium text-foreground">{site.name}</span></nav>
       <header className="flex flex-wrap items-center gap-3 rounded-xl border border-border/80 bg-card px-3 py-2.5 sm:gap-4 sm:px-3.5">
         <Image src={site.logoPath} alt="" width={32} height={32} className={`size-8 rounded-lg${site.id === "soleapi" ? " dark:invert" : ""}`} />
         <div className="min-w-0 flex-1"><h1 className="min-w-0 text-base font-semibold tracking-tight sm:text-[17px]"><TextBand tone="ink" className="truncate">{site.name}</TextBand></h1><div className="mt-1 flex flex-wrap items-center gap-2"><ToneChip tone="sky">{site.system}</ToneChip>{listedDuration ? <TextBand tone="emerald" className="shrink-0 text-xs tracking-tight text-neutral-900" tooltip={`收录于 ${formatCardTime(listedAt).slice(0, 10)}`}>已收录 {listedDuration}</TextBand> : null}<TransitServiceStatus site={site} />{site.channels.filter((channel) => channel.trim() && channel.trim() !== "未披露").map((channel) => <ToneChip key={channel} tone="muted">{channel}</ToneChip>)}</div></div>
-        <div className={cn("flex max-w-full flex-wrap items-stretch gap-2 sm:ml-auto", site.sponsorship && "w-full lg:w-auto")}>
+        <div className={cn("flex max-w-full flex-wrap items-stretch gap-2 max-md:grid max-md:w-full max-md:grid-cols-2 max-md:[&>:first-child:nth-last-child(3)]:col-span-full md:ml-auto", site.sponsorship && "w-full lg:w-auto")}>
           <TransitSponsorCard sponsorship={site.sponsorship} />
           <TransitHomepageLink site={site} variant="card" />
           <HeaderMetric title={(site.monitor?.kind === "probe_availability"||site.monitor?.kind === "model_probe_availability") ? "监测可用率" : "可用率"} icon={<ShieldCheck className="size-3" />} tone="sky"><span className="whitespace-nowrap text-xs"><RateBand value={site.availability && Number.isFinite(Number.parseFloat(site.availability)) ? Number.parseFloat(site.availability) : null} tooltip={availabilityHint(site.name,getTransitMonitor(site))} /></span></HeaderMetric>
-          <HeaderMetric title="最近更新" icon={<Clock3 className="size-3" />} tone="amber"><time dateTime={site.updatedAt} className="whitespace-nowrap font-mono text-[11px] font-medium tabular-nums text-[var(--apr-amber)]">{formatCardTime(site.updatedAt)}</time></HeaderMetric>
+          <HeaderMetric title="最近更新" icon={<Clock3 className="size-3" />} tone="amber"><time dateTime={site.updatedAt} className="whitespace-nowrap font-mono text-[11px] max-[23rem]:text-[10px] font-medium tabular-nums text-[var(--apr-amber)]">{formatCardTime(site.updatedAt)}</time></HeaderMetric>
         </div>
       </header>
       <CatalogFilterChrome tabs={availableTabs} active={active} basePath={`/api-transit/${site.id}`} deliveryTypes={groupNames} searchPlaceholder="搜索模型 / 分组" searchLabel="搜索站内模型" clientNavigation />
@@ -139,7 +139,7 @@ export function TransitDetail({ site }: { site: TransitDemo }) {
 
 /** Same-height intrinsic-width summary strips, shared with this detail header. */
 function HeaderMetric({ title, icon, tone, children }: { title: string; icon: ReactNode; tone: TonePanelTone; children: ReactNode }) {
-  return <TonePanel tone={tone} className="flex h-[54px] w-max min-w-[7rem] max-w-full shrink-0 flex-col justify-center gap-1 px-2.5 py-1.5"><span className="flex items-center gap-1 whitespace-nowrap text-[10px] leading-3 text-muted-foreground">{icon}{title}</span><div className="leading-4">{children}</div></TonePanel>;
+  return <TonePanel tone={tone} className="flex h-[54px] w-max min-w-[7rem] max-w-full max-md:w-full max-md:min-w-0 max-md:px-1.5 shrink-0 flex-col justify-center gap-1 px-2.5 py-1.5"><span className="flex items-center gap-1 whitespace-nowrap text-[10px] leading-3 text-muted-foreground">{icon}{title}</span><div className="leading-4">{children}</div></TonePanel>;
 }
 
 function QuoteCard({ rows, site, query }: { rows: TransitDetailQuote[]; site: TransitDemo; query: string }) {

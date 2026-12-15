@@ -7,7 +7,7 @@ const GITHUB_REPO = "https://github.com/PaiDX12138/ai-price-radar";
 
 export function SiteFooter() {
   return (
-    <footer className="border-t border-border py-5 text-center text-xs text-muted-foreground">
+    <footer className="border-t border-border px-4 py-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] text-center text-pretty text-xs text-muted-foreground">
       <div className="mx-auto flex max-w-2xl flex-col items-center gap-1.5 px-4">
         <p className="inline-flex flex-wrap items-center justify-center gap-x-1.5 gap-y-1">
           <span className="inline-flex items-center gap-0.5">

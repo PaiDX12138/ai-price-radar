@@ -96,11 +96,12 @@ export function OfficialRegionFilterChrome({
 }: OfficialRegionFilterChromeProps) {
   return (
     <StickyPlatformFilter className={cn("w-fit max-w-full", className)}>
-      <div className="flex w-[min(46rem,calc(100vw-4rem))] max-w-full flex-col items-stretch">
+      <div className="flex w-[min(46rem,calc(100vw-4rem))] max-w-full max-md:w-full flex-col items-stretch">
         <div
           role="tablist"
+          data-slot="platform-tabs"
           aria-label="价格渠道"
-          className="inline-flex max-w-full flex-wrap items-center gap-1 p-0.5 text-muted-foreground"
+          className="inline-flex max-w-full flex-wrap max-md:flex-nowrap max-md:overflow-x-auto max-md:[scrollbar-width:none] items-center gap-1 p-0.5 text-muted-foreground"
         >
           {tabs.map((tab) => {
             const selected = tab.id === channel;
@@ -112,13 +113,13 @@ export function OfficialRegionFilterChrome({
                 role="tab"
                 aria-selected={selected}
                 className={cn(
-                  "inline-flex h-8 items-center gap-1.5 rounded-lg px-3 text-xs font-medium transition-all",
+                  "inline-flex h-8 items-center max-md:shrink-0 max-md:flex-1 max-md:justify-center max-md:gap-1 max-md:px-1 gap-1.5 rounded-lg px-3 text-xs font-medium transition-all",
                   selected
                     ? "bg-background/80 text-foreground shadow-sm ring-1 ring-foreground/10 backdrop-blur-sm"
                     : "hover:bg-background/50 hover:text-foreground",
                 )}
               >
-                <ChannelTabIcon channel={tab.id} />
+                <span className="hidden min-[26rem]:contents"><ChannelTabIcon channel={tab.id} /></span>
                 <span>{regionChannelTabLabel(tab.id)}</span>
                 <span className="tabular-nums text-[11px] font-normal text-muted-foreground">
                   {tab.count}

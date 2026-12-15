@@ -103,7 +103,7 @@ export function CatalogToolbar({ deliveryTypes, className, searchPlaceholder = "
       data-slot="catalog-toolbar"
       aria-busy={pending}
       className={cn(
-        "flex w-full min-w-0 flex-wrap items-center gap-2 px-0.5 pt-0.5 sm:flex-nowrap",
+        "flex w-full min-w-0 flex-wrap items-center gap-1.5 px-0.5 pt-0.5 sm:flex-nowrap sm:gap-2",
         className,
       )}
     >
@@ -113,7 +113,7 @@ export function CatalogToolbar({ deliveryTypes, className, searchPlaceholder = "
           update({ type: !value || value === TYPE_ALL ? "" : String(value) });
         }}
       >
-        <SelectTrigger size="sm" className="w-20 shrink-0 bg-background/40 sm:w-[7rem]">
+        <SelectTrigger size="sm" className="w-[4.6rem] min-w-0 shrink-0 bg-background/40 max-sm:gap-1 max-sm:px-1.5 max-sm:text-xs sm:w-[7rem]">
           <SelectValue placeholder="全部">
             {(value: string | null) => typeLabel(value ?? TYPE_ALL)}
           </SelectValue>
@@ -142,8 +142,11 @@ export function CatalogToolbar({ deliveryTypes, className, searchPlaceholder = "
           aria-label={searchLabel}
           autoComplete="off"
           spellCheck={false}
-          className="h-7 w-full bg-background/40 pr-2 pl-7 text-xs"
+          className="peer h-7 w-full bg-background/40 pr-2 pl-7 text-xs max-sm:placeholder:text-transparent"
         />
+        <span aria-hidden className="pointer-events-none absolute inset-y-0 right-1 left-7 hidden items-center truncate text-xs text-muted-foreground max-sm:peer-placeholder-shown:flex">
+          {searchLabel}
+        </span>
       </div>
       <ExclusionFilter terms={filters.exclude} onChange={exclude => update({ exclude })} />
     </div>

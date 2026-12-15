@@ -90,32 +90,29 @@ export async function CatalogBoard({
   const products = filtered.slice(start, start + CATALOG_PAGE_SIZE);
 
   return (
-    <div className="mx-auto w-full max-w-[var(--apr-content-max)] px-4 pb-8 pt-4 lg:px-6">
+    <div className="mx-auto w-full max-w-[var(--apr-content-max)] px-3 pb-8 pt-4 sm:px-4 lg:px-6">
       <CatalogNavState />
       <CatalogSync initial={viewer} />
       <div className="mb-3">
         {/* 标题与收录申请同一行垂直居中；副标题/徽章不参与该行对齐 */}
-        <div className="flex items-center justify-between gap-3">
+        <div className="flex flex-col gap-2.5 md:flex-row md:items-center md:justify-between md:gap-3">
           <div className="flex min-w-0 items-center gap-3">
-            <h1 className="truncate text-2xl font-bold leading-none tracking-[-0.03em] text-foreground sm:text-[1.75rem]">
+            <h1 className="truncate text-[22px] font-bold leading-none tracking-[-0.03em] text-foreground sm:text-[1.75rem]">
               {title}
             </h1>
-            <span className="hidden h-4 w-px shrink-0 bg-border sm:block" aria-hidden />
-            <p className="hidden shrink-0 text-[11px] font-medium uppercase tracking-[0.22em] text-muted-foreground sm:block">
+            <span className="h-4 w-px shrink-0 bg-border" aria-hidden />
+            <p className="shrink-0 text-[11px] font-medium uppercase tracking-[0.22em] text-muted-foreground">
               {BRAND_NAME_EN}
             </p>
           </div>
-          <div className="flex shrink-0 flex-wrap items-center justify-end gap-2">
-            <ShopIndexedCard count={shopCount} snapshotCount={snapshotCount} className="shrink-0" />
+          <div className="grid grid-cols-[minmax(0,1fr)_auto] items-stretch gap-2 md:flex md:shrink-0 md:items-center md:justify-end">
+            <ShopIndexedCard count={shopCount} snapshotCount={snapshotCount} className="min-w-0 max-md:max-w-none md:shrink-0" />
             <ShopSubmitDialog
               className="shrink-0"
               deliveryTypesByPlatform={deliveryTypesByPlatform}
             />
           </div>
         </div>
-        <p className="mt-1.5 text-[11px] font-medium uppercase tracking-[0.22em] text-muted-foreground sm:hidden">
-          {BRAND_NAME_EN}
-        </p>
         {(meta.degraded || demo) && (
           <div className="mt-2 flex flex-wrap items-center gap-2">
             {meta.degraded ? (
@@ -154,7 +151,7 @@ export async function CatalogBoard({
         </p>
       ) : (
         <>
-          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 sm:gap-4 lg:grid-cols-3 xl:grid-cols-4">
             {products.map((product) => (
               <ProductCard key={product.slug} product={product} q={q} exclude={exclude} />
             ))}

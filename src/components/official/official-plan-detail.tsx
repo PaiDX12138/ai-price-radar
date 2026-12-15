@@ -76,11 +76,11 @@ export function OfficialPlanDetailView({
   return (
     <div
       key={plan.id}
-      className="mx-auto w-full max-w-[var(--apr-content-max)] space-y-4 px-4 pb-10 pt-4 lg:px-6"
+      className="mx-auto w-full max-w-[var(--apr-content-max)] space-y-4 px-3 pb-10 pt-4 sm:px-4 lg:px-6"
     >
       <nav
         aria-label="面包屑"
-        className="flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground"
+        className="flex items-center gap-1.5 text-xs max-sm:whitespace-nowrap sm:flex-wrap text-muted-foreground"
       >
         <ProductBackLink
           fallbackHref={listFallbackHref}
@@ -113,10 +113,10 @@ export function OfficialPlanDetailView({
       </nav>
 
       {/* 顶栏：左侧仅标题排版对齐卡网；右侧色卡保持原布局 */}
-      <header className="flex flex-col gap-2.5 rounded-xl border border-border/80 bg-card px-3 py-2.5 sm:flex-row sm:items-stretch sm:justify-between sm:gap-4 sm:px-3.5">
+      <header className="flex flex-col gap-2.5 rounded-xl border border-border/80 bg-card px-3 py-2.5 lg:flex-row lg:items-stretch lg:justify-between sm:gap-4 sm:px-3.5">
         <div className="flex min-w-0 flex-wrap items-stretch gap-2 sm:gap-2.5">
           {/* 标题：字号/间距对齐卡网商品详情，不改右侧色卡 */}
-          <div className="flex min-w-0 items-start gap-2.5">
+          <div className="flex min-w-0 items-start gap-2.5 max-sm:flex-1">
             <ProductLogo
               slug={plan.catalogSlug || plan.appSlug}
               name={plan.label}
@@ -124,13 +124,13 @@ export function OfficialPlanDetailView({
               className="mt-0.5"
             />
             <div className="min-w-0 space-y-1">
-              <h1 className="truncate text-base font-semibold tracking-tight sm:text-[17px]">
+              <h1 className="max-sm:wrap-anywhere sm:truncate text-base font-semibold tracking-tight sm:text-[17px]">
                 {plan.label}
                 <span className="ml-1.5 text-[13px] font-medium text-muted-foreground">
                   · {billingLabel}
                 </span>
               </h1>
-              <p className="truncate text-xs text-muted-foreground">
+              <p className="max-sm:wrap-anywhere sm:truncate text-xs text-muted-foreground">
                 各地区实时定价
               </p>
             </div>
@@ -140,7 +140,7 @@ export function OfficialPlanDetailView({
           <div
             className={cn(
               HEADER_META_H,
-              "flex w-[7.5rem] shrink-0 flex-col justify-center rounded-md px-2",
+              "flex w-[7.5rem] max-sm:w-[5.25rem] shrink-0 flex-col justify-center rounded-md px-2",
               "border-[color-mix(in_oklab,var(--apr-ink)_32%,var(--border))] bg-[var(--apr-ink-soft)]",
             )}
           >

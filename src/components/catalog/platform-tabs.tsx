@@ -32,10 +32,11 @@ export function PlatformTabs<T extends string = PlatformTabId>({
   return (
     <div
       role="tablist"
+      aria-label="平台筛选"
       data-slot="platform-tabs"
       className={cn(
         // Content only — glass lives on .apr-tab-stick-inner
-        "inline-flex w-full max-w-full flex-wrap items-center gap-1 p-0.5 text-muted-foreground",
+        "inline-flex w-full min-w-0 max-w-full flex-nowrap items-center gap-1 overflow-x-auto overscroll-x-contain [scrollbar-width:none] md:flex-wrap md:overflow-visible p-0.5 text-muted-foreground",
         className
       )}
     >
@@ -54,7 +55,7 @@ export function PlatformTabs<T extends string = PlatformTabId>({
             role="tab"
             aria-selected={selected}
             className={cn(
-              "inline-flex h-8 items-center gap-1.5 rounded-lg px-3 text-xs font-medium transition-all",
+              "inline-flex h-9 shrink-0 items-center gap-1.5 rounded-lg px-2 whitespace-nowrap md:h-8 md:px-3 text-xs font-medium transition-all",
               selected
                 ? "bg-background/80 text-foreground shadow-sm ring-1 ring-foreground/10 backdrop-blur-sm"
                 : "hover:bg-background/50 hover:text-foreground"

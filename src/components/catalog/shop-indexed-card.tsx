@@ -36,7 +36,7 @@ export function ShopIndexedCard({ count, snapshotCount, className }: ShopIndexed
         <span className="mt-1 block text-[13px] font-semibold leading-snug tracking-[-0.02em] text-foreground sm:text-sm">
           {total === null ? "统计暂不可用" : (
             <>
-              {count === null ? "快照包含" : "本站已收录"}{" "}
+              <span className="hidden sm:inline">{count === null ? "快照包含" : "本站已收录"}{" "}</span>
               <span className="relative inline-block">
                 <span
                   className="absolute inset-x-[-2px] bottom-[0.08em] z-0 h-[0.42em] rounded-[1px] bg-[color-mix(in_oklab,var(--apr-ink)_22%,transparent)]"

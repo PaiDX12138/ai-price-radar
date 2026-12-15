@@ -24,7 +24,7 @@ export function SiteHeader() {
           aria-label={`${BRAND_NAME_EN} 首页`}
           className={cn(
             buttonVariants({ variant: "ghost", size: "sm" }),
-            "relative z-10 shrink-0 gap-2 px-1 font-semibold text-foreground sm:px-2",
+            "relative z-10 shrink-0 gap-2 px-1 max-[360px]:hidden font-semibold text-foreground sm:px-2",
           )}
         >
           <Image
@@ -48,7 +48,7 @@ export function SiteHeader() {
           </div>
         </div>
 
-        <div className="relative z-10 ml-auto flex shrink-0 items-center gap-0.5">
+        <div className="relative z-10 ml-auto flex shrink-0 items-center gap-0.5 max-sm:[&_button]:size-8 max-sm:[&_a]:size-8 max-[380px]:gap-0 max-[380px]:[&_button]:size-7 max-[380px]:[&_a]:size-7">
           <div className="hidden lg:contents"><GithubStarMascot /></div>
           <a
             href="https://github.com/PaiDX12138/ai-price-radar"
@@ -70,12 +70,12 @@ export function SiteHeader() {
             data-tooltip="接口文档"
             className={cn(
               buttonVariants({ variant: "ghost", size: "icon-sm" }),
-              "hidden text-muted-foreground hover:text-foreground min-[360px]:inline-flex",
+              "text-muted-foreground hover:text-foreground",
             )}
           >
             <BookOpenText className="size-4" aria-hidden />
           </Link>
-          <span aria-hidden className="mx-1 h-4 w-px bg-border" />
+          <span aria-hidden className="mx-1 h-4 w-px bg-border max-[380px]:mx-0.5" />
           <PreferencesDrawer />
         </div>
       </div>

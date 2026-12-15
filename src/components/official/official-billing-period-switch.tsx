@@ -62,7 +62,7 @@ export function OfficialBillingPeriodSwitch({
         const selected = active === item.period;
         const disabled = !item.planId;
         const classNameBtn = cn(
-          "inline-flex h-full items-center justify-center rounded-md px-2.5 text-xs font-medium transition-all",
+          "inline-flex h-full max-sm:flex-1 items-center justify-center rounded-md px-2.5 text-xs font-medium transition-all",
           selected
             ? "bg-background text-foreground shadow-sm ring-1 ring-foreground/10"
             : "hover:text-foreground",

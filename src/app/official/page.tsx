@@ -146,11 +146,11 @@ async function OfficialBoard({ searchParams }: PageProps) {
             : "暂无官网定价数据。请先运行 pnpm official:migrate";
 
   return (
-    <div className="mx-auto w-full max-w-[var(--apr-content-max)] px-4 pb-8 pt-4 lg:px-6">
+    <div className="mx-auto w-full max-w-[var(--apr-content-max)] px-3 pb-8 pt-4 sm:px-4 lg:px-6">
       <CatalogNavState />
       <div className="mb-3">
         <div className="flex min-w-0 items-center gap-3">
-          <h1 className="truncate text-2xl font-bold leading-none tracking-[-0.03em] text-foreground sm:text-[1.75rem]">
+          <h1 className="truncate text-[22px] font-bold leading-none tracking-[-0.03em] text-foreground sm:text-[1.75rem]">
             官网定价
           </h1>
           <span className="hidden h-4 w-px shrink-0 bg-border sm:block" aria-hidden />
@@ -170,7 +170,7 @@ async function OfficialBoard({ searchParams }: PageProps) {
       {pageItems.length === 0 ? (
         <p className="py-12 text-center text-sm text-muted-foreground">{emptyHint}</p>
       ) : (
-        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
           {pageItems.map((item) =>
             item.kind === "email" ? (
               <OfficialEmailCard key={item.key} product={item.product} />

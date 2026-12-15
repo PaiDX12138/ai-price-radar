@@ -50,6 +50,27 @@ export function StickyPlatformFilter({
     };
   }, []);
 
+  // Keep the selected platform visible on direct links and after route changes.
+  // Move the chip strip only: scrollIntoView can also move the page itself.
+  useEffect(() => {
+    const rail = sentinelRef.current?.parentElement?.querySelector<HTMLElement>('[data-slot="platform-tabs"]');
+    if (!rail) return;
+    const revealSelection = () => {
+      const active = rail.querySelector<HTMLElement>('[aria-selected="true"]');
+      if (!active || rail.scrollWidth <= rail.clientWidth) return;
+      const chip = active.getBoundingClientRect();
+      const bounds = rail.getBoundingClientRect();
+      if (chip.left < bounds.left || chip.right > bounds.right) {
+        rail.scrollLeft += chip.left - bounds.left - (bounds.width - chip.width) / 2;
+      }
+    };
+    const changes = new MutationObserver(revealSelection);
+    changes.observe(rail, { subtree: true, childList: true, attributeFilter: ["aria-selected"] });
+    const resize = new ResizeObserver(revealSelection);
+    resize.observe(rail);
+    return () => { changes.disconnect(); resize.disconnect(); };
+  }, []);
+
   useEffect(() => {
     document.documentElement.dataset.aprTabsStuck = stuck ? "1" : "0";
     return () => {

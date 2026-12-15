@@ -24,7 +24,7 @@ export function OfferHeading({ product, offers, children, demo }: {
     if (Number.isFinite(offer.price)) summary[key] = Math.min(summary[key] ?? Infinity, offer.price);
   }
   return (
-    <div className="flex flex-col gap-3 rounded-xl border border-border/80 bg-card px-3 py-2.5 sm:flex-row sm:items-center sm:gap-4 sm:px-3.5">
+    <div className="flex flex-col gap-3 rounded-xl border border-border/80 bg-card px-3 py-2.5 xl:flex-row xl:items-center sm:gap-4 sm:px-3.5">
       <div className="flex min-w-0 flex-1 items-start gap-2.5">
         <ProductLogo
           slug={product.slug}
@@ -34,7 +34,7 @@ export function OfferHeading({ product, offers, children, demo }: {
         />
         <div className="min-w-0 flex-1 space-y-1">
           <div className="flex min-w-0 flex-wrap items-baseline gap-x-2 gap-y-0.5">
-            <h1 className="truncate text-base font-semibold tracking-tight sm:text-[17px]">
+            <h1 className="text-base font-semibold max-xl:text-pretty max-xl:wrap-anywhere xl:truncate tracking-tight sm:text-[17px]">
               {product.name}
             </h1>
             <span className="shrink-0 text-[11px] tabular-nums text-muted-foreground">
@@ -49,7 +49,7 @@ export function OfferHeading({ product, offers, children, demo }: {
               {platformLabel}
             </Badge>
             {product.summary ? (
-              <p className="min-w-0 flex-1 truncate text-xs text-muted-foreground">
+              <p className="min-w-0 basis-full text-xs text-pretty xl:flex-1 xl:truncate text-muted-foreground">
                 {product.summary}
               </p>
             ) : null}
@@ -58,7 +58,7 @@ export function OfferHeading({ product, offers, children, demo }: {
       </div>
 
       <div
-        className="flex w-full shrink-0 flex-wrap items-stretch gap-1.5 sm:w-auto sm:flex-nowrap sm:gap-2"
+        className="flex w-full min-w-0 flex-wrap items-stretch gap-1.5 sm:gap-2 xl:w-auto xl:max-w-[72%] xl:justify-end"
         aria-label="价格对比"
       >
         {children}
@@ -67,11 +67,11 @@ export function OfferHeading({ product, offers, children, demo }: {
           <div
             className={cn(
               // 默认格宽 ≈ 原 5.5rem；价格变长时整组按内容加宽，避免 ¥1,800 挤出
-              "inline-grid w-max max-w-full items-stretch gap-1.5 sm:gap-2",
+              "inline-grid w-max max-w-full items-stretch max-md:w-full gap-1.5 sm:gap-2",
               summary.nonWarrantyLowestPrice != null &&
                 summary.warrantyLowestPrice != null
-                ? "grid-cols-[repeat(2,minmax(5.5rem,max-content))]"
-                : "grid-cols-[minmax(5.5rem,max-content)]",
+                ? "grid-cols-2 md:grid-cols-[repeat(2,minmax(5.5rem,max-content))]"
+                : "grid-cols-1 md:grid-cols-[minmax(5.5rem,max-content)]",
             )}
           >
             {summary.nonWarrantyLowestPrice != null ? (

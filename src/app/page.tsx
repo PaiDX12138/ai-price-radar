@@ -36,7 +36,7 @@ async function Overview({ searchParams }: Props) {
   return (
     <div className="overflow-clip">
       <StudioHero />
-      <div className="mx-auto max-w-[var(--apr-content-max)] px-4 pb-10 lg:px-6">
+      <div className="mx-auto max-w-[var(--apr-content-max)] px-3 pb-6 sm:px-4 sm:pb-10 lg:px-6">
         <SiteSponsors />
       </div>
     </div>

@@ -56,8 +56,8 @@ function DialogContent({
         className={cn(
           "fixed z-50 w-full gap-4 bg-popover p-4 text-sm text-popover-foreground ring-1 ring-foreground/10 outline-none",
           side === "right"
-            ? "apr-drawer inset-y-0 right-0 flex max-w-[58rem] flex-col overflow-hidden shadow-xl sm:rounded-l-2xl"
-            : "top-1/2 left-1/2 grid max-w-[calc(100%-2rem)] -translate-x-1/2 -translate-y-1/2 rounded-xl duration-100 sm:max-w-md data-open:animate-in data-closed:animate-out data-open:fade-in-0 data-open:zoom-in-95 data-closed:fade-out-0 data-closed:zoom-out-95",
+            ? "apr-drawer inset-y-0 right-0 flex max-h-dvh max-w-[58rem] pb-[env(safe-area-inset-bottom)] flex-col overflow-hidden shadow-xl sm:rounded-l-2xl"
+            : "top-1/2 left-1/2 grid max-h-[calc(100dvh-2rem)] max-w-[calc(100%-2rem)] grid-cols-1 overflow-y-auto overscroll-contain -translate-x-1/2 -translate-y-1/2 rounded-xl duration-100 sm:max-w-md data-open:animate-in data-closed:animate-out data-open:fade-in-0 data-open:zoom-in-95 data-closed:fade-out-0 data-closed:zoom-out-95",
           className,
         )}
         {...props}

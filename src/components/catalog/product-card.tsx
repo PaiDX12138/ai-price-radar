@@ -124,7 +124,7 @@ export function ProductCard({ product, q, exclude }: ProductCardProps) {
 
           <CardMeta>
             <CardMetaRow label="渠道">
-              <span className="block truncate tabular-nums" data-tooltip={`有货 ${product.inStockCount} / 缺货 ${product.outStockCount} · 共 ${product.channelCount}`}>
+              <span className="block truncate tabular-nums max-[24rem]:text-[11px] max-[24rem]:tracking-tight" data-tooltip={`有货 ${product.inStockCount} / 缺货 ${product.outStockCount} · 共 ${product.channelCount}`}>
                 <span className="font-semibold text-[var(--apr-ink)]">
                   有货 {product.inStockCount}
                 </span>
@@ -221,22 +221,22 @@ function PriceBlock({
     : availability === "unconfirmed" ? "待核验" : "暂无报价";
 
   return (
-    <div className={cn("relative rounded-lg border px-2.5 py-2 pr-12", soft)}>
+    <div className={cn("relative min-w-0 rounded-lg border px-2.5 py-2 pr-12 max-sm:grid max-sm:grid-cols-[1fr_auto] max-sm:items-center max-sm:gap-x-0.5 max-sm:px-1.5", soft)}>
       <Badge
         variant={showInStock ? "success" : "secondary"}
         className={cn(
-          "absolute right-1.5 top-1.5 h-5 px-1.5 text-[10px] font-medium",
+          "absolute right-1.5 top-1.5 h-5 px-1.5 text-[10px] font-medium max-sm:static max-sm:col-start-2 max-sm:row-start-1 max-sm:px-1",
           !showInStock && "text-muted-foreground"
         )}
       >
         {stockLabel}
       </Badge>
-      <div className="text-[10px] font-medium tracking-[0.08em] text-muted-foreground">
+      <div className="text-[10px] font-medium tracking-[0.08em] text-muted-foreground max-sm:row-start-1 max-sm:tracking-normal">
         {label}
       </div>
       <div
         className={cn(
-          "mt-0.5 font-mono text-base font-semibold tabular-nums",
+          "mt-0.5 font-mono text-base font-semibold tabular-nums max-sm:col-span-full max-sm:wrap-anywhere",
           hasPrice ? priceClass : "text-muted-foreground"
         )}
       >
