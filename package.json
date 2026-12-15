@@ -23,6 +23,8 @@
     "start:all": "node scripts/run-with-worker.mjs --start",
     "lint": "eslint",
     "typecheck": "tsc --noEmit",
+    "test:api-limits": "node scripts/test-public-limits.mjs",
+    "test:api": "node scripts/test-public-api.mjs",
     "shops:migrate": "node scripts/migrate-shops-to-sqlite.mjs",
     "transit:migrate": "node scripts/migrate-transit.mjs",
     "transit:status": "node scripts/transit-status.mjs",
@@ -56,16 +58,20 @@
     "assert:classify": "node scripts/assert-classify-chatgpt.mjs && node scripts/assert-classify-grok.mjs && node scripts/assert-classify-claude.mjs && node scripts/assert-classify-other-audit.mjs"
   },
   "dependencies": {
+    "@asteasolutions/zod-to-openapi": "^8.5.0",
     "@base-ui/react": "^1.9.0",
     "better-sqlite3": "^13.0.3",
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
+    "ioredis": "^5.11.1",
+    "ipaddr.js": "^2.5.0",
     "lucide-react": "^1.55.0",
-    "next": "16.4.2",
+    "next": "16.4.6",
     "react": "19.3.0",
     "react-dom": "19.3.0",
     "tailwind-merge": "^3.7.0",
-    "undici": "^8.11.2"
+    "undici": "^8.11.2",
+    "zod": "4.6.7"
   },
   "devDependencies": {
     "@tailwindcss/postcss": "4.3.3",

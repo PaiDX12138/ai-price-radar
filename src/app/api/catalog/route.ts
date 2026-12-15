@@ -1,4 +1,5 @@
 import { connection, NextResponse } from "next/server";
+import { guarded } from "@/lib/public-api/gateway";
 import { getCatalogMeta, listProducts } from "@/lib/catalog";
 import {
   getCatalogCacheTtlSeconds,
@@ -24,8 +25,11 @@ function withCatalogCache(response: NextResponse): NextResponse {
  * Public catalog meta/snapshot summary.
  * Read-only from on-disk explorer snapshot (+ process TTL). No shop HTTP.
  */
-export async function GET() {
+export async function GET(request: Request) {
   await connection();
+  return guarded(request, "catalog", 60, summary);
+}
+function summary() {
   const entry = loadPersistedCatalogEntry();
   const meta = getCatalogMeta();
   const ttlSeconds = getCatalogCacheTtlSeconds();
@@ -44,8 +48,6 @@ export async function GET() {
         cacheHit: false,
         productCount: listProducts().length,
         offerCount: null,
-        path: null,
-        note: "No persisted snapshot; UI falls back to demo. Collect with pnpm collect:shopapi.",
       }),
     );
   }
@@ -62,8 +64,13 @@ export async function GET() {
       cacheHit: entry.cacheHit,
       productCount: entry.snapshot.products.length,
       offerCount: entry.snapshot.offers.length,
-      stats: entry.snapshot.stats ?? null,
-      path: entry.path,
+      stats: entry.snapshot.stats ? {
+        sourcesAttempted: entry.snapshot.stats.sourcesAttempted,
+        sourcesSuccess: entry.snapshot.stats.sourcesSuccess,
+        sourcesFailed: entry.snapshot.stats.sourcesFailed,
+        offersRaw: entry.snapshot.stats.offersRaw,
+        offersClassified: entry.snapshot.stats.offersClassified,
+      } : null,
       meta,
     }),
   );

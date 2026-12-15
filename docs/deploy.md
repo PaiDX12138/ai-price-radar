@@ -74,6 +74,8 @@ pnpm start:all    # 一键：网站 + worker（同进程树，Ctrl+C 全停）
 
 ### 反向代理示例（Nginx）
 
+开放接口前请按 [公开 API 部署说明](public-api.md) 配置可信入口、独立限流与 Redis。下面的请求头必须由最后一层代理覆盖，Next.js 端口不可对公网开放。
+
 ```nginx
 server {
   listen 80;
@@ -83,6 +85,7 @@ server {
     proxy_pass http://127.0.0.1:3000;
     proxy_http_version 1.1;
     proxy_set_header Host $host;
+    proxy_set_header X-Radar-Client-IP $remote_addr;
     proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
     proxy_set_header X-Forwarded-Proto $scheme;
   }

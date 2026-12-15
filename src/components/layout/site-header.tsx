@@ -1,6 +1,7 @@
 import Image from "next/image";
 import Link from "next/link";
 import { Suspense } from "react";
+import { BookOpenText } from "lucide-react";
 import { GitHubIcon } from "@/components/icons/github-icon";
 import { GithubStarMascot } from "@/components/layout/github-star-mascot";
 import { QqGroupMenu } from "@/components/layout/qq-group-menu";
@@ -17,12 +18,12 @@ import { cn } from "@/lib/utils";
 export function SiteHeader() {
   return (
     <header className="site-header sticky top-0 z-40 border-b border-border bg-background/95 backdrop-blur supports-[backdrop-filter]:bg-background/80 transition-[border-color,box-shadow,background-color] duration-200 ease-out">
-      <div className="relative mx-auto flex h-12 w-full max-w-[var(--apr-content-max)] items-center px-4 lg:px-6">
+      <div className="relative mx-auto flex h-12 w-full max-w-[var(--apr-content-max)] items-center px-1 min-[420px]:px-4 lg:px-6">
         <Link
           href="/"
           className={cn(
             buttonVariants({ variant: "ghost", size: "sm" }),
-            "relative z-10 shrink-0 gap-2 px-2 font-semibold text-foreground",
+            "relative z-10 shrink-0 gap-2 px-1 font-semibold text-foreground sm:px-2",
           )}
         >
           <Image
@@ -56,12 +57,23 @@ export function SiteHeader() {
             data-tooltip="GitHub"
             className={cn(
               buttonVariants({ variant: "ghost", size: "icon-sm" }),
-              "hidden text-muted-foreground min-[400px]:inline-flex",
+              "hidden text-muted-foreground min-[460px]:inline-flex",
             )}
           >
             <GitHubIcon className="size-4" />
           </a>
           <QqGroupMenu />
+          <Link
+            href="/docs/api"
+            aria-label="接口文档"
+            data-tooltip="接口文档"
+            className={cn(
+              buttonVariants({ variant: "ghost", size: "icon-sm" }),
+              "text-muted-foreground hover:text-foreground",
+            )}
+          >
+            <BookOpenText className="size-4" aria-hidden />
+          </Link>
           <span aria-hidden className="mx-1 h-4 w-px bg-border" />
           <PreferencesDrawer />
         </div>
