@@ -55,7 +55,23 @@ export type Source = {
   lastAttemptAt?: string;
 };
 
+export type Comparison = {
+  version: number;
+  slug: string;
+  unit: string;
+  status: "eligible" | "excluded";
+  reasons: string[];
+  delivery: string;
+  access: string;
+  payment: string;
+  term: number | null;
+  warranty: { kind: "long" | "short" | "initial" | "limited" | "none" | "unknown"; days?: number };
+  audited: boolean;
+  evidence: string[];
+};
+
 export type Offer = {
+  comparison?: Comparison;
   id: string;
   productSlug: string;
   sourceId: string;
@@ -87,15 +103,16 @@ export type Product = {
   platform: PlatformId;
   deliveryType: string;
   summary?: string;
+  priceUnit?: string;
 };
 
 export type ProductSummary = Product & {
   /** Distinguish explicit empty stock from unconfirmed/missing quotes. */
   nonWarrantyAvailability: "in_stock" | "out_of_stock" | "unconfirmed" | "unavailable";
   warrantyAvailability: "in_stock" | "out_of_stock" | "unconfirmed" | "unavailable";
-  /** Overall in-stock lowest (any warranty flag). */
+  /** Lowest confirmed, comparable offer. */
   lowestPrice: number | null;
-  /** In-stock lowest among non-warranty offers. */
+  /** In-stock lowest among offers without confirmed long warranty. */
   nonWarrantyLowestPrice: number | null;
   /** In-stock lowest among warranty offers; null if none. */
   warrantyLowestPrice: number | null;

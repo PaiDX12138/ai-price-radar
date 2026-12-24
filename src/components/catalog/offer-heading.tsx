@@ -3,7 +3,7 @@ import { Badge } from "@/components/ui/badge";
 import { TextBand, type TextBandTone } from "@/components/catalog/text-band";
 import { ProductLogo } from "@/components/catalog/product-logo";
 import { PLATFORM_LABEL } from "@/components/catalog/platform-logo";
-import { formatCny, isOfferLive } from "@/lib/catalog/format";
+import { canSetPrice, formatCny, isOfferLive } from "@/lib/catalog/format";
 import type { Product, OfferWithSource } from "@/lib/catalog/types";
 import { cn } from "@/lib/utils";
 
@@ -20,6 +20,7 @@ export function OfferHeading({ product, offers, children, demo }: {
   for (const offer of offers) {
     if (offer.status === "out_of_stock" || (!demo && (!isOfferLive(offer) || offer.source.collectStatus === "failed"))) continue;
     summary.inStockCount++;
+    if (!canSetPrice(offer, product.slug, offer.source, demo)) continue;
     const key = offer.warranty ? "warrantyLowestPrice" : "nonWarrantyLowestPrice";
     if (Number.isFinite(offer.price)) summary[key] = Math.min(summary[key] ?? Infinity, offer.price);
   }
@@ -48,6 +49,7 @@ export function OfferHeading({ product, offers, children, demo }: {
             <Badge variant="outline" className="h-5 px-1.5 text-[11px] font-normal">
               {platformLabel}
             </Badge>
+            {product.priceUnit && <Badge variant="outline">{product.priceUnit === "仅展示" ? "不同规格，仅展示" : "比价：" + product.priceUnit}</Badge>}
             {product.summary ? (
               <p className="min-w-0 basis-full text-xs text-pretty xl:flex-1 xl:truncate text-muted-foreground">
                 {product.summary}
@@ -76,7 +78,7 @@ export function OfferHeading({ product, offers, children, demo }: {
           >
             {summary.nonWarrantyLowestPrice != null ? (
               <CompareBlock
-                label="无质保最低"
+                label="非长保最低"
                 labelTone="ink"
                 soft="border-[color-mix(in_oklab,var(--apr-ink)_28%,var(--border))] bg-[var(--apr-ink-soft)]"
                 valueClass="text-[var(--apr-price)]"
@@ -85,7 +87,7 @@ export function OfferHeading({ product, offers, children, demo }: {
             ) : null}
             {summary.warrantyLowestPrice != null ? (
               <CompareBlock
-                label="有质保最低"
+                label="长保最低"
                 labelTone="amber"
                 soft="border-[color-mix(in_oklab,var(--apr-amber)_28%,var(--border))] bg-[var(--apr-amber-soft)]"
                 valueClass="text-[var(--apr-price-warranty)]"

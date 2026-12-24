@@ -1,4 +1,4 @@
-import type { OfferStatus } from "@/lib/catalog/types";
+import type { Offer, OfferStatus, Source } from "@/lib/catalog/types";
 
 export function formatCny(value: number | null | undefined): string {
   if (value === null || value === undefined || Number.isNaN(value)) return "暂无价格";
@@ -152,4 +152,22 @@ export function isOfferVisible(offer: { lifecycle?: string; lastSeenAt?: string 
 export function exclusionTest(terms: string[] = []) {
   const needles = terms.map(term => term.toLowerCase());
   return (text: string) => needles.some(term => text.includes(term));
+}
+
+/** Fail closed on legacy, missing or mismatched classification metadata. */
+export function isStandardOffer(o: Offer, slug: string, demo = false) {
+  if (o.productSlug !== slug || !(o.price > 0 && Number.isFinite(o.price))) return false;
+  if (demo && !o.comparison) return true;
+  const c = o.comparison;
+  return c?.version === 1 && c.slug === slug && c.status === "eligible" &&
+    Boolean(c.unit) && c.unit !== "仅展示" && c.reasons?.length === 0 &&
+    Boolean(c.warranty) && (c.warranty.kind === "long") === o.warranty &&
+    (!o.warranty || (c.warranty.days ?? 0) >= 15);
+}
+
+/** Shared by catalog, filtered detail, and public API. Stock totals remain independent. */
+export function canSetPrice(o: Offer, slug: string, source: Source | undefined, demo = false) {
+  return isStandardOffer(o, slug, demo) && (o.status === "in_stock" || o.status === "low_stock") &&
+    (o.stockCount == null || o.stockCount > 0) &&
+    (demo || (!!source && source.collectStatus !== "failed" && isOfferLive(o)));
 }

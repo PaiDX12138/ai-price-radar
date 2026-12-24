@@ -100,6 +100,11 @@ export function ProductCard({ product, q, exclude }: ProductCardProps) {
                     </>
                   )}
                 </span>
+                {product.priceUnit && (
+                  <span className="text-[11px] text-muted-foreground" data-tooltip="长保指明确质保至少 15 天；仅展示的报价不参与最低价。">
+                    {product.priceUnit}
+                  </span>
+                )}
               </div>
             </div>
           </Link>
@@ -109,13 +114,13 @@ export function ProductCard({ product, q, exclude }: ProductCardProps) {
         <CardContent className="space-y-3">
           <div className="grid grid-cols-2 gap-2">
             <PriceBlock
-              label="无质保最低"
+              label="非长保最低"
               value={product.nonWarrantyLowestPrice}
               tone="ink"
               availability={product.nonWarrantyAvailability}
             />
             <PriceBlock
-              label="有质保最低"
+              label="长保最低"
               value={product.warrantyLowestPrice}
               tone="amber"
               availability={product.warrantyAvailability}
@@ -218,7 +223,7 @@ function PriceBlock({
   const hasPrice = value !== null && Number.isFinite(value);
   const showInStock = availability === "in_stock" && hasPrice;
   const stockLabel = showInStock ? "有货" : availability === "out_of_stock" ? "无货"
-    : availability === "unconfirmed" ? "待核验" : "暂无报价";
+    : availability === "unconfirmed" ? "待核验" : "暂无可比";
 
   return (
     <div className={cn("relative min-w-0 rounded-lg border px-2.5 py-2 pr-12 max-sm:grid max-sm:grid-cols-[1fr_auto] max-sm:items-center max-sm:gap-x-0.5 max-sm:px-1.5", soft)}>

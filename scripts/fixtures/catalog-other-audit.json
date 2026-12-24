@@ -5637,7 +5637,7 @@
   },
   {
     "title": "（现货）鸡pt 5xpro临期成品号，基本不降智和限速，随机带重置卡1到2张 无质保",
-    "expected": "chatgpt-pro-5x",
+    "expected": "chatgpt-pro-5x-account",
     "category": [
       "C496583",
       "自动发货",
@@ -5781,7 +5781,7 @@
   },
   {
     "title": "gpt 20xpro日抛速刷号 无质保",
-    "expected": "chatgpt-pro-20x",
+    "expected": "chatgpt-pro-20x-account",
     "category": [
       "ChatGPT Pro",
       "card",
@@ -5803,7 +5803,7 @@
   },
   {
     "title": "G：P：T AI 20X 高阶订阅20x｜$200官方充值成品号｜独立账号",
-    "expected": "chatgpt-pro-20x",
+    "expected": "chatgpt-pro-20x-account",
     "category": [
       "C343221",
       "人工发货",
@@ -5902,7 +5902,7 @@
   },
   {
     "title": "GPT 500 刀 特价成品（质保三天）",
-    "expected": "chatgpt-pro-500",
+    "expected": "chatgpt-pro-500-account",
     "category": [
       "ChatGPT",
       "自动发货",
@@ -5913,7 +5913,7 @@
   },
   {
     "title": "GPT pro 25x 500刀 成品号 月费 无质保",
-    "expected": "chatgpt-pro-500",
+    "expected": "chatgpt-pro-500-account",
     "category": [
       "ChatGpt 成品号",
       "kami"
@@ -5923,7 +5923,7 @@
   },
   {
     "title": "codex Pro 25x 500刀 成品号（质保29天订阅）正价带账单 可修改全部资料",
-    "expected": "chatgpt-pro-500",
+    "expected": "chatgpt-pro-500-account",
     "category": [
       "C224087",
       "人工发货",
@@ -6038,7 +6038,7 @@
   },
   {
     "title": "Pro 25x 成品号 Pro500刀 质保订阅 带账单 正规卡付",
-    "expected": "chatgpt-pro-500",
+    "expected": "chatgpt-pro-500-account",
     "category": [
       "GPT 成品号",
       "card",
@@ -6310,7 +6310,7 @@
   },
   {
     "title": "G codex500刀25X成品号（质保首登）看脸版",
-    "expected": "chatgpt-pro-500",
+    "expected": "chatgpt-pro-500-account",
     "category": [
       "特价pro",
       "card",
@@ -6321,7 +6321,7 @@
   },
   {
     "title": "【少量福利】官方正规渠道G!P!T 500刀的 Pro 25x成品号~【质保首登】~懂货的来~小白勿扰",
-    "expected": "chatgpt-pro-500",
+    "expected": "chatgpt-pro-500-account",
     "category": [
       "G plus/PRO 5X 10X 25X",
       "card",
@@ -6332,7 +6332,7 @@
   },
   {
     "title": "codex Pro 25x 500刀 成品号（质保29天订阅-）",
-    "expected": "chatgpt-pro-500",
+    "expected": "chatgpt-pro-500-account",
     "category": [
       "GPT 账号与席位",
       "card",

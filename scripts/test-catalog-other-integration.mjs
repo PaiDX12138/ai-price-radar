@@ -100,7 +100,8 @@ try {
   assert.equal(fresh.offers.length, offers.length, "fresh worker must not drop unresolved titles");
   for (let i = 0; i < offers.length; i++) {
     const { productSlug, ...before } = offers[i];
-    const { productSlug: nextSlug, ...after } = fresh.offers[i];
+    const { productSlug: nextSlug, comparison, ...after } = fresh.offers[i];
+    assert.equal(comparison.slug, nextSlug);
     assert.ok(productSlug && nextSlug);
     assert.deepEqual(after, before, "preserve price/stock/lifecycle/timestamps and do not add markers");
   }
@@ -163,7 +164,7 @@ try {
     assert.deepEqual(new Set(ui.getOffersForProduct("other-product").map(o => o.id)), new Set(["unknown", "mixed", "recovered", "new-shop-item"]));
     assert.equal(ui.getOffersForProduct("chatgpt-plus").length, 1);
     const other = ui.listProductSummaries("other").find(p => p.slug === "other-product");
-    assert.equal(other.channelCount, 4); assert.equal(other.inStockCount, 4); assert.equal(other.lowestPrice, 3);
+    assert.equal(other.channelCount, 4); assert.equal(other.inStockCount, 4); assert.equal(other.lowestPrice, null, "mixed goods are not comparable");
     assert.equal(ui.filterProductSummaries("other", { q: "未知工具丁" })[0].slug, "other-product");
     assert.equal(ui.filterProductSummaries("other", { q: "全未分类店" })[0].slug, "other-product");
     assert.equal(JSON.stringify(ui.getOffersForProduct("other-product")).includes("classificationPending"), false);

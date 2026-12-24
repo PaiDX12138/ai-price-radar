@@ -54,7 +54,7 @@ const success = (apply = false) => {
   return JSON.parse(result.stdout);
 };
 assert.notEqual(run(true, "invalid-platform").status, 0);
-assert.equal(success().results[0].changed, 10);
+assert.equal(success().results[0].changed, 11);
 assert.equal(readFileSync(path, "utf8"), input, "dry-run must not write");
 assert.equal(readdirSync(catalogDir).length, 1);
 const applied = success(true);
@@ -66,8 +66,9 @@ assert.deepEqual(snapshot.sources, original.sources);
 assert.equal(snapshot.offers.length, original.offers.length);
 for (let i = 0; i < offers.length; i++) {
   const { productSlug: oldSlug, warranty: oldWarranty, ...before } = offers[i];
-  const { productSlug, warranty, ...after } = snapshot.offers[i];
+  const { productSlug, warranty, comparison, ...after } = snapshot.offers[i];
   assert.ok(oldSlug && productSlug && typeof oldWarranty === "boolean" && typeof warranty === "boolean");
+  if (i < offers.length - 1) assert.equal(comparison.slug, productSlug);
   assert.deepEqual(after, before, "preserve stock/price/IDs/lifecycle/timestamps");
 }
 assert.deepEqual(snapshot.offers.at(-1), offers.at(-1), "do not reclassify unrelated platforms");
@@ -97,20 +98,21 @@ try {
   assert.deepEqual(new Set(ui.getOffersForProduct("claude-pro-month").map(({ id }) => id)), new Set(["pro", "pro-warranty"]));
   const summary = (slug, platform) => ui.listProductSummaries(platform).find((p) => p.slug === slug);
   const pro = summary("claude-pro-month", "claude");
-  assert.equal(pro.lowestPrice, 50, "API credit must not determine Pro minimum");
-  assert.equal(pro.nonWarrantyLowestPrice, 50);
+  assert.equal(pro.lowestPrice, 134, "API credit must not determine Pro minimum");
+  assert.equal(pro.nonWarrantyLowestPrice, null);
   assert.equal(pro.warrantyLowestPrice, 134);
   assert.equal(pro.channelCount, 2);
   assert.equal(pro.inStockCount, 2);
   const max = summary("claude-max-20x", "claude");
-  assert.equal(max.lowestPrice, 600);
+  assert.equal(max.lowestPrice, null);
   assert.equal(max.warrantyLowestPrice, null, "API marketing must not set Max warranty minimum");
-  assert.equal(max.channelCount, 1);
+  assert.equal(max.channelCount, 0);
+  assert.equal(summary("claude-max-20x-account", "claude").channelCount, 1);
   const claudeTransit = summary("claude-mirror", "claude");
-  assert.equal(claudeTransit.lowestPrice, 0.1, "delisted credit must not be resurrected");
+  assert.equal(claudeTransit.lowestPrice, null, "delisted credit must not be resurrected");
   assert.equal(claudeTransit.channelCount, 3);
   const multi = summary("chatgpt-mirror", "chatgpt");
-  assert.equal(multi.lowestPrice, 0.2);
+  assert.equal(multi.lowestPrice, null);
   assert.equal(multi.channelCount, 5);
 } finally { Date.now = realNow; process.chdir(cwd); }
 console.log("PASS Claude integration: screenshot offers, scoped migration, no extra backups, idempotence, fresh worker, original fields preserved, real UI minima/channel/stock counts");

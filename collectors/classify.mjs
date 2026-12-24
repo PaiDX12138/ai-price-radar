@@ -1,3 +1,4 @@
+import { ACCOUNT_VARIANTS, analyzeListing, comparisonFor, priceUnits, refineProduct, warrantyInfo } from "./catalog-policy.mjs";
 import { auditedClassification } from "./classification-evidence.mjs";
 
 /**
@@ -23,7 +24,7 @@ export const PRODUCT_SEED = [
     name: "ChatGPT Plus 试用订阅",
     platform: "chatgpt",
     deliveryType: "订阅/会员",
-    summary: "Plus 日抛、成品号、网页号等试用订阅；不含未开通订阅的半成品、Free 或资格账号",
+    summary: "Plus 日抛、成品号、网页号等试用订阅；不含教程引流、提链工具、押金还号短租、未开通半成品或 Free 账号",
   },
   {
     slug: "chatgpt-plus-recharge",
@@ -73,7 +74,7 @@ export const PRODUCT_SEED = [
     platform: "chatgpt",
     deliveryType: "辅助服务",
     summary:
-      "提链、扫码对接、非正价自助充值、邀请增额、额度重置等；不含成品账号、独立接码、账号额度直充、正价 Plus 充值",
+      "提链工具、扫码对接、使用指南、押金还号短租、非正价自助充值、邀请增额、额度重置等；不含买断成品账号、独立接码、账号额度直充、正价 Plus 充值",
   },
   {
     slug: "chatgpt-quota-recharge",
@@ -520,6 +521,18 @@ export const PRODUCT_SEED = [
   },
 ];
 
+// The original URLs remain the recharge tiers; seller accounts have their own groups.
+for (const [slug, accountSlug] of ACCOUNT_VARIANTS) {
+  const product = PRODUCT_SEED.find(p => p.slug === slug);
+  PRODUCT_SEED.push({ slug: accountSlug, platform: product.platform, deliveryType: "成品账号",
+    name: product.name + " 成品号", summary: "商家提供已开通的账号；标准价只比较月度独享成品。" });
+  product.name += " 代充";
+  product.summary = "标准价仅比较月度自号充值。短租、共享、附条件及交付不明的报价不参与比价。";
+}
+for (const product of PRODUCT_SEED) {
+  if (!priceUnits.has(product.slug)) throw Error("Missing comparison policy: " + product.slug);
+}
+
 /** 旧 Grok / Kiro slug → 新档位（catalog / raw 兼容） */
 export const LEGACY_PRODUCT_SLUG_MAP = {
   "super-grok": "grok-premium",
@@ -563,6 +576,8 @@ function normalizeTitle(title) {
     .replace(/\bgem(?=学生认证)/g, "gemini")
     .replace(/\bperplextiy\b/g, "perplexity")
     .replace(/\bg[01]rk\b/g, "grok")
+    .replace(/\bg[01]rok\b/g, "grok")
+    .replace(/\bgokr\b/g, "grok")
     .replace(/\bx\s+ai(?=\s+(?:super|premium|ultra|plus))/g, "grok")
     .replace(/\bgor(?=\s+ultra)/g, "grok")
     .replace(/\bsuper\s*heavy\b(?=\s*(?:三个月|\d+\s*个月|速刷号|直充|成品号))/g, "grok ultra")
@@ -629,42 +644,8 @@ function hasNearbyNegation(value, signalPattern) {
 
 /* ---------- warranty (参考站 warranty_long) ---------- */
 
-function hasBlockingNoWarrantySignal(text) {
-  const cleaned = text.replace(
-    /不质保(?:封号|封禁|被封|账号|账户)|封号(?:不质保|无质保|不保|不售后|不在售后范围)|封禁(?:不质保|无质保|不保|不售后|不在售后范围)|不保(?:封号|封禁|被封|账号|账户)|不管(?:封号|封禁|被封)|封号不管/g,
-    "",
-  );
-  return /无.{0,4}质保|没.{0,4}质保|不质保|不保|不售后|售后不管|一律不售后|无售后|不作售后条件|不做售后|不管售后/.test(
-    cleaned,
-  );
-}
-
-function hasFirstActionWarrantySignal(text) {
-  return /质保首登|保首登|包首登|首登质保|首次登录|首次登陆|质保首次|质保购买一小时内首登|质保\d+h?内首登|质保[一二三四五六七八九十]+小时内首登|质保上车|只质保上车|仅质保上车|包上车|保上车|上车质保|质保登上|质保登录|质保登陆|质保直登|质保首登成功/.test(
-    text,
-  );
-}
-
-function hasShortWarrantySignal(text) {
-  return /质保(?:[1-9]|1[0-4]|一|二|三|四|五|六|七|八|九|十|十一|十二|十三|十四)天|(?:^|[^0-9])(?:[1-9]|1[0-4])天质保|(?:一|二|三|四|五|六|七|八|九|十|十一|十二|十三|十四)天质保|质保(?:一周|1周|两周|2周|二周)|(?:一周|1周|两周|2周|二周)质保|7天售后|七天售后|质保\d{1,2}h|质保(?:24|48|72)小时|质保\d+小时|\d+h质保|\d+小时质保|质保(?:1|2|3|4|5|6|7|8|9|一|二|三|四|五|六|七|八|九)次|质保额度|质保不来码|质保开通|仅质保开通|只质保开通|质保充值成功|质保激活成功|质保到手/.test(
-    text,
-  );
-}
-
-function hasLongWarrantySignal(text) {
-  return /质保(?:1[5-9]|[2-9]\d|[1-9]\d{2,})天|(?:1[5-9]|[2-9]\d|[1-9]\d{2,})天质保|质保(?:十五|二十|二十五|二十八|三十|一百八十)天|(?:十五|二十|二十五|二十八|三十|一百八十)天质保|质保(?:半个月|一个月|1个月|一月|整月|两个月|2个月|二个月|三个月|3个月|一年|1年|12个月|180天)|(?:半个月|一个月|1个月|一月|整月|两个月|2个月|二个月|三个月|3个月|一年|1年|12个月|180天)质保|全程质保|全程保|质保全程|包月售后|包月质保|质保包月|质保订阅|保订阅|掉订阅质保|质保掉订阅|质保封号/.test(
-    text,
-  );
-}
-
-/** Align with 参考站: only long warranty counts toward「有质保最低」. */
 export function isLongWarrantyTitle(title) {
-  const text = normalizeTitle(title);
-  if (!text) return false;
-  if (hasBlockingNoWarrantySignal(text)) return false;
-  if (hasFirstActionWarrantySignal(text)) return false;
-  if (hasShortWarrantySignal(text) && !hasLongWarrantySignal(text)) return false;
-  return hasLongWarrantySignal(text);
+  return warrantyInfo(title).kind === "long";
 }
 
 /* ---------- shared signals ---------- */
@@ -1229,6 +1210,42 @@ function isVerificationService(value) {
 
 /* ---------- ChatGPT peripheral / API ---------- */
 
+/** Identify the delivered service before Plus/会员/账号/CDK audience words. */
+function chatGptNonSubscriptionDelivery(value) {
+  if (!/chatgpt|gpt|codex|openai|plus/.test(value) ||
+    /claude|gemini|grok|cursor|kiro/.test(value)) return null;
+  // A catalogue/wholesale invitation is not an account SKU. A real account may
+  // advertise agents or a support group, so require both a group and invitation.
+  if (/(?:拿货|货源|批发).{0,16}(?:交流|对接|代理)群/.test(value) &&
+    /有意者|加群|进群|欢迎加入|联系|有意.*加/.test(value) &&
+    !/成品号|独享账号|账密|质保首登/.test(value)) return "other-product";
+  // “如何改2FA，买号必看，别拍直接看” is an instruction page, not sale of the account.
+  if (/如何\s*(?:修改|更换|设置|重置|绑定|解绑|使用|登录|登陆)/.test(value) &&
+    /2fa|二验|密码|账号|帐号/.test(value) &&
+    /必看|直接看|说明|指南|教程|别拍|勿拍/.test(value) &&
+    !/成品号.{0,10}(?:附赠|附带|含教程)|附赠.{0,8}教程/.test(value)) return "chatgpt-codex-service";
+
+  const rental = value.replace(/(?:非|不是|不提供|不支持|无需|无须|不用)\s*(?:租号|租赁|租用|还号|押金)/g, " ");
+  if (/(?:租[一二两三四五六七八九十\d]+\s*(?:天|小时)|租赁号|租号|账号短租|账号出租|账号租用)/.test(rental) &&
+    /押金|还号|收回|租金|出租|租赁/.test(rental)) return "chatgpt-codex-service";
+
+  const tool = /提链助手|提链工具|提取(?:支付|付款)链接|(?:支付|付款)链接(?:提取|生成)(?:工具|助手)?/.exec(value);
+  if (tool) {
+    const prefix = value.slice(0, tool.index);
+    // Ancillary tools/tutorials do not turn a delivered account into a tool SKU.
+    if (!/成品号|成品账号|独享账号|账密|质保首登|(?:附赠|赠送|附带|送).{0,16}$/.test(prefix)) {
+      return "chatgpt-codex-service";
+    }
+  }
+  // The quota reset is the product; a trailing invitation for cheap memberships
+  // must not make it a subscription or quota top-up.
+  if (/^(?:codex|chatgpt|gpt|openai)\s*(?:周|日)?额度重置/.test(value) &&
+    !/成品号|独享账号|账密/.test(value)) return "chatgpt-codex-service";
+  if (/(?:0元|0刀)\s*(?:优惠)?开通服务/.test(value) &&
+    !/成品号|独享账号|账密/.test(value)) return "chatgpt-codex-service";
+  return null;
+}
+
 function isChatGptPaymentLinkExtractionService(value) {
   const hasPay = matches(value, ["upi", "ideal", "i deal", "paypal", "kakao", "荷兰渠道"]);
   const hasGpt = matches(value, [
@@ -1244,7 +1261,7 @@ function isChatGptPaymentLinkExtractionService(value) {
   ]);
   if (!hasPay && !hasGpt) return false;
   // 按次扫码是支付辅助交付；“扫码登录”或成品账号附带扫码不能算服务。
-  if (/扫码\s*(?:[1-9]\d*|[一二两三四五六七八九十]+)\s*次|按次扫码|扫码次卡/.test(value) &&
+  if (/扫码\s*(?:cdk\s*)?(?:[1-9]\d*|[一二两三四五六七八九十]+)\s*次|按次扫码|扫码次卡/.test(value) &&
     !hasConcretePhoneAccountBundle(value) && !/登录|登陆/.test(value)) return true;
   return matches(value, [
     "提链",
@@ -1423,6 +1440,8 @@ function hasPositiveApiWord(value) {
 
 /** 参考站 hasExplicitApiProductSignal */
 function hasExplicitApiProductSignal(value) {
+  if (/^api\s+(?:g|gpt|chatgpt)\s*plus\s*(?:月|周|日|年)?订阅/.test(value) &&
+    !/成品号|账密|账号密码/.test(value)) return true;
   if (/gpt|openai/.test(value) && /api|platform/.test(value) && /账号额度|正价卡付/.test(value)) return true;
   if (/sub2api|newapi/.test(value) && /充值码|充值卡|额度|余额/.test(value) && !/成品号|账号|json|rt/.test(value)) return true;
   if (/中转(?:充值卡密|兑换|cdk)/.test(value)) return true;
@@ -1788,6 +1807,7 @@ function isChatGptPoJiaTool(value) {
 }
 
 function isChatGptPeripheralService(value) {
+  if (chatGptNonSubscriptionDelivery(value) === "chatgpt-codex-service") return true;
   // 破甲工具优先认（先于其它周边信号门槛）
   if (isChatGptPoJiaTool(value)) return true;
 
@@ -2305,6 +2325,8 @@ function isChatGptTeamDominant(value) {
   if (isChatGptTeamExclusion(value)) return false;
   if (isChatGptPlusCarpool(value)) return false;
   if (isChatGptPlusAccountWithParentEmail(value)) return false;
+  // “Team相当于Plus，额度比Plus多”卖的是 Team，Plus 只是比较对象。
+  if (/team\s*相当于\s*plus/.test(value)) return true;
   // 好友邀请增额是周边，不是 Team
   if (isChatGptInviteQuotaService(value)) return false;
   if (
@@ -2468,6 +2490,7 @@ function isChatGptPlus(value) {
 }
 
 function hasChatGptPlusAccountDeliverySignal(value) {
+  if (/成品(?:号|账号).*换绑|换绑.*成品(?:号|账号)/.test(value)) return true;
   if (isFreeStatusRechargePrerequisite(value)) return false;
   if (
     matches(value, [
@@ -2573,8 +2596,9 @@ function isChatGptPlusPixTrial(value) {
 }
 
 function hasChatGptPlusRechargeOfficialDirectSignal(text) {
-  return /官方直充|官方充值|官方代充|官方订阅|官方正规流水|菲区(?:自动)?卡充|菲区官充|正价(?:代充|充值|直充|实付)?|正规充值|正规代充|正规官方|正规卡付|正规卡冲|官网直充|官网直冲|官网代充|真实付费(?:开通|充值)?/i.test(
-    text,
+  const positive = text.replace(/(?:非|不是|不走|不支持)\s*(?:官方|官网|官充|正价|正规)/g, " ");
+  return /官方直[充冲]|官方充值|官方代充|官方订阅|官方正规流水|官方卡[充冲]|直[充冲]\s*官方|官充|菲区(?:自动)?卡[充冲]|菲律宾(?:区)?(?:自动)?卡[充冲]|卡[充冲]菲区|正价(?:代充|充值|直充|实付)?|正规充值|正规代充|正规官方|正规卡付|正规卡[充冲]|官网直充|官网直冲|官网代充|真实付费(?:开通|充值)?/i.test(
+    positive,
   );
 }
 
@@ -2585,7 +2609,7 @@ function isChatGptPlusRecharge(value) {
     (matches(value, ["plus", "gplus", "g plus"]) &&
       matches(value, ["chatgpt", "gpt", "openai", "codex", "官方", "菲区", "充值", "代充"]));
   if (!plusLike) return false;
-  if (hasChatGptPlusAccountDeliverySignal(value)) return false;
+  if (hasChatGptPlusAccountDeliverySignal(value) || isChatGptPlusCarpool(value)) return false;
   if (isChatGptPlusPixTrial(value)) return false;
   if (hasChatGptPlusRechargeOfficialDirectSignal(value)) return true;
   if (
@@ -3865,11 +3889,6 @@ function isGeminiSelfRecharge(value) {
   );
 }
 
-/** 成品账号交付信号（不含家庭组席位/拼车邀请；不含「不是成品」） */
-function isGeminiAccount(value) {
-  return isGeminiFinishedDelivery(value);
-}
-
 function isGeminiRecharge(value) {
   if (!isGeminiProduct(value) || isGeminiUltra(value)) return false;
   if (isGeminiMirrorProduct(value) || isGeminiService(value)) return false;
@@ -4123,7 +4142,7 @@ function classifyGeminiMirrorOrService(value) {
 /** 是否为纯 X/推特会员标题（未捆绑 Grok） */
 function isPureXMembershipTitle(value) {
   // x会员不能命中 Netflix会员 等词尾。
-  const scoped = value.replace(/[a-z]+x(?=会员)/g, "");
+  const scoped = value.replace(/[a-z]+x(?=\s*(?:会员|premium))/g, "");
   if (
     !(/推特.{0,6}premium/.test(scoped)) && !matches(scoped, [
       "x premium",
@@ -4490,7 +4509,7 @@ function classifyMirrorSite(value) {
 /**
  * @param {string} title
  * @param {{ price?: number | null }} [opts] 报价（元），用于 Grok Super 旧名按月均价判档
- * @returns {{ productSlug: string | null, warranty: boolean }}
+ * @returns {{ productSlug: string | null }}
  */
 function isStandaloneMicrosoftOfficeProduct(value) {
   return /(?:\boffice\s*(?:365|202[12469]|pro(?:fessional)?\s*plus)|\bmicrosoft\s*(?:office|365)|微软\s*(?:office|365))/.test(value) &&
@@ -4499,229 +4518,230 @@ function isStandaloneMicrosoftOfficeProduct(value) {
 
 function classifyTitleWithoutContext(title, opts = {}) {
   const text = normalizeTitle(title);
-  const warranty = isLongWarrantyTitle(title);
-  if (!text) return { productSlug: null, warranty };
+  if (!text) return { productSlug: null };
   // 微软办公套餐的 Plus 不是 ChatGPT Plus；账号附带邮箱密码也不等于纯邮箱。
-  if (isStandaloneMicrosoftOfficeProduct(text)) return { productSlug: null, warranty };
+  if (isStandaloneMicrosoftOfficeProduct(text)) return { productSlug: null };
 
   // 参考站 order (trimmed to seeds we ship)
-  if (isPriceAdjustmentListing(text)) return { productSlug: null, warranty };
-  if (/plus\s+pro\s+成品|卡充\s*plus\s+pro.*升级pro/.test(text)) return { productSlug: null, warranty };
+  if (isPriceAdjustmentListing(text)) return { productSlug: null };
+  if (/plus\s+pro\s+成品|卡充\s*plus\s+pro.*升级pro/.test(text)) return { productSlug: null };
   // 多种独立订阅打包交付，没有对应单一类型；不能选中其中一个品牌。
   if (/全家桶/.test(text) &&
     ["gemini", "perplexity", "chatgpt", "grok", "claude"].filter((brand) => text.includes(brand)).length >= 2) {
-    return { productSlug: null, warranty };
+    return { productSlug: null };
   }
   // Runway/CapCut/Firefly 的账号仅「支持」Seedance，不等于即梦账号。
   if (/runway|capcut|adobe\s*firefly/.test(text) && /seedance|即梦/.test(text) &&
-    /pro|max|会员|账号|成品|积分|代充/.test(text)) return { productSlug: null, warranty };
+    /pro|max|会员|账号|成品|积分|代充/.test(text)) return { productSlug: null };
 
   // 其他板抢先：礼品卡 / 虚拟卡 / Apple ID / TG（避免误进 GPT/Claude/邮箱）
   {
     const earlyOther = classifyOtherEarly(text);
-    if (earlyOther) return { productSlug: earlyOther, warranty };
+    if (earlyOther) return { productSlug: earlyOther };
   }
+  const nonSubscription = chatGptNonSubscriptionDelivery(text);
+  if (nonSubscription) return { productSlug: nonSubscription === "other-product" ? null : nonSubscription };
 
   // 纯 X Premium / Premium+ → Grok 板块 X 渠道（未捆绑 Grok）
   {
     const xSlug = classifyXMembership(text);
-    if (xSlug) return { productSlug: xSlug, warranty };
+    if (xSlug) return { productSlug: xSlug };
   }
-  if (isXAccountProduct(text)) return { productSlug: "grok-account", warranty };
+  if (isXAccountProduct(text)) return { productSlug: "grok-account" };
 
   // 教程 / 脚本：ChatGPT / Cursor / Grok / Kiro / Gemini / Claude → 各平台辅助服务；其余不进订阅卡
   if (isTutorialOrScriptListing(text)) {
     if (matches(text, ["cursor"]) && !isCursorNegatedMention(text)) {
-      return { productSlug: "cursor-service", warranty };
+      return { productSlug: "cursor-service" };
     }
     if (isGrokProduct(text)) {
-      return { productSlug: "grok-service", warranty };
+      return { productSlug: "grok-service" };
     }
     if (isKiroProduct(text)) {
-      return { productSlug: "kiro-service", warranty };
+      return { productSlug: "kiro-service" };
     }
     if (matches(text, ["gemini", "google ai"]) && !matches(text, ["chatgpt", "gpt", "claude", "cursor", "kiro"])) {
-      return { productSlug: "gemini-service", warranty };
+      return { productSlug: "gemini-service" };
     }
     if (matches(text, ["claude", "克劳德"]) && !matches(text, ["chatgpt", "gpt", "gemini", "cursor", "kiro"])) {
-      return { productSlug: "claude-service", warranty };
+      return { productSlug: "claude-service" };
     }
     if (
       matches(text, ["chatgpt", "gpt", "openai", "codex", "plus"]) &&
       !matches(text, ["claude", "gemini", "grok", "cursor", "kiro"])
     ) {
-      return { productSlug: "chatgpt-codex-service", warranty };
+      return { productSlug: "chatgpt-codex-service" };
     }
-    return { productSlug: null, warranty };
+    return { productSlug: null };
   }
 
   // 明确卖手机号/SMS时，"Plus / 非成品号"只是服务对象/说明，不能先判成资格号。
   if (/plus/.test(text) && /学生认证|单认证|人工绑卡/.test(text) && !/成品/.test(text) &&
-    !/claude|gemini|grok|cursor|kiro/.test(text)) return { productSlug: "chatgpt-codex-service", warranty };
+    !/claude|gemini|grok|cursor|kiro/.test(text)) return { productSlug: "chatgpt-codex-service" };
   if (/codex|gpt|chatgpt/.test(text) && /一站式安装|远程安装|环境搭建|远程陪跑/.test(text) &&
-    !/成品号|独享账号/.test(text)) return { productSlug: "chatgpt-codex-service", warranty };
+    !/成品号|独享账号/.test(text)) return { productSlug: "chatgpt-codex-service" };
   if (hasStandalonePhoneDeliverySignal(text)) {
-    return { productSlug: classifyVerificationService(text), warranty };
+    return { productSlug: classifyVerificationService(text) };
   }
 
   // Plus 半价资格 / 非成品 Plus → 普号（必须先于 Plus 订阅匹配）
   if (isPlusQualificationAccount(text)) {
-    return { productSlug: "chatgpt-free-account", warranty };
+    return { productSlug: "chatgpt-free-account" };
   }
 
   if (isCodexPhoneVerification(text) || isVerificationService(text)) {
-    return { productSlug: classifyVerificationService(text), warranty };
+    return { productSlug: classifyVerificationService(text) };
   }
 
   // 其他板品牌：须先于中转 / 邮箱 / Claude Max / Grok
   // （Seedance 额度、Muse+微软邮箱、「替代 gro」等会被下游误伤）
   {
     const brandOther = classifyOtherBrands(text);
-    if (brandOther) return { productSlug: brandOther, warranty };
+    if (brandOther) return { productSlug: brandOther };
   }
 
   // 必须先于 Plus/周边宽匹配；「半成品带重置卡」仍是未开通的账号交付。
   if (isChatGptUnfinishedAccount(text)) {
-    return { productSlug: "chatgpt-free-account", warranty };
+    return { productSlug: "chatgpt-free-account" };
   }
 
   // 多模型中转先分流；否则 Claude 中转排除后会被 Pro/卡密等词吸进订阅。
   // 必须有明确中转交付物，不能仅凭多品牌 + 直充/兑换码把官方订阅当中转。
   const transitText = transitDeliveryText(text);
   if (isMultiModelTransitHub(transitText) && hasExplicitTransitDelivery(transitText)) {
-    return { productSlug: "chatgpt-mirror", warranty };
+    return { productSlug: "chatgpt-mirror" };
   }
 
   if (isMirrorSiteProduct(transitText)) {
-    return { productSlug: classifyMirrorSite(transitText), warranty };
+    return { productSlug: classifyMirrorSite(transitText) };
   }
 
   // 无「镜像」字样但明确网页中转/共享入口的 GPT 服务
   if (isChatGptMirrorTransit(transitText)) {
-    return { productSlug: "chatgpt-mirror", warranty };
+    return { productSlug: "chatgpt-mirror" };
   }
 
   // 账号额度/点数直充（须先于周边自助与 API 中转）
   if (isChatGptAccountQuotaRecharge(text)) {
-    return { productSlug: "chatgpt-quota-recharge", warranty };
+    return { productSlug: "chatgpt-quota-recharge" };
   }
 
   if (isChatGptPeripheralService(text)) {
-    return { productSlug: "chatgpt-codex-service", warranty };
+    return { productSlug: "chatgpt-codex-service" };
   }
 
   // Claude 中转 / 辅助：须在 Kiro 与通用 API 中转之前
   // （Claude-Kiro 反代、Claude API KEY → claude-mirror，不是 Kiro IDE）
   {
     const claudeExtra = classifyClaudeMirrorOrService(transitText);
-    if (claudeExtra) return { productSlug: claudeExtra, warranty };
+    if (claudeExtra) return { productSlug: claudeExtra };
   }
 
   // Gemini 中转 / Flow 额度 / 辅助：须在通用 API 中转之前（避免 Gemini API KEY 进 ChatGPT 中转）
   {
     const geminiExtra = classifyGeminiMirrorOrService(text);
-    if (geminiExtra) return { productSlug: geminiExtra, warranty };
+    if (geminiExtra) return { productSlug: geminiExtra };
   }
 
   // Kiro IDE 订阅档（Claude-Kiro 已在上面分流）
   {
     const kiroSlug = classifyKiroProduct(text);
-    if (kiroSlug) return { productSlug: kiroSlug, warranty };
+    if (kiroSlug) return { productSlug: kiroSlug };
   }
 
   // API 额度 / 号池倍率 / 中转线路 → ChatGPT「中转服务」（多模型合池等）
   if (isApiCredit(transitText)) {
-    return { productSlug: "chatgpt-mirror", warranty };
+    return { productSlug: "chatgpt-mirror" };
   }
 
   // 纯邮箱优先于 ChatGPT「母号/Team」宽匹配（对照 参考站 isPureEmail → 五档）
   if (isPureEmailProduct(text)) {
-    return { productSlug: classifyEmailProduct(text), warranty };
+    return { productSlug: classifyEmailProduct(text) };
   }
 
   if (isGeminiProduct(text)) {
     // 周边自助 / 中转须先于 Ultra（家庭组车位常带 Ultra 字样）
     {
       const geminiExtra = classifyGeminiMirrorOrService(text);
-      if (geminiExtra) return { productSlug: geminiExtra, warranty };
+      if (geminiExtra) return { productSlug: geminiExtra };
     }
-    if (isGeminiUltra(text)) return { productSlug: "gemini-ultra", warranty };
-    if (isGeminiRecharge(text)) return { productSlug: "gemini-recharge", warranty };
-    if (isGeminiYear(text)) return { productSlug: "gemini-year", warranty };
-    return { productSlug: "gemini-pro", warranty };
+    if (isGeminiUltra(text)) return { productSlug: "gemini-ultra" };
+    if (isGeminiRecharge(text)) return { productSlug: "gemini-recharge" };
+    if (isGeminiYear(text)) return { productSlug: "gemini-year" };
+    return { productSlug: "gemini-pro" };
   }
 
   // Claude：Team → Max → 普号(free) → Pro → 默认普号（API/接码已在前面分流）
   if (isClaudeProduct(text)) {
-    if (isClaudeTeamPremium(text)) return { productSlug: "claude-team-premium", warranty };
-    if (isClaudeTeamStandard(text)) return { productSlug: "claude-team-standard", warranty };
-    if (isClaudeMax20(text)) return { productSlug: "claude-max-20x", warranty };
-    if (isClaudeMax5(text)) return { productSlug: "claude-max-5x", warranty };
+    if (isClaudeTeamPremium(text)) return { productSlug: "claude-team-premium" };
+    if (isClaudeTeamStandard(text)) return { productSlug: "claude-team-standard" };
+    if (isClaudeMax20(text)) return { productSlug: "claude-max-20x" };
+    if (isClaudeMax5(text)) return { productSlug: "claude-max-5x" };
     // 普号 / free 必须先于 Pro（标题常带「可开 pro 套餐」）
-    if (isClaudeFreeAccount(text)) return { productSlug: "claude-account", warranty };
-    if (isClaudeProMonth(text)) return { productSlug: "claude-pro-month", warranty };
-    return { productSlug: "claude-account", warranty };
+    if (isClaudeFreeAccount(text)) return { productSlug: "claude-account" };
+    if (isClaudeProMonth(text)) return { productSlug: "claude-pro-month" };
+    return { productSlug: "claude-account" };
   }
 
   // 参考站：无 Claude 字样的 Max5X / Max20X 成品仍归 Claude Max
-  if (isClaudeMax20(text)) return { productSlug: "claude-max-20x", warranty };
-  if (isClaudeMax5(text)) return { productSlug: "claude-max-5x", warranty };
+  if (isClaudeMax20(text)) return { productSlug: "claude-max-20x" };
+  if (isClaudeMax5(text)) return { productSlug: "claude-max-5x" };
 
   {
     const grokSlug = classifyGrokProduct(text, opts);
-    if (grokSlug) return { productSlug: grokSlug, warranty };
+    if (grokSlug) return { productSlug: grokSlug };
   }
 
   // Cursor：须在 ChatGPT Pro 之前（避免「Cursor Pro 20刀」误进 chatgpt-pro-20x）
   {
     const cursorSlug = classifyCursorProduct(text);
-    if (cursorSlug) return { productSlug: cursorSlug, warranty };
+    if (cursorSlug) return { productSlug: cursorSlug };
   }
 
   // 普号 / Team 席位优先于 Pro 倍率（避免 Free号+版本号、Team 5x 车误进 Pro）
   if (isChatGptProduct(text) && (isChatGptFreeAccount(text) || isNegatedPlus(text))) {
-    return { productSlug: "chatgpt-free-account", warranty };
+    return { productSlug: "chatgpt-free-account" };
   }
   if (isChatGptProduct(text) && isChatGptTeamDominant(text)) {
-    return { productSlug: "chatgpt-team", warranty };
+    return { productSlug: "chatgpt-team" };
   }
 
-  if (isMixedChatGptProTier(text)) return { productSlug: null, warranty };
-  if (isChatGptPro500(text)) return { productSlug: "chatgpt-pro-500", warranty };
-  if (isChatGptPro20(text)) return { productSlug: "chatgpt-pro-20x", warranty };
-  if (isChatGptPro5(text)) return { productSlug: "chatgpt-pro-5x", warranty };
+  if (isMixedChatGptProTier(text)) return { productSlug: null };
+  if (isChatGptPro500(text)) return { productSlug: "chatgpt-pro-500" };
+  if (isChatGptPro20(text)) return { productSlug: "chatgpt-pro-20x" };
+  if (isChatGptPro5(text)) return { productSlug: "chatgpt-pro-5x" };
 
   if (isChatGptProduct(text)) {
-    if (isChatGptPro500(text)) return { productSlug: "chatgpt-pro-500", warranty };
-    if (isChatGptPro20(text)) return { productSlug: "chatgpt-pro-20x", warranty };
-    if (isChatGptPro5(text)) return { productSlug: "chatgpt-pro-5x", warranty };
+    if (isChatGptPro500(text)) return { productSlug: "chatgpt-pro-500" };
+    if (isChatGptPro20(text)) return { productSlug: "chatgpt-pro-20x" };
+    if (isChatGptPro5(text)) return { productSlug: "chatgpt-pro-5x" };
     if (isChatGptFreeAccount(text) || isNegatedPlus(text)) {
-      return { productSlug: "chatgpt-free-account", warranty };
+      return { productSlug: "chatgpt-free-account" };
     }
-    if (isMixedChatGptProTier(text)) return { productSlug: null, warranty };
-    if (isChatGptGoProduct(text)) return { productSlug: "chatgpt-go", warranty };
-    if (isChatGptTeamDominant(text)) return { productSlug: "chatgpt-team", warranty };
+    if (isMixedChatGptProTier(text)) return { productSlug: null };
+    if (isChatGptGoProduct(text)) return { productSlug: "chatgpt-go" };
+    if (isChatGptTeamDominant(text)) return { productSlug: "chatgpt-team" };
     if (isChatGptPlusRecharge(text) && !isChatGptTeamDominant(text)) {
-      return { productSlug: "chatgpt-plus-recharge", warranty };
+      return { productSlug: "chatgpt-plus-recharge" };
     }
     if (isChatGptPlus(text) && !isChatGptTeamDominant(text)) {
-      return { productSlug: "chatgpt-plus", warranty };
+      return { productSlug: "chatgpt-plus" };
     }
-    if (isChatGptTeam(text)) return { productSlug: "chatgpt-team", warranty };
-    if (isChatGptPlus(text)) return { productSlug: "chatgpt-plus", warranty };
-    if (isChatGptAccountTitle(text)) return { productSlug: "chatgpt-free-account", warranty };
+    if (isChatGptTeam(text)) return { productSlug: "chatgpt-team" };
+    if (isChatGptPlus(text)) return { productSlug: "chatgpt-plus" };
+    if (isChatGptAccountTitle(text)) return { productSlug: "chatgpt-free-account" };
   }
 
   // 参考站：无法分档的裸 Pro → 不进订阅卡
-  if (isBarePro(text)) return { productSlug: null, warranty };
+  if (isBarePro(text)) return { productSlug: null };
 
   // 其他板兜底（Perplexity / Suno / Muse / 即梦 / 多邻国 / 杂项）
   {
     const otherSlug = classifyOtherProduct(text);
-    if (otherSlug) return { productSlug: otherSlug, warranty };
+    if (otherSlug) return { productSlug: otherSlug };
   }
 
-  return { productSlug: null, warranty };
+  return { productSlug: null };
 }
 
 /**
@@ -4730,10 +4750,10 @@ function classifyTitleWithoutContext(title, opts = {}) {
  * @param {string} title
  * @param {{price?: number|null, url?: string, category?: string|string[]}} [opts]
  */
-export function classifyTitle(title, opts = {}) {
+function classifyCandidate(title, opts = {}) {
   const audited = auditedClassification(title, opts.url);
   if (audited && PRODUCT_SEED.some((product) => product.slug === audited)) {
-    return { productSlug: audited, warranty: isLongWarrantyTitle(title) };
+    return { productSlug: audited, audited: true };
   }
   // 独角数卡多套餐父商品：保留完整原始标题展示，但只按末尾的明确 SKU 分档。
   // 仅允许明确的 GPT 多套餐目录；一般的「A / B」混售不能被任意末尾片段覆盖。
@@ -4745,16 +4765,22 @@ export function classifyTitle(title, opts = {}) {
       /pro\s*5x/.test(parent) && /pro\s*20x/.test(parent) &&
       !/claude|gemini|cursor|grok|kiro/.test(parent)) {
       if (/^新(?:账号|帳號)\s*(?:没有|沒有)(?:账号|帳號)的可以搭配cdk一起拍/.test(variant)) {
-        return { productSlug: "chatgpt-free-account", warranty: isLongWarrantyTitle(title) };
+        return { productSlug: "chatgpt-free-account" };
       }
       if (/^(?:正价\s*)?(?:plus|pro\s*(?:5|20|50)x)(?:\s|$)/.test(variant)) {
-        const result = classifyTitleWithoutContext(`chatgpt 正价直充 ${variant}`, opts);
-        if (result.productSlug) return { ...result, warranty: isLongWarrantyTitle(title) };
+        const result = classifyTitleWithoutContext(`chatgpt ${variant}`, opts);
+        return { ...result, variant: `chatgpt ${variant}` };
       }
     }
   }
-  const result = classifyTitleWithoutContext(title, opts);
+  // The topic of an attached manual isn't the product. Keep negation local to the noun.
+  const effective = String(title || "")
+    .replace(/(?:自带|附带|附赠|赠送|附送|送|附)教程/g, " ")
+    .replace(/(?:非|不是|并非)成品号(?=.{0,20}(?:直充|充值|代充))/g, " ")
+    .replace(/((?:直充|充值|代充).{0,20})(?:非|不是|并非)成品号/g, "$1 ");
+  const result = classifyTitleWithoutContext(effective, opts);
   const text = normalizeTitle(title);
+  if (chatGptNonSubscriptionDelivery(text) === "other-product") return result;
   if (isStandaloneMicrosoftOfficeProduct(text)) return result;
   // 原分类只能补充明确的交付类型，不得凭“Plus”吞掉镜像天卡，
   // 也不能把官方充值或已交付成品账号因为店铺分类名而改成中转。
@@ -4817,6 +4843,14 @@ export function classifyTitle(title, opts = {}) {
     if (contextual && contextual !== "other-product") candidates.add(contextual);
   }
   return candidates.size === 1 ? { ...result, productSlug: [...candidates][0] } : result;
+}
+
+export function classifyTitle(title, opts = {}) {
+  const candidate = classifyCandidate(title, opts);
+  const facts = analyzeListing(candidate.variant ?? title);
+  const productSlug = candidate.audited ? candidate.productSlug : refineProduct(candidate.productSlug, facts);
+  return { productSlug, warranty: facts.warranty.kind === "long",
+    comparison: comparisonFor(productSlug || "other-product", facts, candidate.audited) };
 }
 
 /** 礼品卡 / 虚拟卡 / Apple ID / Telegram——须先于 AI 订阅与邮箱 */
@@ -5287,6 +5321,7 @@ export function seedProducts() {
     name,
     platform,
     deliveryType,
+    priceUnit: priceUnits.get(slug),
     ...(summary ? { summary } : {}),
   }));
 }

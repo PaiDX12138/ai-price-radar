@@ -10,8 +10,9 @@
 | --- | --- |
 | Claude + 中转站/中转服务、API 卡密/KEY/额度/充值、反代服务 | Claude 镜像 / 中转服务 |
 | Claude 与 GPT/Codex/Gemini 等并列 + 明确中转交付物 | ChatGPT 中转服务（沿用多模型合池分类） |
-| Claude Pro 成品号、拼车、官方直充、自助充值卡密，无中转交付物 | Claude Pro |
-| Claude Max 20x 号池专供账号/速刷成品号 | Claude Max 20x（卖的是账号，不是调用池） |
+| Claude Pro 官方直充、自助充值卡密，无中转交付物 | Claude Pro 代充（拼车、交付或期限不明确的不参与标准价） |
+| Claude Pro 成品号 | Claude Pro 成品号（仅明确月度独享参与标准价） |
+| Claude Max 20x 号池专供账号/速刷成品号 | Claude Max 20x 成品号（不计入代充价） |
 | 账号支持反代、支持 API 调用、可导入中转站；非 API/不含 API KEY | 不作为中转交付证据 |
 
 截图中的 `耀耀中转站 0.2/1/5/10/20 USD … claude，codex plus/pro大模型API卡密` 属于多模型中转服务，不计入 Claude Pro 的报价、渠道数、有货数和最低价。

@@ -48,9 +48,9 @@ const product = {
   name: f("标准商品名称", "ChatGPT Plus"),
   platform,
   type,
-  lowestPrice: f("已确认有货的最低价", 69.9, true),
-  warrantyLowestPrice: f("有质保最低价", 89, true),
-  nonWarrantyLowestPrice: f("无质保最低价", 69.9, true),
+  lowestPrice: f("同规格有效报价最低价", 69.9, true),
+  warrantyLowestPrice: f("明确质保至少15天的同规格最低价", 89, true),
+  nonWarrantyLowestPrice: f("未确认长期质保的同规格最低价", 69.9, true),
   currency,
   shopCount,
   offerCount,
@@ -71,7 +71,8 @@ const offer = {
   stock,
   stockCount: f("库存件数，未知时为空", 32, true),
   stockLabel: f("库存说明", "充足", true),
-  warranty: f("是否包含质保", false),
+  comparable: f('当前可参与标准最低价', true),
+  warranty: f("是否明确质保至少15天", false),
   tags: f("商品标签", ["月付"]),
   url: f("公开购买链接", "https://shop.example.com/p/1", true),
   stale: f("超过 2 小时或最近采集失败", false),
@@ -187,7 +188,7 @@ const ai = p("平台标识，见 /platforms", "chatgpt", [
 const officialPlatform = p("平台或应用标识", "chatgpt", [...(ai.options ?? []).slice(0, 6), "x"]);
 const system = p("卡网系统，见 /shop-platforms", "shop16688");
 const q = p("关键词，最多 64 个字符", "Plus");
-const warranty = p("是否包含质保", "true", ["true", "false"]);
+const warranty = p("是否明确质保至少15天", "true", ["true", "false"]);
 const stockFilter = p("库存状态", "in_stock", ["in_stock", "low_stock", "out_of_stock", "unconfirmed"]);
 const sort = (...options: string[]) => p("排序方式", options[0], options);
 const byPrice = sort("price_asc", "price_desc");

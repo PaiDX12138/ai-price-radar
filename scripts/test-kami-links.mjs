@@ -20,7 +20,7 @@ for (const category of ["Microsoft", "GPT Plus", ["Plus成品号", "自动发货
 }
 assert.equal(classifyTitle("微软邮箱 plus 成品账号", { category: "Plus" }).productSlug, "outlook-account");
 assert.equal(classifyTitle("微软邮箱 GPT Plus 成品号 已接码").productSlug, "chatgpt-plus");
-assert.equal(seedProducts().length, 69);
+assert.equal(seedProducts().length, 75);
 assert.equal(kamiCommodityUrl(source.baseUrl, { id: 489 }), source.baseUrl + "/item/489");
 assert.equal(kamiCommodityUrl(source.baseUrl + "/?cid=2", { id: 489 }), source.baseUrl + "/item/489");
 assert.equal(kamiCommodityUrl(source.baseUrl, { id: 7, url: "/buy/7" }), source.baseUrl + "/buy/7");
@@ -81,7 +81,8 @@ try {
   assert.equal(repaired.offers[0].productSlug, "other-product"); assert.equal(repaired.generatedAt, at);
   for (let i = 0; i < offers.length; i++) {
     const { productSlug: beforeSlug, url: beforeUrl, ...b } = offers[i];
-    const { productSlug: afterSlug, url: afterUrl, ...a } = repaired.offers[i];
+    const { productSlug: afterSlug, url: afterUrl, comparison, ...a } = repaired.offers[i];
+    assert.equal(comparison.slug, afterSlug);
     assert.ok(beforeSlug && afterSlug); assert.ok(beforeUrl !== afterUrl);
     assert.equal(afterUrl, source.baseUrl + "/item/" + (489 + i));
     assert.deepEqual(a, JSON.parse(JSON.stringify(b)), "stock, price, timestamps and lifecycle stay unchanged");
@@ -100,7 +101,7 @@ try {
     const queries = await import(pathToFileURL(join(dir, "queries.mjs")).href);
     assert.equal(queries.getOffersForProduct("chatgpt-plus").length, 2, "Office no longer contributes to Plus offers");
     assert.equal(queries.getOffersForProduct("other-product")[0].url, source.baseUrl + "/item/489");
-    assert.equal(queries.listProductSummaries("other").find(p => p.slug === "other-product").lowestSourceUrl, source.baseUrl + "/item/489", "summary and offer cards must use the same fixed detail link");
+    assert.equal(queries.listProductSummaries("other").find(p => p.slug === "other-product").lowestSourceUrl, null, "miscellaneous links cannot set a minimum");
   } finally { Date.now = now; process.chdir(cwd); }
   console.log("PASS Kami: Office/Outlook/GPT disambiguation; official detail route; custom routes and non-Kami untouched; old URL-only repair, source-kind fallback, evidence aliases, stock/time preservation, fresh worker and real UI queries");
 } finally {

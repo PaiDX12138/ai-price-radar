@@ -102,6 +102,10 @@ export function OfferCard({ offer, preferences, busy, onMark }: OfferCardProps) 
       ) : null}
     </>
   );
+  const comparison = offer.comparison;
+  const warrantyLabel = offer.warranty ? "长保" : ({
+    short: "短保", initial: "首登/开通", limited: "有限质保", none: "无质保", unknown: "质保未明", long: "长保",
+  })[comparison?.warranty?.kind ?? "unknown"];
   const productTags = visibleProductTags(offer.tags);
   const platformId = resolveSourcePlatform(offer.source.platform, offer.source.host);
   const platformLabel = SOURCE_PLATFORM_LABEL[platformId];
@@ -171,8 +175,13 @@ export function OfferCard({ offer, preferences, busy, onMark }: OfferCardProps) 
                   : "border-amber-700/25 bg-amber-500/12 text-amber-800 dark:border-amber-400/30 dark:bg-amber-400/12 dark:text-amber-300"
               )}
             >
-              {offer.warranty ? "有质保" : "无质保"}
+              {warrantyLabel}
             </Badge>
+            {comparison?.status === "excluded" && (
+              <Badge variant="secondary" data-tooltip={comparison.reasons.join("；")} className="h-5 shrink-0 px-1.5 text-[11px]">
+                仅展示
+              </Badge>
+            )}
             <span className="contents @max-[21rem]/offer:hidden">{shopBadges}</span>
             <CardCornerArrow className="ml-auto @max-[22rem]/card-header:size-5" />
           </div>

@@ -121,7 +121,7 @@ const cases = [
   ["GPT Pro 5倍 官方", "chatgpt-pro-5x"],
   ["ChatGPT Pro 5倍 官方充值", "chatgpt-pro-5x"],
   ["【正规秒充】GPT Pro 100 官方充值", "chatgpt-pro-5x"],
-  ["ChatGPT Pro 100 美金 成品号/账号代充", "chatgpt-pro-5x"],
+  ["ChatGPT Pro 100 美金 成品号/账号代充", null],
   ["【正规秒充】GPT Pro 500 官方充值", "chatgpt-pro-500"],
   ["Codex Pro 500 月卡官方直充 【质保30天】", "chatgpt-pro-500"],
   ["ChatGPT PRO 50X 智利卡付代充（官网500美金套餐同步官方售后）", "chatgpt-pro-500"],
@@ -141,7 +141,7 @@ const cases = [
   ["【正规秒充】Plus 官方充值（须账号为Free状态）", "chatgpt-plus-recharge"],
   // Pro 20x 续费/资格号卡充仍是 Pro，不是普号
   ["【pro 20x】G JPT 【菲区20x资格号续费】 CDK 24小时充值 20x续费", "chatgpt-pro-20x"],
-  ["成品-普号 Codex Pro 20x充值专用 资格号", "chatgpt-pro-20x"],
+  ["成品-普号 Codex Pro 20x充值专用 资格号", "chatgpt-free-account"],
   // 代提长链接 → 周边，不是 Team 席位
   ["两次任意地区代提长链接48team", "chatgpt-codex-service"],
   ["GPT 普号 长效", "chatgpt-free-account"],
@@ -250,7 +250,7 @@ const cases = [
   ["Claude KYC（代认证）", "claude-kyc"],
   // 已过/免 KYC 的成品 ≠ KYC 认证服务
   ["【已过kyc】claude普号【微软邮箱】", "claude-account"],
-  ["云自营 Claude Pro | 7天成品号 | 免KYC认证", "claude-pro-month"],
+  ["云自营 Claude Pro | 7天成品号 | 免KYC认证", "claude-pro-account"],
 
   // API / 号池 → 中转服务（参考站 openai-api-cdk）
   ["麦门Codex API 不限时 Plus和Pro号池 非Free和Team / 50$余额兑换码", "chatgpt-mirror"],
@@ -334,20 +334,20 @@ const cases = [
   ["Claude Max 20x", "claude-max-20x"],
   ["Claude Max 5x", "claude-max-5x"],
   ["Claude Max 5X直充月卡", "claude-max-5x"],
-  ["Claude Max 20X 成品号", "claude-max-20x"],
-  ["claude max x20 速刷号", "claude-max-20x"],
-  ["claude max x20 速刷号！真的有！号池专供账号，差不多1天内，但是不打包票！个人勿拍！", "claude-max-20x"],
-  ["Claude Max 20x 号池专供账号", "claude-max-20x"],
-  ["【20x质保一次掉订阅】cluade 20x成品", "claude-max-20x"],
-  ["Claude 20✖️Max成品号 无质保", "claude-max-20x"],
+  ["Claude Max 20X 成品号", "claude-max-20x-account"],
+  ["claude max x20 速刷号", "claude-max-20x-account"],
+  ["claude max x20 速刷号！真的有！号池专供账号，差不多1天内，但是不打包票！个人勿拍！", "claude-max-20x-account"],
+  ["Claude Max 20x 号池专供账号", "claude-max-20x-account"],
+  ["【20x质保一次掉订阅】cluade 20x成品", "claude-max-20x-account"],
+  ["Claude 20✖️Max成品号 无质保", "claude-max-20x-account"],
   ["Claude max💲100订阅人工交付", "claude-max-5x"],
   ["Claude max💲200订阅人工交付", "claude-max-20x"],
-  ["claude max 5X 独享成品号已过KYC", "claude-max-5x"],
-  ["claude 20x成品号（免kyc验证）", "claude-max-20x"],
-  ["Max20X 成品号", "claude-max-20x"],
-  ["Max5X 成品号", "claude-max-5x"],
-  ["Max5X 成品号(质保掉订阅)", "claude-max-5x"],
-  ["Max20X 成品号(质保掉订阅)人工交付", "claude-max-20x"],
+  ["claude max 5X 独享成品号已过KYC", "claude-max-5x-account"],
+  ["claude 20x成品号（免kyc验证）", "claude-max-20x-account"],
+  ["Max20X 成品号", "claude-max-20x-account"],
+  ["Max5X 成品号", "claude-max-5x-account"],
+  ["Max5X 成品号(质保掉订阅)", "claude-max-5x-account"],
+  ["Max20X 成品号(质保掉订阅)人工交付", "claude-max-20x-account"],
   ["Claude Max 50x 成品号", "claude-account"],
   ["Claude Max 50x 号池", "claude-mirror"],
   ["Claude API 额度中转", "claude-mirror"],
@@ -516,7 +516,7 @@ const warrantyCases = [
   ["plus成品号，未接码（质保首登）", false],
   ["Plus月卡★成品号【质保3天】", false],
   ["GPT Plus 官方充值 质保30天", true],
-  ["ChatGPT Plus 正价代充【Google内购】质保订阅", true],
+  ["ChatGPT Plus 正价代充【Google内购】质保订阅", false],
   ["无质保 Plus 成品号", false],
 ];
 
@@ -561,9 +561,9 @@ if (chatgpt.some((p) => p.slug === "chatgpt-pro")) {
   fail += 1;
   console.error("[assert-classify] unexpected seed chatgpt-pro (未分倍率已移除)");
 }
-if (chatgpt.length !== 11) {
+if (chatgpt.length !== 14) {
   fail += 1;
-  console.error("[assert-classify] expected exactly 11 chatgpt seeds, got", chatgpt.length);
+  console.error("[assert-classify] expected exactly 14 chatgpt seeds, got", chatgpt.length);
 }
 const quotaSeed = chatgpt.find((p) => p.slug === "chatgpt-quota-recharge");
 if (!quotaSeed || quotaSeed.deliveryType !== "额度充值") {
@@ -662,9 +662,9 @@ for (const slug of claudeRequired) {
     console.error("[assert-classify] missing seed", slug);
   }
 }
-if (claude.length !== 9) {
+if (claude.length !== 12) {
   fail += 1;
-  console.error("[assert-classify] expected exactly 9 claude seeds, got", claude.length);
+  console.error("[assert-classify] expected exactly 12 claude seeds, got", claude.length);
 }
 if (
   !claude.every((p) =>

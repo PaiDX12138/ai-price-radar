@@ -45,10 +45,11 @@ assert.deepEqual(snapshot.sources, original.sources);
 assert.equal(snapshot.generatedAt, at, "reclassification is not a fresh price collection");
 for (let i = 0; i < snapshot.offers.length; i++) {
   const { productSlug: ignoredSlug, warranty: ignoredWarranty, ...before } = original.offers[i];
-  const { productSlug, warranty, ...after } = snapshot.offers[i];
+  const { productSlug, warranty, comparison, ...after } = snapshot.offers[i];
   assert.equal(typeof productSlug, "string");
   assert.equal(typeof warranty, "boolean");
   assert.ok(ignoredSlug && ignoredWarranty === false);
+  assert.equal(comparison.slug, productSlug);
   assert.deepEqual(after, before, "classification must preserve prices, stock, IDs and lifecycle");
 }
 assert.equal(run(true).results[0].changed, 0, "idempotent");
@@ -74,11 +75,11 @@ try {
   assert.deepEqual(ui.getOffersForProduct("chatgpt-plus").map((offer) => offer.id), ["account"]);
   assert.deepEqual(ui.getOffersForProduct("sms-openai").map((offer) => offer.id), ["phone"]);
   const plus = ui.listProductSummaries("chatgpt").find((summary) => summary.slug === "chatgpt-plus");
-  assert.equal(plus.lowestPrice, 18, "SMS price must not determine subscription minimum");
+  assert.equal(plus.lowestPrice, null, "SMS price must not determine subscription minimum");
   assert.equal(plus.channelCount, 1, "SMS must not inflate subscription channels");
   assert.equal(plus.inStockCount, 1, "SMS must not inflate subscription stock-offer count");
   const sms = ui.listProductSummaries("sms").find((summary) => summary.slug === "sms-openai");
-  assert.equal(sms.lowestPrice, 6.85, "delisted phone must not be resurrected");
+  assert.equal(sms.lowestPrice, null, "delisted phone must not be resurrected");
   assert.equal(sms.channelCount, 1);
 } finally { Date.now = realNow; process.chdir(cwd); }
 console.log("PASS SMS classification: dry-run, no extra backups, idempotent migration, original fields/lifecycle preserved, real UI prices/channel/stock counts isolated from subscriptions");

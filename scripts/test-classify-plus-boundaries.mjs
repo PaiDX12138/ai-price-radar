@@ -10,6 +10,47 @@ import { reclassifyOffers, reclassifyOffersInFreshProcess } from "../collectors/
 
 const mirrorCategory = "镜像站（国内使用G5.6，不用翻墙）";
 const cases = [
+  // Information and tools name the subscription they operate on, not a delivered subscription.
+  ["GP Plus账号如何修改2FA！（买号的必看） 别拍！直接看就行！", {}, "chatgpt-codex-service"],
+  ["GP Plus账号如何修改2FA！（买号的必看） 别拍！直接看就行！", { category: "Plus成品账号" }, "chatgpt-codex-service"],
+  ["GPT Plus账号如何修改密码 使用指南 勿拍", {}, "chatgpt-codex-service"],
+  ["GPT Plus成品号 附赠如何修改2FA教程", {}, "chatgpt-plus"],
+  ["GPT Plus成品号 质保首登 看教程不会用的别拍", {}, "chatgpt-plus"],
+  ["☁云朵AI 高质量谷歌号、gmail、codex、Plus、美区 i/D等各类货源批发拿货交流群！有意者加！", {}, null],
+  ["☁云朵AI 高质量谷歌号、gmail、codex、Plus、美区 i/D等各类货源批发拿货交流群！有意者加！", { category: "Plus账号" }, null],
+  ["GPT Plus成品号 账密2fa 批发拿货交流群 欢迎加入", {}, "chatgpt-plus"],
+  ["GPT plus codex成品号 租一天plus号【押金50 还号退押金】 （一天使用权限只能用网页plus）", {}, "chatgpt-codex-service"],
+  ["【保24H】GPT Plus codex独享成品plus - gmail邮箱（租1天押金40 到期还号退押金）", {}, "chatgpt-codex-service"],
+  ["【保48H】GPT Plus codex独享成品plus - gamil邮箱（租2天押金30 到期还号退押金）", { category: "Chat GPT成品号" }, "chatgpt-codex-service"],
+  ["GPT Plus账号租用 押金50元 到期收回", {}, "chatgpt-codex-service"],
+  ["GPT Plus成品号 独享 非租号 无需押金 不用还号", {}, "chatgpt-plus"],
+  ["GPT Plus 日抛成品号 质保首登", {}, "chatgpt-plus"],
+  ["G·P·T Plus会员提取支付链接--GCash(菲律宾)提链助手--含10个CDK", {}, "chatgpt-codex-service"],
+  ["G-Plus会员提取支付链接--PIX(巴西)提链助手--含10个CDK", { category: "OpenAI PLUS 提链" }, "chatgpt-codex-service"],
+  ["GPT Plus 支付链接提取工具 需要自备账号", {}, "chatgpt-codex-service"],
+  ["GPT Plus成品号 附赠提链助手10个CDK", {}, "chatgpt-plus"],
+  ["GPT Plus 官方代充 附赠提链助手", {}, "chatgpt-plus-recharge"],
+  ["Codex周额度重置 （额度重置） 加V：FFC12581 享plus会员 pro会员底价", {}, "chatgpt-codex-service"],
+  ["Plus成品号 带两张重置卡 已接码", {}, "chatgpt-plus"],
+  ["G plus 0元优惠开通服务", {}, "chatgpt-codex-service"],
+  ["GPT Plus 0元试用 成品号", {}, "chatgpt-plus"],
+  ["韩国kakaopay 扫码cdk5次卡（kakao）", { category: "Plus成品" }, "chatgpt-codex-service"],
+  ["G codex12到24小时team相当于plus额度比plus多", {}, "chatgpt-team"],
+  ["ChatGPT Plus 账号 不是Team", {}, "chatgpt-plus"],
+  ["api G plus月订阅", {}, "chatgpt-mirror"],
+  ["ChatGPT Plus 成品号 仅反代 非API", {}, "chatgpt-plus"],
+  ["【美区】G1rok Plus 一个月", {}, "grok-plus"],
+  ["fengqingyun.top/chat plus 一个月1000额度", { url: "https://catfk.com/item/xarcpm" }, "chatgpt-mirror"],
+  ["自助订阅半价plus 一卡一绑 到期可续费", { url: "https://wzyp.cn/item/mor2s1" }, "chatgpt-plus-recharge"],
+  ["🌟Codex Plus CDK【菲区卡冲~保订阅】（可自助兑换-支持续费）", {}, "chatgpt-plus-recharge"],
+  ["Codex Plus月卡CDK～菲区卡冲～【质保订阅】（自助兑换-支持续费）-最稳渠道", {}, "chatgpt-plus-recharge"],
+  ["【卡冲菲区 | 质保订阅】Plus 可自助兑换-支持续费 cdk【周末特惠】", {}, "chatgpt-plus-recharge"],
+  ["【plus官方直冲】（质保一个月订阅）带官方发票账单 充值个人账号-可开票-可自助升级高等级套餐", {}, "chatgpt-plus-recharge"],
+  ["plus直充 官充带账单 保订阅 30天", {}, "chatgpt-plus-recharge"],
+  ["plus直充 官方 菲区 一卡一充 保订阅 30天", {}, "chatgpt-plus-recharge"],
+  ["GPT Plus 成品号 菲区官方卡冲 带账单 可改密码", {}, "chatgpt-plus"],
+  ["Gplus拼车四人车（质保掉订阅封号30天官充）", {}, "chatgpt-plus"],
+  ["GPT Plus 非官方直充 自助充值", {}, "chatgpt-codex-service"],
   ["Codex plus 一号一码，超高质量美国实卡", {}, "sms-openai"],
   ["Codex plus 一号一码，超高质量美国实卡", { category: "Plus账号" }, "sms-openai"],
   ["Codex Plus 一号一码 美国实卡 成品号 账密2FA", {}, "chatgpt-plus"],
@@ -48,9 +89,9 @@ const cases = [
   ["GPT Plus 正规充值定金", { category: mirrorCategory }, null],
 ];
 for (const [title, context, expected] of cases) assert.equal(classifyTitle(title, context).productSlug, expected, JSON.stringify({ title, context }));
-assert.equal(seedProducts().length, 69);
+assert.equal(seedProducts().length, 75);
 
-// Reproduce all three incorrect persisted Plus offers without touching real data.
+// Reproduce the successive screenshot cases without touching real data.
 const at = "2026-11-07T10:29:37.558Z";
 const offers = [
   { sourceTitle: "Codex plus 一号一码，超高质量美国实卡", price: 4, stockCount: 7,
@@ -59,16 +100,27 @@ const offers = [
     url: "https://catfk.com/item/ze2j8u", tags: ["upi plus 扫码", "card", "shopApi"] },
   { sourceTitle: "GPlus套餐天卡", price: 4.8, stockCount: 7,
     url: "https://wzyp.cn/item/jgf8sl", tags: [mirrorCategory, "card", "shopApi"] },
+  { sourceTitle: "GP Plus账号如何修改2FA！（买号的必看） 别拍！直接看就行！", price: 0, stockCount: 5,
+    url: "https://wzyp.cn/item/wytxl4", tags: ["店长主推", "card", "shopApi"] },
+  { sourceTitle: "☁云朵AI 高质量谷歌号、gmail、codex、Plus、美区 i/D等各类货源批发拿货交流群！有意者加！", price: 0.01, stockCount: 7,
+    url: "https://wzyp.cn/item/85yq6r", tags: ["店长主推", "card", "shopApi"] },
+  { sourceTitle: "GPT plus codex成品号 租一天plus号【押金50 还号退押金】 （一天使用权限只能用网页plus）", price: 10, stockCount: 1197,
+    url: "https://catfk.com/item/9zcs7s", tags: ["Chat GPT成品号", "card", "shopApi"] },
+  { sourceTitle: "G·P·T Plus会员提取支付链接--GCash(菲律宾)提链助手--含10个CDK", price: 10, stockCount: 3,
+    url: "https://wzyp.cn/item/6h9l2k", tags: ["OpenAI PLUS 提链", "card", "shopApi"] },
 ].map((offer, i) => ({ id: "plus-boundary-" + i, sourceId: "fixture-source", productSlug: "chatgpt-plus",
   status: "in_stock", lifecycle: "active", capturedAt: at, lastSeenAt: at, lastVerifiedAt: at,
   warranty: false, listedPrice: offer.price, ...offer }));
-const expected = ["sms-openai", "chatgpt-codex-service", "chatgpt-mirror"];
+const expected = ["sms-openai", "chatgpt-codex-service", "chatgpt-mirror", "chatgpt-codex-service",
+  "other-product", "chatgpt-codex-service", "chatgpt-codex-service"];
 const assertMoved = (changed) => {
   assert.deepEqual(changed.map(o => o.productSlug), expected);
   for (let i = 0; i < offers.length; i++) {
     const { productSlug: beforeSlug, classified: beforeMarker, ...before } = offers[i];
-    const { productSlug: afterSlug, classified: afterMarker, ...after } = changed[i];
-    assert.ok(beforeSlug && afterSlug); assert.equal(beforeMarker, undefined); assert.ok(afterMarker === undefined || afterMarker === true);
+    const { productSlug: afterSlug, classified: afterMarker, comparison, ...after } = changed[i];
+    assert.equal(comparison.slug, afterSlug);
+    assert.ok(beforeSlug && afterSlug); assert.equal(beforeMarker, undefined);
+    assert.ok(afterMarker === undefined || afterMarker === (afterSlug !== "other-product"));
     assert.deepEqual(after, before, "classification cannot change price, stock, identity, lifecycle or observation times");
   }
 };
@@ -85,12 +137,12 @@ try {
     assert.equal(result.status, 0, result.stderr); return JSON.parse(result.stdout).results[0];
   };
   const before = readFileSync(snapshot, "utf8");
-  assert.equal(run(false).changed, 3); assert.equal(readFileSync(snapshot, "utf8"), before);
-  assert.equal(run(true).changed, 3);
+  assert.equal(run(false).changed, offers.length); assert.equal(readFileSync(snapshot, "utf8"), before);
+  assert.equal(run(true).changed, offers.length);
   const repaired = JSON.parse(readFileSync(snapshot, "utf8"));
   assertMoved(repaired.offers); assert.equal(repaired.generatedAt, at);
   assert.equal(run(true).changed, 0, "repeat migration must be idempotent");
-  console.log(`PASS Plus delivery boundaries: ${cases.length} title/context cases; actual three offers, fresh worker and offline preview/apply; no price/stock/time changes; no new categories`);
+  console.log(`PASS Plus delivery boundaries: ${cases.length} title/context cases; ${offers.length} actual screenshot offers, fresh worker and offline preview/apply; no price/stock/time changes; delivery rules preserved`);
 } finally {
   const inside = relative(root, resolve(dir));
   if (inside && !inside.startsWith("..") && !isAbsolute(inside) && basename(dir).startsWith("radar-plus-boundaries-")) rmSync(dir, { recursive: true, force: true });

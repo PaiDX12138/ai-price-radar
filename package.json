@@ -55,6 +55,7 @@
     "sync:favicons": "node scripts/sync-host-favicons.mjs",
     "prewarm:catalog": "node scripts/prewarm-catalog.mjs",
     "assert:catalog-cache": "node scripts/assert-catalog-cache-header.mjs",
+    "test:catalog": "node scripts/test-catalog-comparison.mjs && node scripts/test-classify-plus-boundaries.mjs && node scripts/test-classification-chatgpt-free-integration.mjs && node scripts/test-classification-claude-integration.mjs && node scripts/test-classification-sms-integration.mjs && node scripts/test-catalog-other-integration.mjs && node scripts/test-kami-links.mjs",
     "assert:classify": "node scripts/assert-classify-chatgpt.mjs && node scripts/assert-classify-grok.mjs && node scripts/assert-classify-claude.mjs && node scripts/assert-classify-other-audit.mjs"
   },
   "dependencies": {

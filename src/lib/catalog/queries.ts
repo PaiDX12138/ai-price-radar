@@ -1,4 +1,4 @@
-import { exclusionTest, isOfferLive, isOfferVisible, OFFER_VISIBLE_MS } from "@/lib/catalog/format";
+import { canSetPrice, isStandardOffer, exclusionTest, isOfferLive, isOfferVisible, OFFER_VISIBLE_MS } from "@/lib/catalog/format";
 import { demoOffers, demoProducts, demoSources, platformTabs } from "@/data/demo/catalog";
 import { loadPersistedCatalogEntry } from "@/lib/catalog/store";
 import type {
@@ -78,6 +78,36 @@ function normalizeProduct<T extends { deliveryType: string; name?: string }>(pro
   return { ...product, deliveryType, ...(name !== undefined ? { name } : {}) };
 }
 
+/**
+ * One vote per source, calculated before search, exclusion or pagination.
+ * A deep outlier is held for review, never reassigned to a different product.
+ * Only touch the query projection; not the source snapshot or stock.
+ */
+function holdPriceOutliers(bundle: CatalogBundle) {
+  const sources = new Map(bundle.sources.map(s => [s.id, s]));
+  const samples = new Map<string, Map<string, number>>();
+  const candidates: Offer[] = [];
+  for (const o of bundle.offers) {
+    if (!canSetPrice(o, o.productSlug, sources.get(o.sourceId))) continue;
+    candidates.push(o);
+    const shops = samples.get(o.productSlug) ?? new Map<string, number>();
+    shops.set(o.sourceId, Math.min(shops.get(o.sourceId) ?? Infinity, o.price));
+    samples.set(o.productSlug, shops);
+  }
+  const thresholds = new Map<string, number>();
+  for (const [slug, shops] of samples) {
+    // At least five other shops; use the lower median for even sample sizes.
+    if (shops.size < 6) continue;
+    const prices = [...shops.values()].sort((a, b) => a - b);
+    thresholds.set(slug, prices[Math.floor((prices.length - 1) / 2)] * 0.2);
+  }
+  for (const o of candidates) {
+    if (o.comparison && o.price < (thresholds.get(o.productSlug) ?? 0)) {
+      o.comparison = { ...o.comparison, status: "excluded", reasons: ["低于同组店铺中位价的 20%，待复核"] };
+    }
+  }
+}
+
 /** 旧 slug 兼容（Grok 改名 / Kiro 拆档） */
 const LEGACY_OFFER_SLUG: Record<string, string> = {
   "super-grok": "grok-premium",
@@ -125,15 +155,16 @@ function resolveCatalog(): CatalogBundle {
         const productSlug = unmatched ? "other-product" : normalized;
         // Keep collector metadata out of the RSC payload and the personal drawer.
         const { id, sourceId, sourceTitle, price, listedPrice, status, stockCount, stockLabel,
-          url, tags, capturedAt, collectorKind, lastSeenAt, lifecycle, lifecycleReason, warranty } = offer;
+          url, tags, capturedAt, collectorKind, lastSeenAt, lifecycle, lifecycleReason, warranty, comparison } = offer;
         return { id, sourceId, sourceTitle, productSlug, price, listedPrice, status, stockCount,
-          stockLabel, url, tags, capturedAt, collectorKind, lastSeenAt, lifecycle, lifecycleReason, warranty };
+          stockLabel, url, tags, capturedAt, collectorKind, lastSeenAt, lifecycle, lifecycleReason, warranty, comparison };
       }),
       isDemo: false,
       generatedAt: entry.snapshot.generatedAt,
       mode: entry.snapshot.mode,
       degraded: entry.degraded,
     };
+    holdPriceOutliers(bundle);
     cached = { snapshot: entry.snapshot, bundle, expires };
     return bundle;
   }
@@ -362,6 +393,9 @@ const CLAUDE_PRODUCT_ORDER = [
   "claude-pro-month",
   "claude-max-5x",
   "claude-max-20x",
+  "claude-pro-account",
+  "claude-max-5x-account",
+  "claude-max-20x-account",
   "claude-team-premium",
   "claude-team-standard",
   "claude-mirror",
@@ -574,7 +608,9 @@ export function getOffersForProduct(slug: string): OfferWithSource[] {
         ? 2 : offer.status === "out_of_stock" ? 1 : 0;
       const byStock = rank(a) - rank(b);
       if (byStock !== 0) return byStock;
-      return a.price - b.price;
+      const byEligibility = Number(canSetPrice(b, slug, b.source, catalog.isDemo)) -
+        Number(canSetPrice(a, slug, a.source, catalog.isDemo));
+      return byEligibility || a.price - b.price;
     });
 }
 
@@ -612,7 +648,7 @@ export function summarizeProduct(
   const confirmed = offers.filter((offer) => !unconfirmed(offer));
   const inStock = confirmed.filter((offer) => offer.status !== "out_of_stock");
   const outStock = confirmed.filter((offer) => offer.status === "out_of_stock");
-  const priced = inStock.filter((offer) => Number.isFinite(offer.price));
+  const priced = inStock.filter(o => canSetPrice(o, product.slug, sources.get(o.sourceId), catalog.isDemo));
   const warrantyPriced = priced.filter((offer) => offer.warranty);
   const nonWarrantyPriced = priced.filter((offer) => !offer.warranty);
 
@@ -624,7 +660,7 @@ export function summarizeProduct(
   const updatedAt = offers.reduce<string | null>((last, o) => !last || o.capturedAt > last ? o.capturedAt : last, null);
   const lowestSource = lowest ? sources.get(lowest.sourceId) : null;
   const availability = (warranty: boolean): ProductSummary["warrantyAvailability"] => {
-    const group = offers.filter((offer) => offer.warranty === warranty);
+    const group = offers.filter(o => o.warranty === warranty && isStandardOffer(o, product.slug, catalog.isDemo));
     if (priced.some((offer) => offer.warranty === warranty)) return "in_stock";
     if (group.some(unconfirmed)) return "unconfirmed";
     if (group.some((offer) => offer.status === "out_of_stock")) return "out_of_stock";

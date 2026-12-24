@@ -345,7 +345,7 @@ export function ProductOffersPanel({
                 )}
                 aria-hidden
               />
-              仅质保
+              质保 ≥15 天
             </button>
 
             <button

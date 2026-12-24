@@ -30,18 +30,18 @@ cases.push(
   ["Claude Pro 不支持API KEY 月卡", "claude-pro-month"],
   ["Claude Pro 不提供API KEY 月卡", "claude-pro-month"],
   ["Claude Pro 订阅 不提供中转服务", "claude-pro-month"],
-  ["Claude Pro 独享成品号 支持API调用", "claude-pro-month"],
-  ["Claude Pro 成品号 可导入中转站", "claude-pro-month"],
+  ["Claude Pro 独享成品号 支持API调用", "claude-pro-account"],
+  ["Claude Pro 成品号 可导入中转站", "claude-pro-account"],
   ["Claude Pro 订阅 可用于中转站", "claude-pro-month"],
-  ["Claude Pro 成品号 支持反代 质保首登", "claude-pro-month"],
-  ["Claude Pro 成品号 支持镜像站", "claude-pro-month"],
-  ["Claude Pro 成品号 支持中转服务", "claude-pro-month"],
-  ["Claude Pro 成品号 支持API KEY导出", "claude-pro-month"],
-  ["Claude Pro 成品号 中转站专供账号", "claude-pro-month"],
+  ["Claude Pro 成品号 支持反代 质保首登", "claude-pro-account"],
+  ["Claude Pro 成品号 支持镜像站", "claude-pro-account"],
+  ["Claude Pro 成品号 支持中转服务", "claude-pro-account"],
+  ["Claude Pro 成品号 支持API KEY导出", "claude-pro-account"],
+  ["Claude Pro 成品号 中转站专供账号", "claude-pro-account"],
   ["Claude Pro-三人车", "claude-pro-month"],
   ["Claude Pro 自助卡密（一个月）", "claude-pro-month"],
-  ["Claude Max 20x 号池专供账号", "claude-max-20x"],
-  ["Claude Max 5x 独享成品号 可反代", "claude-max-5x"],
+  ["Claude Max 20x 号池专供账号", "claude-max-20x-account"],
+  ["Claude Max 5x 独享成品号 可反代", "claude-max-5x-account"],
   ["Claude Team Premium 席位 官方订阅", "claude-team-premium"],
   ["Claude Team Standard 席位 官方订阅", "claude-team-standard"],
   ["Claude Pro KYC认证服务", "claude-kyc"],
@@ -59,9 +59,10 @@ for (const [title, expected] of cases) {
     status: "in_stock", stockCount: 995, capturedAt: "2026-11-02T10:37:00Z", lifecycle: "active" };
   const reclassified = reclassifyOffer(offer);
   assert.equal(reclassified.productSlug, expected, `persist: ${title}`);
-  const { productSlug, warranty, classified, ...unchanged } = reclassified;
+  const { productSlug, warranty, classified, comparison, ...unchanged } = reclassified;
   const { productSlug: oldSlug, ...original } = offer;
   assert.ok(productSlug && oldSlug && classified && typeof warranty === "boolean");
+  assert.equal(comparison.slug, expected);
   assert.deepEqual(unchanged, original);
 }
 console.log(`[assert-classify-claude] OK cases=${cases.length} (classifier + persisted offers)`);

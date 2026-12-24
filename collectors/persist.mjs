@@ -32,7 +32,7 @@ export function reclassifyOffer(offer, classify) {
   const classifyFn = classify?.classifyTitle || classifyTitle;
   const legacyMap = classify?.LEGACY_PRODUCT_SLUG_MAP || LEGACY_PRODUCT_SLUG_MAP;
   const url = normalizeKamiOfferUrl(offer);
-  const { productSlug, warranty } = classifyFn(title, { price: offer.price, url, category: offer.tags });
+  const { productSlug, warranty, comparison } = classifyFn(title, { price: offer.price, url, category: offer.tags });
   const candidate = productSlug ? legacyMap[productSlug] || productSlug : null;
   const resolved = CATALOG_SLUGS.has(candidate) ? candidate : null;
   return {
@@ -40,6 +40,7 @@ export function reclassifyOffer(offer, classify) {
     ...(url !== offer.url ? { url } : {}),
     productSlug: resolved || "other-product",
     warranty: warranty ?? offer.warranty,
+    comparison,
     classified: Boolean(resolved),
   };
 }
@@ -105,12 +106,18 @@ function ensureParent(filePath) {
  */
 export function classificationVersion() {
   const hash = createHash("sha256");
-  for (const file of ["collectors/classify.mjs", "collectors/classification-evidence.mjs",
+  for (const file of ["collectors/classify.mjs", "collectors/catalog-policy.mjs", "collectors/classification-evidence.mjs",
     "collectors/classification-evidence-data.cjs", "config/catalog-classification-evidence.json",
     "collectors/kami-links.mjs", "collectors/persist.mjs", "scripts/reclassify-offers-once.mjs"]) {
     hash.update(readFileSync(join(root, file)));
   }
   return hash.digest("hex");
+}
+
+export function classificationStats(offers) {
+  const classified = offers.filter(o => o.productSlug !== "other-product").length;
+  return { offersClassified: classified, offersOther: offers.length - classified,
+    offersComparable: offers.filter(o => o.comparison?.status === "eligible").length };
 }
 
 export async function writeCatalogSnapshot(snapshot, { previous, changedIds } = {}) {
@@ -149,7 +156,7 @@ export async function writeCatalogSnapshot(snapshot, { previous, changedIds } = 
     offers,
     stats: {
       ...(snapshot.stats && typeof snapshot.stats === "object" ? snapshot.stats : {}),
-      offersClassified: offersLen,
+      ...classificationStats(offers),
       productSeeds: products.length,
     },
   };
@@ -160,7 +167,7 @@ export async function writeCatalogSnapshot(snapshot, { previous, changedIds } = 
     const visible = offers.filter(o => o.lifecycle !== "delisted" && Date.parse(o.lastSeenAt || o.capturedAt) >= cutoff);
     publicView = {
       ...normalized, publicView: true, offers: visible,
-      stats: { ...normalized.stats, offersClassified: visible.length, offersArchived: offers.length - visible.length },
+      stats: { ...normalized.stats, ...classificationStats(visible), offersArchived: offers.length - visible.length },
     };
   }
   // Readers must see a complete previous or next snapshot, never a partial JSON file.

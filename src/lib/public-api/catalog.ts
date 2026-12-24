@@ -9,7 +9,7 @@ import {
   summarizeProduct,
 } from "@/lib/catalog/queries";
 import type { Offer, ProductSummary, Source } from "@/lib/catalog/types";
-import { isOfferLive, isOfferStale } from "@/lib/catalog/format";
+import { canSetPrice, isOfferLive, isOfferStale } from "@/lib/catalog/format";
 import { getOfficialLowestQuoteBySlug } from "@/lib/official/queries";
 import { contains, found, numberOrder, publicUrl, type Params } from "./schema";
 
@@ -159,7 +159,7 @@ export function catalogData(key: string, p: Params) {
     if (p.warranty && String(o.warranty) !== p.warranty) return false;
     if (p.stock && stock(o) !== p.stock) return false;
     if (key === "stats" || key === "lowest") {
-      if (!Number.isFinite(o.price) || stock(o) === "unconfirmed" || (!p.stock && stock(o) === "out_of_stock"))
+      if (!canSetPrice(o, p.slug, s))
         return false;
     }
     if (o.price < Number(p.minPrice) || o.price > Number(p.maxPrice)) return false;
@@ -179,7 +179,8 @@ export function catalogData(key: string, p: Params) {
       median: count ? round((prices[Math.floor((count - 1) / 2)] + prices[Math.floor(count / 2)]) / 2) : null,
     };
   }
-  const rank = (o: Offer) => (stock(o) === "unconfirmed" ? 2 : o.status === "out_of_stock" ? 1 : 0);
+  const rank = (o: Offer) => stock(o) === "unconfirmed" ? 3 : o.status === "out_of_stock" ? 2
+    : canSetPrice(o, o.productSlug, idx.sources.get(o.sourceId)) ? 0 : 1;
   filtered.sort((a, b) =>
     p.sort === "stock_desc"
       ? numberOrder(a.stockCount, b.stockCount, "price_desc")
@@ -209,6 +210,7 @@ export function offerRows(rows: Offer[]) {
       stockCount: o.stockCount ?? null,
       stockLabel: o.stockLabel ?? null,
       warranty: o.warranty,
+      comparable: canSetPrice(o, o.productSlug, s),
       tags: o.tags ?? [],
       url: publicUrl(o.url),
       stale: isOfferStale({ ...o, source: s }),

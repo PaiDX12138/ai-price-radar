@@ -71,8 +71,9 @@ try {
   assert.equal(snapshot.offers.length, offers.length);
   for (let i = 0; i < offers.length; i++) {
     const { productSlug: oldSlug, warranty: oldWarranty, ...before } = offers[i];
-    const { productSlug, warranty, ...after } = snapshot.offers[i];
+    const { productSlug, warranty, comparison, ...after } = snapshot.offers[i];
     assert.ok(oldSlug && productSlug && typeof oldWarranty === "boolean" && typeof warranty === "boolean");
+    if (productSlug.startsWith("chatgpt-")) assert.equal(comparison.slug, productSlug);
     assert.deepEqual(after, before, "preserve all prices, stock, URLs, IDs, lifecycle and timestamps");
   }
   assert.deepEqual(snapshot.offers.at(-1), offers.at(-1), "leave unrelated platform unchanged");
@@ -102,13 +103,13 @@ try {
     assert.deepEqual(ids("chatgpt-free-account"), new Set(["screenshot", "half-with-reset", "sold-out", "free"]));
     const summary = slug => ui.listProductSummaries("chatgpt").find(p => p.slug === slug);
     const plus = summary("chatgpt-plus");
-    assert.equal(plus.lowestPrice, 17.15, "Free offer must not determine Plus minimum");
-    assert.equal(plus.nonWarrantyLowestPrice, 17.15);
-    assert.equal(plus.warrantyLowestPrice, 29.16);
+    assert.equal(plus.lowestPrice, null, "Free offer must not determine Plus minimum");
+    assert.equal(plus.nonWarrantyLowestPrice, null);
+    assert.equal(plus.warrantyLowestPrice, null, "warranty is not a subscription duration");
     assert.equal(plus.channelCount, 3);
     assert.equal(plus.inStockCount, 3);
     const free = summary("chatgpt-free-account");
-    assert.equal(free.lowestPrice, 1.5, "delisted/sold-out Free offers must not set the live minimum");
+    assert.equal(free.lowestPrice, 2.5, "delisted/sold-out Free offers must not set the live minimum");
     assert.equal(free.channelCount, 4);
     assert.equal(free.inStockCount, 3);
     assert.equal(free.warrantyLowestPrice, null, "first-login warranty is not a subscription warranty");
