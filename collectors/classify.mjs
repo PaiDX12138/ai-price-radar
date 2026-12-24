@@ -279,7 +279,7 @@ export const PRODUCT_SEED = [
   },
   {
     slug: "gemini-ultra",
-    name: "Google AI Ultra / Gemini Ultra",
+    name: "Gemini Ultra（倍率未定 / 混合）",
     platform: "gemini",
     deliveryType: "订阅/会员",
     summary: "Gemini Ultra / Google AI Ultra 个人版或订阅档；家庭组车位/自助邀请归周边自助",
@@ -368,7 +368,7 @@ export const PRODUCT_SEED = [
     deliveryType: "订阅/会员",
     summary: "Premium+ · 纯推特会员增强档（未捆绑 Grok）",
   },
-  // 接码：对照公开比价五档 —
+  // 接码：按明确的接码目标拆分 —
   // openai-phone-verification / paypal / google / phone-verification / identity-verification
   {
     slug: "sms-openai",
@@ -389,7 +389,7 @@ export const PRODUCT_SEED = [
     name: "Google / Gemini 接码",
     platform: "sms",
     deliveryType: "接码/验证",
-    summary: "Google / Gmail / YouTube / Gemini 短信或邮箱收码",
+    summary: "Google / Gmail / YouTube / Gemini 手机短信；邮箱收码不参与短信比价",
   },
   {
     slug: "sms-generic",
@@ -521,11 +521,29 @@ export const PRODUCT_SEED = [
   },
 ];
 
+// Distinguish denominations and delivery modes rather than comparing unrelated SKUs.
+for (const [slug, name, deliveryType] of [
+  ["gemini-free-account", "Gemini 普号 / 反重力资格号", "成品账号"],
+  ["gemini-month-account", "Gemini Pro 月度成品号", "成品账号"],
+  ["gemini-plus-account", "Gemini Plus 成品号", "成品账号"],
+  ["gemini-plus", "Gemini Plus 充值 / 开通", "充值/开通"],
+  ["gemini-ultra-5x", "Google AI Ultra 5x", "订阅/会员"],
+  ["gemini-ultra-20x", "Google AI Ultra 20x", "订阅/会员"],
+  ["sms-claude", "Claude / Anthropic 接码", "接码/验证"],
+  ["sms-cursor", "Cursor 接码", "接码/验证"],
+  ["sms-meta", "Meta / Muse 接码", "接码/验证"],
+  ["sms-instagram", "Instagram / Threads 接码", "接码/验证"],
+  ...[1000, 2000, 5000, 10000].map(n => ["kiro-credits-"+n, "Kiro "+n+" 积分成品号", "成品账号"]),
+]) {
+  PRODUCT_SEED.push({slug, name, deliveryType, platform: slug.split("-")[0],
+    summary: name + "；仅按“" + priceUnits.get(slug) + "”比较标准报价。"});
+}
+
 // The original URLs remain the recharge tiers; seller accounts have their own groups.
 for (const [slug, accountSlug] of ACCOUNT_VARIANTS) {
   const product = PRODUCT_SEED.find(p => p.slug === slug);
   PRODUCT_SEED.push({ slug: accountSlug, platform: product.platform, deliveryType: "成品账号",
-    name: product.name + " 成品号", summary: "商家提供已开通的账号；标准价只比较月度独享成品。" });
+    name: product.name + " 成品号", summary: "商家提供已开通的账号；标准价只比较明确月度、非共享的成品号，不推断未声明的独享权益。" });
   product.name += " 代充";
   product.summary = "标准价仅比较月度自号充值。短租、共享、附条件及交付不明的报价不参与比价。";
 }
@@ -4142,7 +4160,7 @@ function classifyGeminiMirrorOrService(value) {
 /** 是否为纯 X/推特会员标题（未捆绑 Grok） */
 function isPureXMembershipTitle(value) {
   // x会员不能命中 Netflix会员 等词尾。
-  const scoped = value.replace(/[a-z]+x(?=\s*(?:会员|premium))/g, "");
+  const scoped = value.replace(/(?:[a-z]+|\d+\s*)x(?=\s*(?:会员|premium))/g, "");
   if (
     !(/推特.{0,6}premium/.test(scoped)) && !matches(scoped, [
       "x premium",

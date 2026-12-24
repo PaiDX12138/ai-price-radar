@@ -25,10 +25,10 @@ const cases = [
   // Plus：8 刀 / Lite
   ["【正规实付】Supergro Lite 6个月 质保订阅180天（包含同时长X Premium会员）【官方直充】", 180.7, "grok-plus"],
   // Ultra：Heavy / 200·300 刀
-  ["Super gr-ok heavy 速刷号（活2天左右，接受再下单）", 111.24, "grok-ultra"],
-  ["G.rok Heavy 速刷成品号（质保首登，当日抛用 介意不要下单！）", 80, "grok-ultra"],
+  ["Super gr-ok heavy 速刷号（活2天左右，接受再下单）", 111.24, "grok-ultra-account"],
+  ["G.rok Heavy 速刷成品号（质保首登，当日抛用 介意不要下单！）", 80, "grok-ultra-account"],
   ["Super G r o k Heavy 特殊渠道 月卡直充服务（质保激活，人工代发）", 276.95, "grok-ultra"],
-  ["Super heavy gro 300美刀代充/成品账号1个月", 473, "grok-ultra"],
+  ["Super heavy gro 300美刀代充/成品账号1个月", 473, "grok-ultra-account"],
   // 改写标题
   ["Super Gr.ok三个月直充 【质保90天订阅】", 313.5, "grok-premium"],
   ["Super G/rok三个月直充 【质保90天订阅】", 290, "grok-premium"],

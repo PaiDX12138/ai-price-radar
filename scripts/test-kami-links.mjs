@@ -20,7 +20,7 @@ for (const category of ["Microsoft", "GPT Plus", ["Plus成品号", "自动发货
 }
 assert.equal(classifyTitle("微软邮箱 plus 成品账号", { category: "Plus" }).productSlug, "outlook-account");
 assert.equal(classifyTitle("微软邮箱 GPT Plus 成品号 已接码").productSlug, "chatgpt-plus");
-assert.equal(seedProducts().length, 75);
+assert.equal(seedProducts().length, 99);
 assert.equal(kamiCommodityUrl(source.baseUrl, { id: 489 }), source.baseUrl + "/item/489");
 assert.equal(kamiCommodityUrl(source.baseUrl + "/?cid=2", { id: 489 }), source.baseUrl + "/item/489");
 assert.equal(kamiCommodityUrl(source.baseUrl, { id: 7, url: "/buy/7" }), source.baseUrl + "/buy/7");

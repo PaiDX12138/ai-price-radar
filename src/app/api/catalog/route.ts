@@ -56,6 +56,7 @@ function summary() {
     NextResponse.json({
       ok: true,
       isDemo: false,
+      comparisonVersion: 2,
       degraded: entry.degraded,
       generatedAt: entry.snapshot.generatedAt,
       mode: entry.snapshot.mode,
@@ -70,6 +71,7 @@ function summary() {
         sourcesFailed: entry.snapshot.stats.sourcesFailed,
         offersRaw: entry.snapshot.stats.offersRaw,
         offersClassified: entry.snapshot.stats.offersClassified,
+        offersComparable: entry.snapshot.stats.offersComparable,
       } : null,
       meta,
     }),

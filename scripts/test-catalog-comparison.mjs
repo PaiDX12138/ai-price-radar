@@ -57,6 +57,54 @@ for (const t of ["质保订阅3天", "全程质保1天 质保24小时", "质保�
   assert.equal(isLongWarrantyTitle(t), false, t);
 }
 for (const t of ["质保 30 天", "质保订阅15天", "三十天质保", "质保一个月"]) assert.equal(isLongWarrantyTitle(t), true, t);
+// Cross-platform regressions from the December catalog. Check both decisions:
+// a plausible product page is not sufficient evidence to publish a minimum.
+const regressions = [
+  ["狗rok Plus 8$ 官方订阅卡充 质保30天订阅", "grok-plus", false],
+  ["Gro。k Plus 卡充CDK 一个月", "grok-plus", true],
+  ["【官方充值】GP。T Plus 菲区 卡充CDK 一个月（质保订阅）", "chatgpt-plus-recharge", true],
+  ["ChatGPT Pro100 10x会员一个月官方充值【支持Codex】", null, false],
+  ["Codex 100美金 学生认证", "chatgpt-codex-service", false],
+  ["美区实卡 Codex 单次短效验证 自动绑定 Plus 账号", "sms-openai", true],
+  ["美国家宽注册 Gmail 账号 可作5x team子号", "gmail-account", false],
+  ["CapCut Pro Team 账号 一个月", null, false],
+  ["ChatGPT Team 5x 月卡 席位", "chatgpt-team", false],
+  ["ChatGPT Plus 官方充值 1-3个月", "chatgpt-plus-recharge", false],
+  ["ChatGPT Plus 官方充值 30天保订阅", "chatgpt-plus-recharge", false],
+  ["Claude Pro 代充 需过KYC 月卡", "claude-pro-month", false],
+  ["MiniMax H3 - 100次", null, false],
+  ["Claude卡充 Pro/5X/20X 代充", "claude-service", false],
+  ["Claude 一次性全球验证", "sms-claude", true],
+  ["Claude/Google/TG英菲实卡接马 CDK 1次", "sms-generic", false],
+  ["GitHub注册专用 Gmail邮箱｜1次验证码 CDK自助兑换", "email-account", false],
+  ["Google/Gmail/YouTube短信接马 单次接马", "sms-google", true],
+  ["Paypal接马 3次内必成功 单次接马", "sms-paypal", false],
+  ["mail邮箱（不是gmail不是gmail）", "email-account", false],
+  ["iCloud邮箱子号 发货形式为邮箱--取码url", "icloud-email", false],
+  ["Gemini Plus 1个月充值 官方卡充", "gemini-plus", true],
+  ["Gemini Plus 1个月独享成品号", "gemini-plus-account", true],
+  ["Gemini 反重力资格普号 适合订阅Pro", "gemini-free-account", false],
+  ["Gemini Ultra 5X 20X 月卡代充", "gemini-ultra", false],
+  ["Gemini Ultra 5X 月卡代充", "gemini-ultra-5x", true],
+  ["Gemini Ultra 20X 月卡代充", "gemini-ultra-20x", true],
+  ["Gemini Ultra 5x 一个月订阅成品号 交付格式 rt 没有账密 专供台子", "gemini-ultra-5x-account", false],
+  ["Gemini Pro 成品号 1个月", "gemini-month-account", true],
+  ["Gr0k·X·Cursor 三合一 Plus 订阅 正价月卡代充", "grok-plus", false],
+  ["狗rok Ultra(狗rok·X·Cursor 三合一订阅) 月卡 自动充值", "grok-ultra", false],
+  ["xAI Plus 月卡独享成品号 不支持Bot/Cursor/Build", "grok-plus-account", true],
+  ["CursorPro插件（月）全模型", "cursor-service", false],
+  ["Cursor ultra月卡成品号 质保订阅28天", "cursor-ultra-account", true],
+  ["Kiro Pro 1000额度成品号", "kiro-credits-1000", true],
+  ["Kiro Pro+ 2000积分账号 随机超额", "kiro-credits-2000", false],
+  ["Muse AI 邀请码 免费领10亿Token", "muse-ai-account", false],
+  ["租号下载小火箭 一次性链接 苹果商店美区免费应用都可下", null, false],
+];
+for (const [title, slug, eligible] of regressions) {
+  const result = classifyTitle(title);
+  assert.equal(result.productSlug, slug, title);
+  assert.equal(result.comparison.status === "eligible", eligible, title + ": " + result.comparison.reasons);
+}
+assert.equal(isLongWarrantyTitle("质保7-30天"), false);
 const now = new Date().toISOString();
 const source = { id: "fixture", name: "fixture", platform: "liandong", host: "shop.example.com" };
 const rows = [...good.map(([title]) => title), ...bad].map((sourceTitle,i) => ({
@@ -67,7 +115,7 @@ const { offers } = reclassifyOffersInFreshProcess(rows);
 for (const [i,o] of offers.entries()) assert.equal(o.comparison.status, i < good.length ? "eligible" : "excluded");
 for (const [i, change] of [
   {price:0}, {price:-1}, {stockCount:0}, {status:"out_of_stock"}, {lifecycle:"pending"},
-  {lifecycle:"delisted"}, {sourceId:"failed"}, {comparison:undefined}, {comparison:offers[2].comparison},
+  {lifecycle:"delisted"}, {sourceId:"failed"}, {comparison:undefined}, {comparison:{...offers[0].comparison,version:1}}, {comparison:offers[2].comparison},
   {capturedAt:"2000-01-01T00:00:00Z"}, {warranty:false},
 ].entries()) offers.push({...offers[0], id:"reject-"+i, price:0.02, ...change});
 
@@ -75,6 +123,15 @@ const peers = Array.from({length: 6}, (_,i)=>({...source, id:"peer-"+i}));
 for (const [i, shop] of peers.entries()) {
   offers.push({...offers[0], id:shop.id, sourceId:shop.id, price:i ? 110+i : 0.01});
 }
+const free = classifyTitle("ChatGPT Free 普号 账密");
+assert.equal(free.comparison.status,"eligible");
+for (const [i, shop] of peers.entries()) {
+  offers.push({...offers[0], ...free, id:"free-"+i, sourceId:shop.id, price:i < 3 ? 0.02 : 2});
+}
+offers.push({...offers[0], ...free, id:"free-high", sourceId:"fixture", price:2});
+offers.push({...offers[0], ...free, id:"free-outlier", sourceId:"peer-5", price:0.001});
+peers.push({...source,id:"peer-6"}, {...source,id:"peer-7"});
+for (const shop of peers.slice(6)) offers.push({...offers[0], ...free, id:shop.id, sourceId:shop.id, price:2});
 const at = process.argv.indexOf("--snapshot");
 const snapshot = at < 0 ? { generatedAt: now, mode: "live", sources: [source, ...peers, {...source,id:"failed",collectStatus:"failed"}],
   products, offers } : JSON.parse(readFileSync(process.argv[at+1], "utf8"));
@@ -82,6 +139,7 @@ if (at >= 0) {
   assert.equal(snapshot.classificationVersion, classificationVersion());
   assert.deepEqual(snapshot.products, products);
   for (const o of snapshot.offers) {
+    assert.equal(o.comparison.version, 2);
     assert.equal(o.comparison.slug, o.productSlug);
     assert.equal(o.comparison.unit, priceUnits.get(o.productSlug));
     assert.equal(o.warranty, o.comparison.warranty.kind === "long");
@@ -112,12 +170,16 @@ try {
   const load = name => import(pathToFileURL(join(dir,name+".mjs")).href);
   const ui = await load("queries"), {catalogData} = await load("api"), {canSetPrice} = await load("format");
   const summaries = ui.listProductSummaries("all");
+  assert.equal(summaries.length, products.length);
+  const report = [];
   let priced = 0, counted = 0;
   for (const p of summaries) {
     const slug = p.slug;
     const details = ui.getOffersForProduct(slug);
     const live = details.filter(o=>canSetPrice(o,slug,o.source));
     counted += live.length;
+    report.push({slug, unit:priceUnits.get(slug), eligible:live.length, min:p.lowestPrice, long:p.warrantyLowestPrice,
+      title:live[0]?.sourceTitle, longTitle:live.find(o=>o.warranty)?.sourceTitle});
     const stats = catalogData("stats",{slug});
     assert.equal(stats.count, live.length, slug);
     assert.equal(stats.min, p.lowestPrice, slug);
@@ -142,8 +204,12 @@ try {
     assert.equal(ui.filterProductSummaries("chatgpt",{blocked:new Set(["fixture", ...peers.slice(1).map(s=>s.id)])}).find(p=>p.slug===slug).lowestPrice,null);
     assert.equal(catalogData("lowest",{slug}).price,100);
     assert.equal(catalogData("lowest",{slug,warranty:"false"}).price,101);
-    assert.equal(counted, good.length+5);
+    assert.equal(catalogData("lowest",{slug:free.productSlug}).price,0.02);
+    assert.equal(catalogData("offer",{offerId:"free-outlier"}).comparable,false);
+    assert.equal(counted, good.length+6+peers.length);
   }
+  const reportArg = process.argv.indexOf("--report");
+  if (reportArg >= 0) writeFileSync(resolve(cwd, process.argv[reportArg+1]), JSON.stringify(report,null,2), {flag:"wx"});
   console.log("PASS groups="+summaries.length, "priced="+priced, "eligibleLive="+counted, "rows="+snapshot.offers.length);
 } finally {
   process.chdir(cwd); Date.now = clock;

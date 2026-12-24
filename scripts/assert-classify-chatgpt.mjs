@@ -215,8 +215,8 @@ const cases = [
   ["Codex Plus 长效手机号 接码服务 非成品号", "sms-openai"],
   ["Google Gemini Pro 长效接马 30天 可绑定3个账号", "sms-google"],
   ["PayPal 长效接码 月卡 30天", "sms-paypal"],
-  ["Cursor Pro 长效接码 自助卡密 30天", "sms-generic"],
-  ["Claude Pro 长期接码 30天 非账号", "sms-generic"],
+  ["Cursor Pro 长效接码 自助卡密 30天", "sms-cursor"],
+  ["Claude Pro 长期接码 30天 非账号", "sms-claude"],
   ["ChatGPT Plus 成品号 已接马 支持收马 质保首登", "chatgpt-plus"],
   ["ChatGPT Plus 成品号 不保codex短信接码", "chatgpt-plus"],
   ["Plus成品号 包含长效接码链接 账密2FA交付", "chatgpt-plus"],
@@ -236,10 +236,10 @@ const cases = [
   ["ChatGPT Codex-日本 接码自助卡密", "sms-openai"],
   ["#plus成品号#--Codex接码（美区）单次接码", "sms-openai"],
   ["巴西 PayPal 【 一次性接马 】售出不退 只负责100%接马", "sms-paypal"],
-  ["Gmail 邮箱接马 （三次码|OpenAI业务|看清楚商品说明）", "sms-google"],
+  ["Gmail 邮箱接马 （三次码|OpenAI业务|看清楚商品说明）", "email-account"],
   ["【全球自助短信接马系统】Google/Gmail/YouTube短信接马 高质量 单次接马", "sms-google"],
   ["Microsoft 微软 接马 美区【长效30天】", "sms-generic"],
-  ["Cursor 接马 美区【长效60天】", "sms-generic"],
+  ["Cursor 接马 美区【长效60天】", "sms-cursor"],
   ["Claude KYC认证", "claude-kyc"],
   ["Claude KYC 认证服务【秒封不收费】", "claude-kyc"],
   ["Claude KYC认证服务 24h接批量过KYC", "claude-kyc"],
@@ -284,15 +284,15 @@ const cases = [
   ["【KIRO】Kiro Free 50额度 JSON", "kiro-free-account"],
   ["【KIRO free】 KIRO 普号 -固定50额度 -kirors导入格式", "kiro-free-account"],
   ["【KIRO】2026/10/10 今日注册 Gmail JSON Free", "kiro-free-account"],
-  ["Kiro Pro 1000积分账号（随机超额）源头", "kiro-pro"],
+  ["Kiro Pro 1000积分账号（随机超额）源头", "kiro-credits-1000"],
   ["【1个月】Kiro Pro 1000额度 质保首登 账密2f或JSON都可", "kiro-pro"],
   ["kiro 一年学生账号 每月1000额度", "kiro-pro"],
   ["Kiro Student---Kiro pro 学生账号，每月1000额度，可持续使用12个月", "kiro-pro"],
   ["纯手搓Kiro Pro+ 2000额度，客户反馈质量稳定、可靠，服务到位～～～", "kiro-pro-plus"],
   ["Kiro Pro+ 2000额度 【1个月，质保首登】", "kiro-pro-plus"],
   ["Kiro pro+成品号(个人账号)", "kiro-pro-plus"],
-  ["Kiro ProMax 5000 积分账号 源头 稳定大量供应中转", "kiro-pro-max"],
-  ["Kiro ProMax 10000 积分账号 源头 稳定大量供应中转", "kiro-power"],
+  ["Kiro ProMax 5000 积分账号 源头 稳定大量供应中转", "kiro-credits-5000"],
+  ["Kiro ProMax 10000 积分账号 源头 稳定大量供应中转", "kiro-credits-10000"],
   ["【15.48开us 和eu 混合】kiro power 10000 积分 无质保 小白勿拍！！！", "kiro-power"],
   ["kiro成品号（支持claude-opus-4.8） / 规格1", "kiro-free-account"],
   ["Kiro 加油包 125积分 add-on credits 直充", "kiro-quota-recharge"],
@@ -318,7 +318,7 @@ const cases = [
   ["Cursor/Kiro Pro 账号合集", "cursor-pro"],
   ["加油包 125积分 add-on credits 直充", null],
   ["纯手搓 Pro+ 2000额度", null],
-  ["ProMax 5000 积分账号 无kiro", "chatgpt-pro-500"],
+  ["ProMax 5000 积分账号 无kiro", null],
   ["power 10000 积分", null],
   ["Claude 日卡 50刀额度", "claude-mirror"],
   ["Claude Team Premium 席位", "claude-team-premium"],
@@ -369,49 +369,49 @@ const cases = [
   ["【欧美版】Claude Persona 人脸验证KYC", "claude-kyc"],
   ["Claude真人认证", "claude-kyc"],
   ["克劳德/Claude kyc认证 kyc主动触发", "claude-kyc"],
-  // 非 Claude 的 KYC → 接码板 sms-kyc；Claude SMS → 通用接码
+  // 非 Claude 的 KYC → 接码板 sms-kyc；Claude SMS → 独立接码
   ["G Cyber认证【Persona认证】", "sms-kyc"],
   ["G Codex OpenAI Cyber Kyc认证（欧美地区 包过）｜人工发货 OpenAI", "sms-kyc"],
-  ["Claude SMS 接码-泰国 接码自助卡密", "sms-generic"],
+  ["Claude SMS 接码-泰国 接码自助卡密", "sms-claude"],
   // Cursor：普号 / Plus / Pro / Pro+ / Ultra / 辅助（接码仍走通用接码）
   ["Cursor Free Auto 白号，库存清仓", "cursor-free-account"],
   ["cursor微软长效小白号", "cursor-free-account"],
   ["Cursor普号微软长效【带 Token-携带手机号】", "cursor-free-account"],
-  ["【官方会员】Cursor Plus 月卡成品号 质保订阅", "cursor-plus"],
-  ["Cursor Plus 独享成品号 8刀", "cursor-plus"],
+  ["【官方会员】Cursor Plus 月卡成品号 质保订阅", "cursor-plus-account"],
+  ["Cursor Plus 独享成品号 8刀", "cursor-plus-account"],
   ["cursor plus代充 官网正规", "cursor-plus"],
-  ["Cursor 8刀 月卡成品号", "cursor-plus"],
-  ["【正规实付】Cursor Pro月卡成品号，质保订阅 28 天【官方会员】", "cursor-pro"],
-  ["【官方会员】Cursor Pro 20刀 质保订阅 独享成品号", "cursor-pro"],
-  ["【官方会员】Cursor Pro 40刀 质保订阅 独享成品号", "cursor-pro"],
-  ["Cursor Premium 月卡成品号", "cursor-pro"],
-  ["【官方会员】Cursor Pro+ 独享成品号 质保25天", "cursor-pro-plus"],
-  ["Cursor Super 月卡成品号", "cursor-pro-plus"],
-  ["【正规实付】Cursor ultra月卡成品号，质保订阅28天【官方会员】", "cursor-ultra"],
+  ["Cursor 8刀 月卡成品号", "cursor-plus-account"],
+  ["【正规实付】Cursor Pro月卡成品号，质保订阅 28 天【官方会员】", "cursor-pro-account"],
+  ["【官方会员】Cursor Pro 20刀 质保订阅 独享成品号", "cursor-pro-account"],
+  ["【官方会员】Cursor Pro 40刀 质保订阅 独享成品号", "cursor-pro-account"],
+  ["Cursor Premium 月卡成品号", "cursor-pro-account"],
+  ["【官方会员】Cursor Pro+ 独享成品号 质保25天", "cursor-pro-plus-account"],
+  ["Cursor Super 月卡成品号", "cursor-pro-plus-account"],
+  ["【正规实付】Cursor ultra月卡成品号，质保订阅28天【官方会员】", "cursor-ultra-account"],
   ["【官方会员】Cursor ultra 正价代充，带账单，质保订阅30天", "cursor-ultra"],
   ["Cursor 自助退款 2.5元/次", "cursor-service"],
   ["cursor月卡-插件计费 一天200额度", "cursor-service"],
   ["cursor日卡-不换号-插件【先下单有问题售后联系CQ-alvin】", "cursor-service"],
   ["Cursor AI 20 美金月付会员协助充值｜官网正规充值｜到期可续费", "cursor-service"],
-  ["🔥 美国实卡长效Cursor注册接马可以二次 10-24天【质保不来码】", "sms-generic"],
+  ["🔥 美国实卡长效Cursor注册接马可以二次 10-24天【质保不来码】", "sms-cursor"],
   // Grok：对照参考站 Plus/Premium/Super/Ultra；纯 X Premium → 其他；接码走接码页
   ["SupergroK 7天会员号-bot勿拍,cursor勿拍，质保6天网页正常，发现货", "grok-premium"],
   ["Super Grok 官方充值", "grok-premium"],
-  ["【正规实付】Super Grok 月卡成品号，质保订阅 28 天", "grok-premium"],
+  ["【正规实付】Super Grok 月卡成品号，质保订阅 28 天", "grok-premium-account"],
   ["【IOS渠道】30刀 SuperGro 官充 一个月卡【质保订阅30天】", "grok-premium"],
   ["超级Grok 官方直充月卡", "grok-premium"],
-  ["Grok Premium 月卡成品", "grok-premium"],
+  ["Grok Premium 月卡成品", "grok-premium-account"],
   ["【直充】X-Premium+Super Grok一个月", "grok-premium"],
-  ["Grok Super 独享成品号 质保首登", "grok-super"],
+  ["Grok Super 独享成品号 质保首登", "grok-super-account"],
   ["Gro super 15x 1个月", "grok-super"],
   ["SuperGrok Plus 100刀 官方充值", "grok-super"],
-  ["Grok Heavy月卡直充/成品号", "grok-ultra"],
+  ["Grok Heavy月卡直充/成品号", "grok-ultra-account"],
   ["SuperGrok Heavy月卡", "grok-ultra"],
   ["【官方会员】SuperGrok Heavy 正价代充，带账单", "grok-ultra"],
   ["Gr0k Ultra （原HEAVY）速刷號", "grok-ultra"],
   ["【正规实付】Supergro Lite 6个月 质保订阅180天（包含同时长X Premium会员）【官方直充】", "grok-plus"],
   ["Grok Plus 8刀 月卡", "grok-plus"],
-  ["SuperGrok Lite 成品号", "grok-plus"],
+  ["SuperGrok Lite 成品号", "grok-plus-account"],
   ["【普号】Grok", "grok-account"],
   ["Grok Free 白号 体验号", "grok-account"],
   ["Grok普号 微软长效", "grok-account"],
@@ -423,8 +423,8 @@ const cases = [
   ["Twitter Premium+ 月卡", "x-twitter-premium-plus"],
   // 对标文案 / Muse → 其他板，不得进 Grok
   ["Muse AI成品号 带10亿token-对标 SuperGro-k bot", "muse-ai-account"],
-  ["【质保首登】Gro Super Heavy一个月 成品号", "grok-ultra"],
-  ["gro Heavy 速刷号｜只保首登", "grok-ultra"],
+  ["【质保首登】Gro Super Heavy一个月 成品号", "grok-ultra-account"],
+  ["gro Heavy 速刷号｜只保首登", "grok-ultra-account"],
   ["【旧版】【质保订阅】SuperGro 30刀 正规充值 一个月", "grok-premium"],
   ["Grok 自助退款 2元/次", "grok-service"],
   ["Grok 日卡-网页共享", "grok-service"],
@@ -464,7 +464,7 @@ const cases = [
 
   // 邮箱五档（对照参考站 gmail / outlook / icloud / education / other）
   ["【长效随机地区】全新未使用gmail个人谷歌带2fa", "gmail-account"],
-  ["企业Edu谷歌账号(短效号.可用3天，全新注册)", "gmail-account"],
+  ["企业Edu谷歌账号(短效号.可用3天，全新注册)", "education-email"],
   ["谷歌邮箱API【注册claude专用】", "gmail-account"],
   ["Outlook_长效 OAuth2【未触发7天，英文名+随机数字】", "outlook-account"],
   ["hotmail 邮箱带令牌 | 全新 | 已开 graph imap", "outlook-account"],
@@ -505,7 +505,7 @@ const cases = [
   ["claude pro 礼品卡", "gift-card"],
   ["【售前说明】正价代充相关问题", "other-product"],
   // Muse 接码仍归接码板
-  ["Meta/Muse 接马 美区【自动换号】2-4天", "sms-generic"],
+  ["Meta/Muse 接马 美区【自动换号】2-4天", "sms-meta"],
 
   // Price / deposit noise
   ["GPT Plus 正规充值定金，下单后联系客服", null],
@@ -574,9 +574,13 @@ const cursor = PRODUCT_SEED.filter((p) => p.platform === "cursor");
 const cursorRequired = [
   "cursor-free-account",
   "cursor-plus",
+  "cursor-plus-account",
   "cursor-pro",
+  "cursor-pro-account",
   "cursor-pro-plus",
+  "cursor-pro-plus-account",
   "cursor-ultra",
+  "cursor-ultra-account",
   "cursor-service",
 ];
 for (const slug of cursorRequired) {
@@ -589,9 +593,9 @@ if (cursor.some((p) => p.slug === "cursor-account")) {
   fail += 1;
   console.error("[assert-classify] unexpected seed cursor-account (已拆分为多档)");
 }
-if (cursor.length !== 6) {
+if (cursor.length !== 10) {
   fail += 1;
-  console.error("[assert-classify] expected exactly 6 cursor seeds, got", cursor.length);
+  console.error("[assert-classify] expected exactly 10 cursor seeds, got", cursor.length);
 }
 if (!cursor.every((p) => ["成品账号", "订阅/会员", "辅助服务"].includes(p.deliveryType))) {
   fail += 1;
@@ -601,6 +605,10 @@ if (!cursor.every((p) => ["成品账号", "订阅/会员", "辅助服务"].inclu
 const kiro = PRODUCT_SEED.filter((p) => p.platform === "kiro");
 const kiroRequired = [
   "kiro-free-account",
+  "kiro-credits-1000",
+  "kiro-credits-2000",
+  "kiro-credits-5000",
+  "kiro-credits-10000",
   "kiro-pro",
   "kiro-pro-plus",
   "kiro-pro-max",
@@ -619,9 +627,9 @@ if (kiro.some((p) => p.slug === "kiro-account" || p.slug === "kiro-pro-account")
   fail += 1;
   console.error("[assert-classify] unexpected legacy kiro seed (已拆分为多档)");
 }
-if (kiro.length !== 8) {
+if (kiro.length !== 12) {
   fail += 1;
-  console.error("[assert-classify] expected exactly 8 kiro seeds, got", kiro.length);
+  console.error("[assert-classify] expected exactly 12 kiro seeds, got", kiro.length);
 }
 if (
   !kiro.every((p) =>
@@ -696,6 +704,14 @@ const gemini = PRODUCT_SEED.filter((p) => p.platform === "gemini");
 const geminiRequired = [
   "gemini-year",
   "gemini-recharge",
+  "gemini-free-account",
+  "gemini-plus",
+  "gemini-plus-account",
+  "gemini-month-account",
+  "gemini-ultra-5x",
+  "gemini-ultra-5x-account",
+  "gemini-ultra-20x",
+  "gemini-ultra-20x-account",
   "gemini-ultra",
   "gemini-pro",
   "gemini-mirror",
@@ -711,9 +727,9 @@ if (gemini.some((p) => p.slug === "gemini-quota-recharge")) {
   fail += 1;
   console.error("[assert-classify] unexpected seed gemini-quota-recharge（卡网无 AI 点数代充，已撤档）");
 }
-if (gemini.length !== 6) {
+if (gemini.length !== 14) {
   fail += 1;
-  console.error("[assert-classify] expected exactly 6 gemini seeds, got", gemini.length);
+  console.error("[assert-classify] expected exactly 14 gemini seeds, got", gemini.length);
 }
 if (
   !gemini.every((p) =>
@@ -740,9 +756,13 @@ const grok = PRODUCT_SEED.filter((p) => p.platform === "grok");
 const grokRequired = [
   "grok-account",
   "grok-plus",
+  "grok-plus-account",
   "grok-premium",
+  "grok-premium-account",
   "grok-super",
+  "grok-super-account",
   "grok-ultra",
+  "grok-ultra-account",
   "x-twitter-premium",
   "x-twitter-premium-plus",
   "grok-service",
@@ -753,9 +773,9 @@ for (const slug of grokRequired) {
     console.error("[assert-classify] missing seed", slug);
   }
 }
-if (grok.length !== 8) {
+if (grok.length !== 12) {
   fail += 1;
-  console.error("[assert-classify] expected exactly 8 grok seeds, got", grok.length);
+  console.error("[assert-classify] expected exactly 12 grok seeds, got", grok.length);
 }
 if (!grok.every((p) => ["成品账号", "订阅/会员", "辅助服务"].includes(p.deliveryType))) {
   fail += 1;
@@ -804,6 +824,10 @@ const smsRequired = [
   "sms-openai",
   "sms-paypal",
   "sms-google",
+  "sms-claude",
+  "sms-cursor",
+  "sms-meta",
+  "sms-instagram",
   "sms-generic",
   "sms-kyc",
 ];
@@ -813,9 +837,9 @@ for (const slug of smsRequired) {
     console.error("[assert-classify] missing seed", slug);
   }
 }
-if (sms.length !== 5) {
+if (sms.length !== 9) {
   fail += 1;
-  console.error("[assert-classify] expected exactly 5 sms seeds, got", sms.length);
+  console.error("[assert-classify] expected exactly 9 sms seeds, got", sms.length);
 }
 if (sms.some((p) => p.slug === "sms-verification")) {
   fail += 1;

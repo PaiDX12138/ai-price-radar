@@ -94,15 +94,26 @@ function holdPriceOutliers(bundle: CatalogBundle) {
     shops.set(o.sourceId, Math.min(shops.get(o.sourceId) ?? Infinity, o.price));
     samples.set(o.productSlug, shops);
   }
+  const corroborated = new Map<string, number>();
   const thresholds = new Map<string, number>();
   for (const [slug, shops] of samples) {
     // At least five other shops; use the lower median for even sample sizes.
     if (shops.size < 6) continue;
     const prices = [...shops.values()].sort((a, b) => a - b);
+    // Commodity accounts can have multiple price bands. Three distinct shops
+    // within 25% of each other support a low band; one shop with many SKUs cannot.
+    if (slug.endsWith("-free-account") || slug === "grok-account" || slug === "claude-account") {
+      for (let i = 2; i < prices.length; i++) {
+        if (prices[i] <= prices[i-2] * 1.25) {
+          corroborated.set(slug, prices[i-2]);
+          break;
+        }
+      }
+    }
     thresholds.set(slug, prices[Math.floor((prices.length - 1) / 2)] * 0.2);
   }
   for (const o of candidates) {
-    if (o.comparison && o.price < (thresholds.get(o.productSlug) ?? 0)) {
+    if (o.comparison && o.price < Math.min(thresholds.get(o.productSlug) ?? 0, corroborated.get(o.productSlug) ?? Infinity)) {
       o.comparison = { ...o.comparison, status: "excluded", reasons: ["低于同组店铺中位价的 20%，待复核"] };
     }
   }
@@ -333,6 +344,14 @@ const GEMINI_DELIVERY_TYPE_ORDER = [
 const GEMINI_PRODUCT_ORDER = [
   "gemini-year",
   "gemini-recharge",
+  "gemini-free-account",
+  "gemini-plus",
+  "gemini-plus-account",
+  "gemini-month-account",
+  "gemini-ultra-5x",
+  "gemini-ultra-5x-account",
+  "gemini-ultra-20x",
+  "gemini-ultra-20x-account",
   "gemini-ultra",
   "gemini-pro",
   "gemini-mirror",
@@ -356,6 +375,10 @@ const SMS_PRODUCT_ORDER = [
   "sms-openai",
   "sms-paypal",
   "sms-google",
+  "sms-claude",
+  "sms-cursor",
+  "sms-meta",
+  "sms-instagram",
   "sms-generic",
   "sms-kyc",
 ] as const;
@@ -406,15 +429,23 @@ const CLAUDE_PRODUCT_ORDER = [
 const CURSOR_PRODUCT_ORDER = [
   "cursor-free-account",
   "cursor-plus",
+  "cursor-plus-account",
   "cursor-pro",
+  "cursor-pro-account",
   "cursor-pro-plus",
+  "cursor-pro-plus-account",
   "cursor-ultra",
+  "cursor-ultra-account",
   "cursor-service",
 ] as const;
 
 /** Kiro 渠道固定顺序：Free → Pro → Pro+ → Pro Max → Power → 额度 → 中转 → 辅助 */
 const KIRO_PRODUCT_ORDER = [
   "kiro-free-account",
+  "kiro-credits-1000",
+  "kiro-credits-2000",
+  "kiro-credits-5000",
+  "kiro-credits-10000",
   "kiro-pro",
   "kiro-pro-plus",
   "kiro-pro-max",
@@ -428,9 +459,13 @@ const KIRO_PRODUCT_ORDER = [
 const GROK_PRODUCT_ORDER = [
   "grok-account",
   "grok-plus",
+  "grok-plus-account",
   "grok-premium",
+  "grok-premium-account",
   "grok-super",
+  "grok-super-account",
   "grok-ultra",
+  "grok-ultra-account",
   "grok-service",
   "x-twitter-premium",
   "x-twitter-premium-plus",

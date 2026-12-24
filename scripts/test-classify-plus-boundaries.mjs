@@ -89,7 +89,7 @@ const cases = [
   ["GPT Plus 正规充值定金", { category: mirrorCategory }, null],
 ];
 for (const [title, context, expected] of cases) assert.equal(classifyTitle(title, context).productSlug, expected, JSON.stringify({ title, context }));
-assert.equal(seedProducts().length, 75);
+assert.equal(seedProducts().length, 99);
 
 // Reproduce the successive screenshot cases without touching real data.
 const at = "2026-11-07T10:29:37.558Z";

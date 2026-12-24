@@ -14,6 +14,7 @@ export type CatalogSnapshot = {
     sourcesFailed?: number;
     offersRaw?: number;
     offersClassified?: number;
+    offersComparable?: number;
   };
   sources: Source[];
   products: Product[];

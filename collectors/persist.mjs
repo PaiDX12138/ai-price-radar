@@ -106,7 +106,7 @@ function ensureParent(filePath) {
  */
 export function classificationVersion() {
   const hash = createHash("sha256");
-  for (const file of ["collectors/classify.mjs", "collectors/catalog-policy.mjs", "collectors/classification-evidence.mjs",
+  for (const file of ["collectors/classify.mjs", "collectors/catalog-policy.mjs", "collectors/listing-identity.mjs", "collectors/classification-evidence.mjs",
     "collectors/classification-evidence-data.cjs", "config/catalog-classification-evidence.json",
     "collectors/kami-links.mjs", "collectors/persist.mjs", "scripts/reclassify-offers-once.mjs"]) {
     hash.update(readFileSync(join(root, file)));
@@ -126,7 +126,7 @@ export async function writeCatalogSnapshot(snapshot, { previous, changedIds } = 
   }
   const rows = Array.isArray(snapshot.offers) ? snapshot.offers : [];
   const worker = snapshot.mode === "worker" && changedIds instanceof Set;
-  const version = worker ? classificationVersion() : null;
+  const version = classificationVersion();
   const incremental = worker && previous?.classificationVersion === version;
   const changed = incremental ? rows.filter(o => changedIds.has(o.sourceId)) : rows;
   const fresh = incremental && !changed.length
@@ -151,7 +151,7 @@ export async function writeCatalogSnapshot(snapshot, { previous, changedIds } = 
 
   const normalized = {
     ...snapshot,
-    ...(worker ? { classificationVersion: version } : {}),
+    classificationVersion: version,
     products,
     offers,
     stats: {

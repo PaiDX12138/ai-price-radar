@@ -1447,7 +1447,7 @@
   },
   {
     "title": "Super heavy 速刷号｜成品号｜每天只出8单精品号",
-    "expected": "grok-ultra",
+    "expected": "grok-ultra-account",
     "category": [
       "grok",
       "card",
@@ -1469,7 +1469,7 @@
   },
   {
     "title": "✨【源头直营】Heavy 非1-3d速刷号【成品质保首登】",
-    "expected": "grok-ultra",
+    "expected": "grok-ultra-account",
     "category": [
       "Gro.k福利",
       "card",
@@ -5592,7 +5592,7 @@
   },
   {
     "title": "正规实付】 Cursor pro+ 12个月在线充值/成品|渠道礼品卡兑换|,已稳定两个多月",
-    "expected": "cursor-pro-plus",
+    "expected": "cursor-pro-plus-account",
     "category": [
       "Cursor",
       "card",
@@ -5603,7 +5603,7 @@
   },
   {
     "title": "正规实付Cursor ultra 1个月充值/成品|正规礼品卡渠道|质保订阅,已稳定两个多月",
-    "expected": "cursor-ultra",
+    "expected": "cursor-ultra-account",
     "category": [
       "Cursor",
       "card",
@@ -5614,7 +5614,7 @@
   },
   {
     "title": "Cursor pro 12个月在线充值/成品|渠道礼品卡兑换|无质保,已稳定四个多月",
-    "expected": "cursor-pro",
+    "expected": "cursor-pro-account",
     "category": [
       "智能体",
       "card",
