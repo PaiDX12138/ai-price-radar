@@ -7,7 +7,7 @@ import { auditedClassification } from "../collectors/classification-evidence.mjs
 const fixtures = JSON.parse(readFileSync(new URL("./fixtures/catalog-other-audit.json", import.meta.url), "utf8"));
 const evidence = JSON.parse(readFileSync(new URL("../config/catalog-classification-evidence.json", import.meta.url), "utf8"));
 const slugs = new Set(seedProducts().map((product) => product.slug));
-assert.equal(slugs.size, 99, "catalog including denomination and delivery variants");
+assert.equal(slugs.size, 101, "catalog including denomination and delivery variants");
 let failures = 0;
 for (const { title, expected, ...context } of fixtures) {
   const result = classifyTitle(title, context);
@@ -49,4 +49,4 @@ assert.equal(classifyTitle("GPT Pro25x 1500刀 套餐").productSlug, null, "500 
 assert.equal(classifyTitle("【注册账号】RAMBLER.RU邮箱 | POP3、SMTP、IMAP 已激活").productSlug, "email-account");
 assert.equal(classifyTitle("ChatGPT 200 美刀官方充值").productSlug, "chatgpt-pro-20x");
 if (failures) throw new Error(`${failures} audited classification fixtures failed`);
-console.log(`PASS Other audit: ${fixtures.length} fixtures, ${evidence.entries.length} URL-scoped evidence entries, ambiguity/negative boundaries, 99 seeds`);
+console.log(`PASS Other audit: ${fixtures.length} fixtures, ${evidence.entries.length} URL-scoped evidence entries, ambiguity/negative boundaries, 101 seeds`);

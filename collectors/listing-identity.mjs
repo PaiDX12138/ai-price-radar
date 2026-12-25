@@ -73,7 +73,8 @@ export function resolveSubject(candidate, f) {
   if (/^chatgpt-/.test(candidate) || gpt.test(t)) {
     if (/5xteam|team5x/.test(t) && !/claude|长链|提取|工具|教程|可作|可用/.test(t)) return "chatgpt-team";
     if (/学生认证|100(?:美金|刀)认证|优惠码|工具链.{0,4}源码/.test(t) && !account) return "chatgpt-codex-service";
-    if (/卡密对应\d+u额度|招代理.*中转/.test(t)) return "chatgpt-mirror";
+    if (/套餐升级额度|卡密(?:对应|抵扣|兑换)\d+(?:\.\d+)?u额度/.test(t)) return "chatgpt-codex-service";
+    if (/招代理.*中转/.test(t)) return "chatgpt-mirror";
   }
   if (/claude/.test(t)) {
     if (/中转/.test(t) && /openai|费率|站内充值/.test(t)) return "claude-mirror";

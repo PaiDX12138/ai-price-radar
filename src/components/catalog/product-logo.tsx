@@ -20,6 +20,8 @@ const SLUG_SRC: Record<string, string> = {
   "domain-email": "/brands/mail.svg",
   "qq-email": "/brands/qq.png",
   "education-email": "/brands/graduation.svg",
+  "chatgpt-plus-shared": "/brands/openai.svg",
+  "chatgpt-plus-flex-recharge": "/brands/openai.svg",
   "chatgpt-plus": "/brands/openai.svg",
   "chatgpt-plus-recharge": "/brands/openai.svg",
   "chatgpt-free-account": "/brands/openai.svg",

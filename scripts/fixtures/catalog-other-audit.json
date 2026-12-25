@@ -3135,7 +3135,7 @@
   },
   {
     "title": "GP,T Plus 拼车（2 or 3人车，30天）",
-    "expected": "chatgpt-plus",
+    "expected": "chatgpt-plus-shared",
     "category": [
       "C524689",
       "人工发货",
@@ -3412,7 +3412,7 @@
   },
   {
     "title": "稳定 一卡一绑 质保首登",
-    "expected": "chatgpt-plus",
+    "expected": null,
     "category": [
       "G Plus 成品号（首登）",
       "card",
@@ -3522,7 +3522,7 @@
   },
   {
     "title": "高质量 质保 15天",
-    "expected": "chatgpt-plus",
+    "expected": null,
     "category": [
       "G Plus 成品号（质保）",
       "card",
@@ -3533,7 +3533,7 @@
   },
   {
     "title": "越南Visa实卡-未接马",
-    "expected": "chatgpt-plus",
+    "expected": null,
     "category": [
       "G Plus 成品号（首登）",
       "card",
@@ -3544,7 +3544,7 @@
   },
   {
     "title": "越南实卡-未接马-保首登",
-    "expected": "chatgpt-plus",
+    "expected": null,
     "category": [
       "G Plus 成品号（首登）",
       "card",
@@ -3577,7 +3577,7 @@
   },
   {
     "title": "越南实卡渠道(质保一天)",
-    "expected": "chatgpt-plus",
+    "expected": null,
     "category": [
       "PLUS（质保）（越南日本实卡等）",
       "card",
@@ -3599,7 +3599,7 @@
   },
   {
     "title": "plus拼车",
-    "expected": "chatgpt-plus",
+    "expected": "chatgpt-plus-shared",
     "category": [
       "其他",
       "card",
@@ -3621,7 +3621,7 @@
   },
   {
     "title": "越南实卡渠道（质保首登）",
-    "expected": "chatgpt-plus",
+    "expected": null,
     "category": [
       "gp/t plus",
       "card",
@@ -3643,7 +3643,7 @@
   },
   {
     "title": "G家PLUS拼车-2人团",
-    "expected": "chatgpt-plus",
+    "expected": "chatgpt-plus-shared",
     "category": [
       "Api",
       "card",
@@ -3687,7 +3687,7 @@
   },
   {
     "title": "越南实卡渠道(质保30天)",
-    "expected": "chatgpt-plus",
+    "expected": null,
     "category": [
       "G Plus 成品号（质保）",
       "card",
@@ -3786,7 +3786,7 @@
   },
   {
     "title": "卡充 Plus",
-    "expected": "chatgpt-plus",
+    "expected": "chatgpt-plus-flex-recharge",
     "category": [
       "G Plus 充值",
       "card",

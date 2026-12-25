@@ -10,6 +10,11 @@ import { reclassifyOffers, reclassifyOffersInFreshProcess } from "../collectors/
 
 const mirrorCategory = "镜像站（国内使用G5.6，不用翻墙）";
 const cases = [
+  ["GPlus套餐半年卡（招代理）", { category: "官网G-PLUS" }, null],
+  ["Codex Team | plus额度 | 已接马", {}, "chatgpt-team"],
+  ["OpenAI 正价Team订阅成品号（Plus平替版）", {}, "chatgpt-team"],
+  ["ChatGPT Plus 官方充值 半价优惠号专用", {}, "chatgpt-plus-flex-recharge"],
+  ["ChatGPT Plus独享成品号 非共享 非拼车", {}, "chatgpt-plus"],
   // Information and tools name the subscription they operate on, not a delivered subscription.
   ["GP Plus账号如何修改2FA！（买号的必看） 别拍！直接看就行！", {}, "chatgpt-codex-service"],
   ["GP Plus账号如何修改2FA！（买号的必看） 别拍！直接看就行！", { category: "Plus成品账号" }, "chatgpt-codex-service"],
@@ -38,7 +43,7 @@ const cases = [
   ["G codex12到24小时team相当于plus额度比plus多", {}, "chatgpt-team"],
   ["ChatGPT Plus 账号 不是Team", {}, "chatgpt-plus"],
   ["api G plus月订阅", {}, "chatgpt-mirror"],
-  ["ChatGPT Plus 成品号 仅反代 非API", {}, "chatgpt-plus"],
+  ["ChatGPT Plus 成品号 仅反代 非API", {}, "chatgpt-mirror"],
   ["【美区】G1rok Plus 一个月", {}, "grok-plus"],
   ["fengqingyun.top/chat plus 一个月1000额度", { url: "https://catfk.com/item/xarcpm" }, "chatgpt-mirror"],
   ["自助订阅半价plus 一卡一绑 到期可续费", { url: "https://wzyp.cn/item/mor2s1" }, "chatgpt-plus-recharge"],
@@ -49,7 +54,7 @@ const cases = [
   ["plus直充 官充带账单 保订阅 30天", {}, "chatgpt-plus-recharge"],
   ["plus直充 官方 菲区 一卡一充 保订阅 30天", {}, "chatgpt-plus-recharge"],
   ["GPT Plus 成品号 菲区官方卡冲 带账单 可改密码", {}, "chatgpt-plus"],
-  ["Gplus拼车四人车（质保掉订阅封号30天官充）", {}, "chatgpt-plus"],
+  ["Gplus拼车四人车（质保掉订阅封号30天官充）", {}, "chatgpt-plus-shared"],
   ["GPT Plus 非官方直充 自助充值", {}, "chatgpt-codex-service"],
   ["Codex plus 一号一码，超高质量美国实卡", {}, "sms-openai"],
   ["Codex plus 一号一码，超高质量美国实卡", { category: "Plus账号" }, "sms-openai"],
@@ -72,13 +77,13 @@ const cases = [
   ["GPlus套餐周卡", { category: mirrorCategory }, "chatgpt-mirror"],
   ["GPlus套餐月卡", { category: [mirrorCategory, "card", "shopApi"] }, "chatgpt-mirror"],
   ["GPT Plus 天卡", { category: "网页中转" }, "chatgpt-mirror"],
-  ["GPlus套餐天卡", {}, "chatgpt-plus"], // A short title alone cannot establish mirror delivery.
-  ["GPlus套餐天卡", { url: "https://another.example/item/jgf8sl" }, "chatgpt-plus"],
-  ["GPlus套餐天卡 新套餐", { url: "https://wzyp.cn/item/jgf8sl" }, "chatgpt-plus"],
-  ["GPlus套餐天卡", { category: "非镜像站" }, "chatgpt-plus"],
-  ["GPlus套餐天卡", { category: "不是网页镜像" }, "chatgpt-plus"],
-  ["GPlus套餐天卡", { category: "不支持网页中转" }, "chatgpt-plus"],
-  ["GPlus套餐天卡", { category: "Claude镜像站" }, "chatgpt-plus"],
+  ["GPlus套餐天卡", {}, null], // A short title alone cannot establish mirror delivery.
+  ["GPlus套餐天卡", { url: "https://another.example/item/jgf8sl" }, null],
+  ["GPlus套餐天卡 新套餐", { url: "https://wzyp.cn/item/jgf8sl" }, null],
+  ["GPlus套餐天卡", { category: "非镜像站" }, null],
+  ["GPlus套餐天卡", { category: "不是网页镜像" }, null],
+  ["GPlus套餐天卡", { category: "不支持网页中转" }, null],
+  ["GPlus套餐天卡", { category: "Claude镜像站" }, null],
   ["GPT Plus 成品号 账密2FA", { category: mirrorCategory }, "chatgpt-plus"],
   ["GPT Plus 独享账号 已接码", { category: mirrorCategory }, "chatgpt-plus"],
   ["ChatGPT Plus 官方直充 质保30天", { category: mirrorCategory }, "chatgpt-plus-recharge"],
@@ -89,7 +94,7 @@ const cases = [
   ["GPT Plus 正规充值定金", { category: mirrorCategory }, null],
 ];
 for (const [title, context, expected] of cases) assert.equal(classifyTitle(title, context).productSlug, expected, JSON.stringify({ title, context }));
-assert.equal(seedProducts().length, 99);
+assert.equal(seedProducts().length, 101);
 
 // Reproduce the successive screenshot cases without touching real data.
 const at = "2026-11-07T10:29:37.558Z";
@@ -108,13 +113,28 @@ const offers = [
     url: "https://catfk.com/item/9zcs7s", tags: ["Chat GPT成品号", "card", "shopApi"] },
   { sourceTitle: "G·P·T Plus会员提取支付链接--GCash(菲律宾)提链助手--含10个CDK", price: 10, stockCount: 3,
     url: "https://wzyp.cn/item/6h9l2k", tags: ["OpenAI PLUS 提链", "card", "shopApi"] },
+  { sourceTitle: "美区实卡 Codex 单次短效验证｜API 可对接·自动绑定 Plus 账号", price: 4.15, stockCount: 1,
+    url: "https://fixture.example/item/0", tags: ["接马"] },
+  { sourceTitle: "GPlus套餐天卡（招代理）", price: 6.32, stockCount: 1,
+    url: "https://fixture.example/item/1", tags: ["官网G-PLUS"] },
+  { sourceTitle: "Chat GPT套餐升级额度（1张卡密对应1U额度吗，亲先查询升级所需额度后进行购买）", price: 6.8, stockCount: 1,
+    url: "https://fixture.example/item/2", tags: ["ChatGPT套餐升级"] },
+  { sourceTitle: "自动化开通 GP替付费订阅（Team/Plus）工具链的源码 + 说明文档", price: 10, stockCount: 1,
+    url: "https://fixture.example/item/3", tags: ["教程/教程"] },
+  { sourceTitle: "自动化开通 GP替付费订阅（Team/Plus）工具链的源码 + 说明文档", price: 11, stockCount: 1,
+    url: "https://fixture.example/item/4", tags: ["全部商品"] },
+  { sourceTitle: "自动化开通 GP替付费订阅（Team/Plus）工具链的源码 + 说明文档", price: 12.5, stockCount: 1,
+    url: "https://fixture.example/item/5", tags: ["Codex Team"] },
 ].map((offer, i) => ({ id: "plus-boundary-" + i, sourceId: "fixture-source", productSlug: "chatgpt-plus",
   status: "in_stock", lifecycle: "active", capturedAt: at, lastSeenAt: at, lastVerifiedAt: at,
   warranty: false, listedPrice: offer.price, ...offer }));
 const expected = ["sms-openai", "chatgpt-codex-service", "chatgpt-mirror", "chatgpt-codex-service",
-  "other-product", "chatgpt-codex-service", "chatgpt-codex-service"];
+  "other-product", "chatgpt-codex-service", "chatgpt-codex-service",
+  "sms-openai", "other-product", "chatgpt-codex-service",
+  "chatgpt-codex-service", "chatgpt-codex-service", "chatgpt-codex-service"];
 const assertMoved = (changed) => {
   assert.deepEqual(changed.map(o => o.productSlug), expected);
+  assert.equal(changed.some(o => o.productSlug === "chatgpt-plus"), false, "foreign items must leave the list, not just lose pricing eligibility");
   for (let i = 0; i < offers.length; i++) {
     const { productSlug: beforeSlug, classified: beforeMarker, ...before } = offers[i];
     const { productSlug: afterSlug, classified: afterMarker, comparison, ...after } = changed[i];

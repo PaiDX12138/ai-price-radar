@@ -48,8 +48,10 @@ try {
   }
   // A list category supplements an omitted brand; collectors and the fresh worker
   // must make the same decision without rewriting the original title or tags.
-  const contextualTitle = "越南实卡渠道(质保一天)";
+  const contextualTitle = "越南实卡渠道成品号(质保一天)";
   const category = "G Plus 成品号（质保）";
+  assert.equal(classifyCatalogTitle("越南实卡渠道(质保一天)", { category }).productSlug, "other-product",
+    "category alone must not turn a vague channel description into a Plus account");
   const contextual = await Promise.all([
     collectKami(source("context-kami"), { fetchImpl: async () => response({ data: [{ id: 2, name: contextualTitle, price: 3, stock: 7, category: { name: category } }] }) }),
     collectDujiao(source("context-dujiao"), { fetchImpl: async () => response({ data: [{ id: 2, title: contextualTitle, price_amount: 3, auto_stock_available: 7, category: { name: category } }] }) }),

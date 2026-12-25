@@ -176,6 +176,12 @@ try {
   for (const p of summaries) {
     const slug = p.slug;
     const details = ui.getOffersForProduct(slug);
+    if (slug === "chatgpt-plus") {
+      for (const row of details) {
+        assert.doesNotMatch(row.sourceTitle, /单次短效验证|工具链的?源码|套餐升级额度|卡密对应\s*1U额度|GPlus套餐(?:天|周|月|季|半年|年)卡(?:[（(]招代理[）)])?\s*$/i,
+          "非订阅商品仍出现在 Plus 详情列表: " + row.id);
+      }
+    }
     const live = details.filter(o=>canSetPrice(o,slug,o.source));
     counted += live.length;
     report.push({slug, unit:priceUnits.get(slug), eligible:live.length, min:p.lowestPrice, long:p.warrantyLowestPrice,

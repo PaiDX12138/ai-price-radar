@@ -42,6 +42,7 @@ const groups = {
   "单个账号": ["apple-id-account", "telegram-account"],
   // No common denomination, tier, service or vendor: do not compare unrelated units.
   "仅展示": [
+    "chatgpt-plus-shared", "chatgpt-plus-flex-recharge",
     "chatgpt-codex-service", "chatgpt-mirror", "kiro-mirror", "claude-mirror", "gemini-mirror",
     "cursor-service", "kiro-service", "claude-service", "gemini-service", "grok-service",
     "claude-kyc", "sms-kyc", "sms-generic", "kiro-quota-recharge", "gemini-ultra", "gemini-pro", "email-account",
@@ -147,10 +148,36 @@ function refineDelivery(candidate, f) {
   if (platform === "chatgpt" && foreignPlus.test(f.t) && !/chatgpt|openai|codex/.test(f.t)) return null;
   if (platform === "chatgpt" && /普号.*资格号|资格号.*普号/.test(f.t) && !/续费|代充/.test(f.t)) return "chatgpt-free-account";
   if (f.service && !f.account && serviceSlug[platform] && !/mirror|quota|kyc/.test(candidate)) return serviceSlug[platform];
-  if (candidate === "chatgpt-plus-recharge" && (f.account || f.neg || f.off || f.share)) return "chatgpt-plus";
+  if (candidate === "chatgpt-plus" || candidate === "chatgpt-plus-recharge") return plusDelivery(candidate, f);
   if (ACCOUNT_VARIANTS.has(candidate) && f.account && /成品号.*账号代充/.test(f.t)) return null;
   if (ACCOUNT_VARIANTS.has(candidate) && f.account && !f.own) return ACCOUNT_VARIANTS.get(candidate);
   return candidate;
+}
+
+// Route the item being sold, not a product mentioned as a prerequisite or
+// comparison. This decides list membership, independently of price eligibility.
+function plusDelivery(candidate, f) {
+  const {t, raw, account, share, recharge, own, neg, off} = f;
+  if (/visa充值卡|mastercard充值卡/.test(t)) return "virtual-card";
+  if (/源码|源代码|工具链|脚本出售|代提链接|每张卡密对应/.test(t)) return "chatgpt-codex-service";
+  if (/单次短效验证|实卡验证|短信接码服务/.test(t) && !account) return "sms-openai";
+  // Generic GPlus package names do not establish either an account or a
+  // mirror. Confirmed mirror URLs / shop categories were handled upstream.
+  if (/g[._· -]*plus套餐(?:天|日|周|月|季|半年|年)卡/.test(t) && !account && !own) return null;
+  const subject = t.replace(/(?:不是|并非|非|不含|不支持|区别于|不同于|可升级)(?:team|团队版)/g, "");
+  if (/team/.test(subject)) {
+    if (/plus(?:平替|同款额度|额度)|额度.{0,5}plus|team(?:空间|号|席位|订阅|子号|独享)|team\d+x/.test(subject)) return "chatgpt-team";
+    if (/team[ +、或-]+plus|plus[ +、或-]+team/.test(subject)) return null;
+  }
+  if (/(?:仅|只)(?:限|能|供|可|支持|用于)?反代|反代专用|仅rt|仅发(?:送)?(?:rt|json)|仅提供sub2|无账密|不带[账帐]密/.test(t)) return "chatgpt-mirror";
+  if (share) return "chatgpt-plus-shared";
+  if (account && !own) return "chatgpt-plus";
+  if (candidate === "chatgpt-plus-recharge" && !neg && !off) return candidate;
+  if (recharge || /半价(?:开通|卡付)|自助订阅|续费专用/.test(t)) return "chatgpt-plus-flex-recharge";
+  // A seller's Plus shelf alone cannot turn an unrelated card or vague
+  // channel description into a subscription.
+  if (!/p[.· _-]*l[.· _-]*u[.· _-]*s|普拉斯|普鲁斯/.test(raw)) return null;
+  return "chatgpt-plus";
 }
 
 export function comparisonFor(slug, f, audited = false) {

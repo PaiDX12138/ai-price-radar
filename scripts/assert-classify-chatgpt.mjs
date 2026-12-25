@@ -28,7 +28,7 @@ const cases = [
   ["UPI Plus 成品号 账密 扫码1次", "chatgpt-plus"],
   ["ChatGPT Plus 成品号 扫码登录", "chatgpt-plus"],
   // Plus vs Team disambiguation (参考站)
-  ["ChatGPT Plus 拼车｜专属席位｜月付", "chatgpt-plus"],
+  ["ChatGPT Plus 拼车｜专属席位｜月付", "chatgpt-plus-shared"],
   ["UPI渠道-PLUS成品号30天（iCloud高权重母号邮箱）", "chatgpt-plus"],
   ["UPI渠道-PLUS独享成品号30天（iCloud高权重母号邮箱）", "chatgpt-plus"],
   ["渠道7 Chatgpt Plus(质保首登) （较稳定款）目前不知道能活多久 要稳买我的team，不保codex接码", "chatgpt-plus"],
@@ -96,10 +96,10 @@ const cases = [
   ["【官方充值】ChatGPT Codex 额度点 CDK / 规格1", "chatgpt-quota-recharge"],
   // 邀请增额仍是周边，不是额度直充
   ["Codex 好友邀请奖励 | 额度增加 | 卡密自助邀请", "chatgpt-codex-service"],
-  ["GPT Plus试用pix充值【巴西渠道】【官方试用】", "chatgpt-plus"],
+  ["GPT Plus试用pix充值【巴西渠道】【官方试用】", "chatgpt-plus-flex-recharge"],
   ["ChatGPT Plus 官方渠道", "chatgpt-plus"],
-  ["ChatGPT Plus 支持登录Codex 官方充值", "chatgpt-plus"],
-  ["谷歌渠道PLUS代充 月卡CDK【精品渠道～质保订阅】可覆盖，任何账号可充！", "chatgpt-plus"],
+  ["ChatGPT Plus 支持登录Codex 官方充值", "chatgpt-plus-flex-recharge"],
+  ["谷歌渠道PLUS代充 月卡CDK【精品渠道～质保订阅】可覆盖，任何账号可充！", "chatgpt-plus-flex-recharge"],
 
   // Official recharge
   ["ChatGPT Plus 官方直充 正价", "chatgpt-plus-recharge"],
@@ -542,6 +542,8 @@ const required = [
   "chatgpt-free-account",
   "chatgpt-plus",
   "chatgpt-plus-recharge",
+  "chatgpt-plus-flex-recharge",
+  "chatgpt-plus-shared",
   "chatgpt-go",
   "chatgpt-team",
   "chatgpt-pro-5x",
@@ -561,9 +563,9 @@ if (chatgpt.some((p) => p.slug === "chatgpt-pro")) {
   fail += 1;
   console.error("[assert-classify] unexpected seed chatgpt-pro (未分倍率已移除)");
 }
-if (chatgpt.length !== 14) {
+if (chatgpt.length !== 16) {
   fail += 1;
-  console.error("[assert-classify] expected exactly 14 chatgpt seeds, got", chatgpt.length);
+  console.error("[assert-classify] expected exactly 16 chatgpt seeds, got", chatgpt.length);
 }
 const quotaSeed = chatgpt.find((p) => p.slug === "chatgpt-quota-recharge");
 if (!quotaSeed || quotaSeed.deliveryType !== "额度充值") {

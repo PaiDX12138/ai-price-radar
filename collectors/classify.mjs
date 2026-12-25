@@ -24,7 +24,19 @@ export const PRODUCT_SEED = [
     name: "ChatGPT Plus 试用订阅",
     platform: "chatgpt",
     deliveryType: "订阅/会员",
-    summary: "Plus 日抛、成品号、网页号等试用订阅；不含教程引流、提链工具、押金还号短租、未开通半成品或 Free 账号",
+    summary: "Plus 成品号、网页号及试用订阅；不含接码、工具、额度包、纯中转、拼车或自号充值",
+  },
+  {
+    slug: "chatgpt-plus-shared",
+    name: "ChatGPT Plus 拼车 / 共享",
+    platform: "chatgpt", deliveryType: "订阅/会员",
+    summary: "多人共享、拼车和合租；人数、时长不一，仅展示，不计入个人订阅最低价",
+  },
+  {
+    slug: "chatgpt-plus-flex-recharge",
+    name: "ChatGPT Plus 优惠 / 其他充值",
+    platform: "chatgpt", deliveryType: "订阅/会员",
+    summary: "有优惠条件、限定账号或渠道不明确的代充；不计入正价代充或成品号最低价",
   },
   {
     slug: "chatgpt-plus-recharge",
