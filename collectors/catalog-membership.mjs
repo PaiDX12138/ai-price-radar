@@ -77,6 +77,15 @@ function resolveDelivery(slug, f, variants) {
   const base = slug.replace(/-account$/, "");
   const platform = slug.split("-")[0];
 
+  // The object sold takes precedence even when a supported plan appears first.
+  if (/^(chatgpt|grok|claude|gemini|cursor|kiro)$/.test(platform) && !slug.endsWith("-mirror")) {
+    if (/补差(?:价|款)|差价专拍|补款专拍|仅供补款|定金专拍/.test(t) && !/无需补差|免补差|支持.{0,12}补差价升级/.test(t)) return null;
+    if (/工具链的?源码|脚本源码|源码出售|仅售教程|教程专拍|环境搭建服务/.test(t) && !/附赠|赠送|自带教程/.test(t))
+      return platform==="chatgpt" ? "chatgpt-codex-service" : platform+"-service";
+    if (variants.has(base) && !account && !recharge && /仅反代|仅供反代|仅中转|镜像站/.test(t))
+      return platform==="cursor" ? "cursor-service" : platform+"-mirror";
+  }
+
   if (slug.endsWith("-mirror")) {
     // Exclude gifts/bonus access; the advertised upstream model isn't always
     // the product. Mixed credits have no single-brand owner.

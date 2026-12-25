@@ -49,6 +49,7 @@ const product = {
   platform,
   type,
   lowestPrice: f("同规格有效报价最低价", 69.9, true),
+  monthlyExclusiveLowestPrice: f("Plus 试用成品中明确月度独享的最低价，其他分类为空", 79.9, true),
   warrantyLowestPrice: f("明确质保至少15天的同规格最低价", 89, true),
   nonWarrantyLowestPrice: f("未确认长期质保的同规格最低价", 69.9, true),
   currency,

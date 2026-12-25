@@ -6,7 +6,7 @@ import { normalizeKamiOfferUrl } from "./kami-links.mjs";
  */
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
+import { appendFileSync, closeSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { classifyTitle, LEGACY_PRODUCT_SLUG_MAP, seedProducts } from "./classify.mjs";
@@ -177,7 +177,16 @@ export async function writeCatalogSnapshot(snapshot, { previous, changedIds } = 
     try {
       // Serialize one view at a time; the full history can exceed 90k rows.
       const data = path === PUBLIC_SNAPSHOT_PATH ? publicView : normalized;
-      writeFileSync(tmp, JSON.stringify(data) + "\n", "utf8");
+      // Avoid a full JSON string + UTF-8 copy for each view on small workers.
+      const { offers: rows, ...meta } = data;
+      const fd = openSync(tmp, "w", 0o600);
+      try {
+        writeFileSync(fd, JSON.stringify(meta).slice(0,-1) + ',"offers":[');
+        for (let i=0; i<rows.length; i+=256) {
+          writeFileSync(fd, (i ? "," : "") + JSON.stringify(rows.slice(i,i+256)).slice(1,-1));
+        }
+        writeFileSync(fd, "]}\n");
+      } finally { closeSync(fd); }
       renameSync(tmp, path);
     } finally {
       if (existsSync(tmp)) unlinkSync(tmp);

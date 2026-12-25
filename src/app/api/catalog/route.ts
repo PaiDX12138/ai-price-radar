@@ -56,7 +56,7 @@ function summary() {
     NextResponse.json({
       ok: true,
       isDemo: false,
-      comparisonVersion: 3,
+      comparisonVersion: 4,
       degraded: entry.degraded,
       generatedAt: entry.snapshot.generatedAt,
       mode: entry.snapshot.mode,

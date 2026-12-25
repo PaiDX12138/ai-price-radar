@@ -48,6 +48,7 @@ function summary(p: ProductSummary, offers: Offer[]) {
     type: p.deliveryType,
     platform: p.platform,
     lowestPrice: p.lowestPrice,
+    monthlyExclusiveLowestPrice: p.monthlyExclusiveLowestPrice ?? null,
     warrantyLowestPrice: p.warrantyLowestPrice,
     nonWarrantyLowestPrice: p.nonWarrantyLowestPrice,
     currency: "CNY",

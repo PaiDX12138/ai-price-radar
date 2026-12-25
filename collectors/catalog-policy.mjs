@@ -1,5 +1,5 @@
 import { productMembership, specialistGroups } from "./catalog-membership.mjs";
-import { normalizeSubject, resolveSubject, identityRisk } from "./listing-identity.mjs";
+import { normalizeAliases, normalizeSubject, resolveSubject, identityRisk } from "./listing-identity.mjs";
 
 // Standard groups are explicit: adding a seed without a price policy is an error.
 // One product has exactly one comparison unit. Heterogeneous listings stay searchable.
@@ -31,7 +31,8 @@ const groups = {
     "x-twitter-premium", "x-twitter-premium-plus", "perplexity-account",
   ],
   "年度自号充值": ["duolingo-super", "telegram-premium"],
-  "月度独享成品": ["chatgpt-plus", "gemini-plus-account"],
+  "试用成品": ["chatgpt-plus"],
+  "月度独享成品": ["gemini-plus-account"],
   "月度成品号": ["gemini-month-account", ...ACCOUNT_VARIANTS.values()],
   "年度独享成品": ["gemini-year"],
   "月度单席位": ["chatgpt-team", "claude-team-premium", "claude-team-standard"],
@@ -121,24 +122,35 @@ const qualifier = /资格账?号|须有资格|需有资格|仅续费|续费专�
 const risky = /退款流|押金|补差|定金|订金|尾款|短租|出租|租赁|临期|速刷|日抛|限时号|随机天|盲盒|测试商品|不要拍|别拍|勿拍|联系卖家改价|改价链接|购买须知|教学|攻略|检测服务|号池|仅反代|反代专用|中转站|镜像站|api(?:key|额度|余额|卡密)|代退款|返现后|预售/;
 const multiple = /席位[×x*][2-9]|(?:[二三四五六七八九十两]|[2-9]\d*)人份|(?:[2-9]|\d{2,})(?:个号|个账号|个邮箱|个帐号|个账户|个席位|席位|个装|件套|份装|枚卡密|次接码|个一组|个一起|个起|封邮件|个打包)|批量起售|起拍|起购|起售|搭售|套餐任选|多规格|多档可选|全家桶/;
 
-export function analyzeListing(title) {
-  const raw = normalizeSubject(compact(title));
+export function analyzeListing(title, category) {
+  const raw = normalizeSubject(compact(normalizeAliases(title)));
+  const shelf = normalizeSubject(compact(normalizeAliases(Array.isArray(category) ? category.join(" ") : category)));
   const t = raw.replace(/(?:非|不含|不是|不提供|并非|不支持|拒绝)(?:成品号?|共享|拼车|合租|半价|试用|体验|日抛|临期|短租|速刷|资格号|镜像站|中转站|家庭组|api|号池|代充)/g," ")
     .replace(/(?:自带|赠送|附带|附送|含|送|附)教程/g," ").replace(/(?:无需|不用|免)绑卡/g," ");
-  const account = sellerAccount.test(t) || (/(?<!无)kiro/.test(t) && /积分账号|额度号/.test(t));
+  const account = sellerAccount.test(t.replace(/(?:不|无须|无需)提供账号/g," ")) || (/(?<!无)kiro/.test(t) && /积分账号|额度号/.test(t)) ||
+    (/带邮箱接码链接/.test(t) && /成品/.test(shelf) && /gpt|openai/.test(t) && /plus/.test(t)) ||
+    /(?:账号|帳號|帐号|邮箱)[. ·—-]{0,8}密码|[账帐][-— ·]{1,6}密|(?:发货|提供|交付)(?:邮箱|账号).{0,6}2fa/.test(t);
   const own = self.test(t);
   const seat = /席位|车位|子号|邀请上车|拉入团队|团队邀请|自动拉/.test(t);
   const share = shared.test(t) || /多人使用|团购|共租|车队|同享|人均|合用|合购|拼单|拼团|人共享/.test(t);
   const recharge = own || charge.test(t) || /原号开通|自号开通/.test(t);
   const off = discount.test(t);
   const neg = negative.test(t);
-  const official = !neg && /正价|官方(?:订阅卡充|直充|充值|代充|卡充|渠道|正规)|官网(?:直充|充值|代充|渠道)|正规(?:充值|代充|卡付)|真实付费|官充|菲区卡[充冲]/.test(t);
-  return {raw, t, account, own, seat, share, recharge, off, neg, official, service: service.test(t),
+  const official = !neg && /正价|官方(?:订阅卡充|直充|充值|代充|卡充|渠道|正规)|官网(?:直充|充值|代充|渠道)|正规(?:充值|代充|卡付)|真实付费|官充|菲区卡充/.test(t.replace(/([直卡代官])冲/g,"$1充"));
+  return {raw, t, shelf, account, own, seat, share, recharge, off, neg, official, service: service.test(t),
     term:termDays(t), warranty:warrantyInfo(title)};
 }
 
 // Resolve delivery *after* the legacy tier recognizers; don't let a brand match win by itself.
 export function refineProduct(candidate, f) {
+  const { t, account, shelf } = f;
+  // A code sold separately is not the same thing as an already verified account.
+  if (!account && /(?:codex|openai|gpt)/.test(t) && /接码.{0,12}(?:配套|服务|单次|自动|次码)|接码.{0,24}配套使用|(?:单独|单次|短效)接码/.test(t)
+      && !/已接码|未接码.{0,4}成品|邮箱接码|代充|充值/.test(t)) return "sms-openai";
+  if (/plus/.test(t) && /^(?:gmail-account|email-account|icloud-email|outlook-account|email-code|sms-openai|other-product)$/.test(candidate ?? "other-product")
+      && !/半成品|接码服务|不提供账号|注册专用|仅邮箱|仅接码|仅售|用于注册|工具|教程|源码|资格|代充|充值|团队|team|非plus|支持注册|普号|白号|free|拼车|镜像|反代|pro\d|gemini|grok|claude|cursor|kiro/.test(t)
+      && (account || /(?:自带|附带|带)邮箱接码链接/.test(t) && /成品/.test(shelf))
+      && trialBrand(t,shelf)) return plusDelivery("chatgpt-plus",f);
   const subject = resolveSubject(candidate, f);
   return productMembership(refineDelivery(subject, f), f, ACCOUNT_VARIANTS);
 }
@@ -161,6 +173,7 @@ function refineDelivery(candidate, f) {
 // comparison. This decides list membership, independently of price eligibility.
 function plusDelivery(candidate, f) {
   const {t, raw, account, share, recharge, own, neg, off} = f;
+  if (!account && !recharge && /免费资格|试用资格号|仅售资格|仅资格|优惠资格号/.test(t)) return "chatgpt-qualification";
   if (/visa充值卡|mastercard充值卡/.test(t)) return "virtual-card";
   if (/源码|源代码|工具链|脚本出售|代提链接|每张卡密对应/.test(t)) return "chatgpt-codex-service";
   if (/单次短效验证|实卡验证|短信接码服务/.test(t) && !account) return "sms-openai";
@@ -183,6 +196,27 @@ function plusDelivery(candidate, f) {
   return "chatgpt-plus";
 }
 
+function trialBrand(t, shelf) {
+  if (foreignPlus.test(t) || /(?:grok|gemini|claude|googleai|cursor|kiro|perplexity|supergro|groplus|xai|telegram|psn|appleone|icloud\+|youtube)/.test(t)) return false;
+  if (/chatgpt|gpt|openai|codex|(?:^|[^a-z])g(?:p)?[·._ -]*plus/.test(t)) return true;
+  if (/grok|gemini|claude|cursor|kiro|googleai|supergro/.test(shelf)) return false;
+  return /gpt|codex|openai|g[.· -]*plus/.test(shelf) ||
+    /(?:已|未|没|需|要)接码|未接phone|已过手机验证|未绑手机|未做验证|(?:已绑|没绑)📱/.test(t) ||
+    /pix(?!el)|upi|ideal/.test(t) && /首登|2fa|老号|成品号/.test(t);
+}
+
+function trialReasons(f, audited) {
+  const {t, shelf, account, recharge, share, own, seat} = f;
+  const reasons = [];
+  // A short guarantee and an unspecified term are both valid in this unit.
+  // Never infer a month or exclusive access from those signals.
+  if (!/plus/.test(t) || (!audited && !trialBrand(t,shelf)) || foreignPlus.test(t)) reasons.push("试用平台证据不足");
+  if (/自助激活|含号与激活方式|需自行激活|自行开通|(?:小时|分钟)(?:号|卡|租)|自动续费代开/.test(t)) reasons.push("非即用成品");
+  if (!account || recharge || share || own || seat || /(?:非|不含|没有|不带|无)(?:plus|成品|账密)|(?:仅|只)(?:限|能|供|支持|可)?(?:网页|web|rt|json|凭证|反代)|网页(?:专用|号)|纯网页|仅发|只发|接码服务|配套使用|cpa格式|反代专用|邮箱令牌|中转|镜像|代注册|买教程|招代理|拼车|半成品|(?:临期|剩余?|仅剩)\d*天|仅链接|仅资格|资格号|未开通|待激活|需绑卡|优惠码|兑换码|套餐升级|(?:^|[^a-z])pro(?:[^a-z]|$)|team|business|(?:^|[^a-z])go(?:[^a-z]|$)|[充冲]值|卡密|cdk|激活链接|(?:^|[^a-z])api(?:[^a-z]|$)/.test(t))
+    reasons.push("非完整试用成品或交付受限");
+  return reasons;
+}
+
 export function comparisonFor(slug, f, audited = false) {
   const unit = priceUnits.get(slug) ?? "仅展示";
   const { t, account, own, seat, share, recharge, off, neg, official, service, term, warranty } = f;
@@ -196,8 +230,10 @@ export function comparisonFor(slug, f, audited = false) {
   if (/账号.*充值|充值.*账号/.test(t) && account && recharge) reasons.push("账号与充值混合");
   if (unit === "仅展示") reasons.push("无统一比价单位");
   if ((account && own) || (off && official) || (neg && /正价|官方直充/.test(t))) reasons.push("交付或付款声明冲突");
-  if (risky.test(t) || multiple.test(t) || service || /教程|脚本|安装包|非会员|非订阅/.test(t)) reasons.push("非标准交付或组合商品");
-  if (qualifier.test(t) || off || neg || /非代充|非直充|非自号|不可充值|不支持充值|不含会员/.test(f.raw)) reasons.push("购买条件或特殊渠道");
+  const trial = unit === "试用成品";
+  if (trial) reasons.push(...trialReasons(f, audited));
+  if (risky.test(trial ? t.replace(/日抛/g,"") : t) || multiple.test(t) || service || /教程|脚本|安装包|非会员|非订阅/.test(t)) reasons.push("非标准交付或组合商品");
+  if (qualifier.test(t) || (!trial && (off || neg || /非代充|非直充|非自号|不可充值|不支持充值/.test(f.raw))) || /不含会员/.test(f.raw)) reasons.push("购买条件或特殊渠道");
   if (/限时使用|使用时长|只保登录|反代专用|仅供|仅支持|需另付|不含订阅|转售|售后补拍|订单补款/.test(t)) reasons.push("使用受限");
   if (share && unit !== "月度单席位") reasons.push("共享或拼车");
   if (/^月度/.test(unit) && term !== 30 || /^年度/.test(unit) && term !== 365) reasons.push("订阅期限不符或不明");
@@ -210,7 +246,7 @@ export function comparisonFor(slug, f, audited = false) {
   if (unit === "单个普号" && /注册教程|注册服务|注册工具|收购|资格|仅邮箱|仅密码|只提供邮箱/.test(t)) reasons.push("非完整普号");
   if (unit === "单个普号" && (!/普号|白号|free|普通账号|普通号/.test(t) || recharge)) reasons.push("未明确普号");
   if ((unit === "单个邮箱" || slug === "email-account") && /gfree|free账号|free号|gpt|codex|claude|gemini|企业|多域名|混合域名|不可发|只能收|仅收件|仅可收|非@?gmail|二手|注册过|回收号|已注册|非独享/.test(t)) reasons.push("非普通独立邮箱");
-  if (unit === "10亿额度成品" && (!account || !/(?<!\d)10亿(?:token|额度)/.test(t) || /邀请码|邀请链接|领取|免费拿/.test(t))) reasons.push("非指定额度成品");
+  if (unit === "10亿额度成品" && (!account || !/(?<!\d)10亿(?:token|额度|(?= |$))/.test(t) || !/muse/.test(t) || /邀请码|邀请链接|领取|免费拿/.test(t))) reasons.push("非指定额度成品");
   if (slug === "gmail-account" && /edu|教育|校友|学校|workspace/.test(t)) reasons.push("非个人邮箱");
   if (unit === "单个邮箱" && (!/邮箱|mail|outlook|hotmail|icloud|谷歌号/.test(t) || /临时|转发|别名|隐私|接[码马]|接信|租用|秒邮|分钟邮|取件|自定义域|转寄|api|github|专用|free|带注册|自助平台|自动注册/.test(t))) reasons.push("非标准邮箱");
   if (unit === "单个账号" && (!/账号|帐号|成品号|直登|苹果id|appleid/.test(t) || /已购|会员|协议号|接码/.test(t))) reasons.push("非标准账号");
@@ -226,6 +262,8 @@ export function comparisonFor(slug, f, audited = false) {
   }
   const evidence = [sellerAccount, self, charge, shared, service, discount, negative, qualifier, risky, multiple]
     .map(rule => t.match(rule)?.[0]).filter(Boolean);
-  return { version: 3, slug, unit, delivery, access, payment, term, warranty, audited, evidence,
+  return { version: 4, slug, unit, delivery, access, payment, term, warranty, audited, evidence,
+    ...(trial && !reasons.length && term === 30 && access === "personal" && !off && !neg && /月卡|月付|包月|月费|(?:1|一)个?月|(?:30|三十)天/.test(t) &&
+      !/概率|临期|首月优惠|可能|不保整月|周抛|剩余|日抛/.test(t) ? {monthlyExclusive:true} : {}),
     status: reasons.length ? "excluded" : "eligible", reasons };
 }

@@ -158,8 +158,10 @@ export function exclusionTest(terms: string[] = []) {
 export function isStandardOffer(o: Offer, slug: string, demo = false) {
   if (o.productSlug !== slug || !(o.price > 0 && Number.isFinite(o.price))) return false;
   if (demo && !o.comparison) return true;
+  if (!demo && !/^https?:\/\/[^/\s]+/i.test(o.url ?? "")) return false;
   const c = o.comparison;
-  return c?.version === 3 && c.slug === slug && c.status === "eligible" &&
+  return c?.version === 4 && c.slug === slug && c.status === "eligible" &&
+    (slug !== "chatgpt-plus" || (c.unit === "试用成品" && c.delivery === "account" && c.access !== "shared")) &&
     Boolean(c.unit) && c.unit !== "仅展示" && c.reasons?.length === 0 &&
     Boolean(c.warranty) && (c.warranty.kind === "long") === o.warranty &&
     (!o.warranty || (c.warranty.days ?? 0) >= 15);

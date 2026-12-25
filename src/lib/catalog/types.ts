@@ -65,6 +65,7 @@ export type Comparison = {
   access: string;
   payment: string;
   term: number | null;
+  monthlyExclusive?: boolean;
   warranty: { kind: "long" | "short" | "initial" | "limited" | "none" | "unknown"; days?: number };
   audited: boolean;
   evidence: string[];
@@ -112,6 +113,7 @@ export type ProductSummary = Product & {
   warrantyAvailability: "in_stock" | "out_of_stock" | "unconfirmed" | "unavailable";
   /** Lowest confirmed, comparable offer. */
   lowestPrice: number | null;
+  monthlyExclusiveLowestPrice?: number | null;
   /** In-stock lowest among offers without confirmed long warranty. */
   nonWarrantyLowestPrice: number | null;
   /** In-stock lowest among warranty offers; null if none. */

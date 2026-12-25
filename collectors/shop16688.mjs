@@ -87,7 +87,9 @@ async function postJson(url, body, opts = {}) {
  */
 export async function collectShop16688(source, options = {}) {
   const base = String(source.baseUrl || DEFAULT_BASE).replace(/\/$/, "");
-  const shopNo = String(source.shopNo || source.shopToken || "").trim();
+  const publicUrl = String(source.shopUrl || source.sourceUrl || "");
+  const fromPath = publicUrl.match(/^https:\/\/(?:www\.)?16688\.com\.cn\/shop\/([a-z0-9_-]+)(?:[/?#]|$)/i);
+  const shopNo = String(source.shopNo || fromPath?.[1] || source.shopToken || "").trim();
   if (!shopNo) {
     return { ok: false, sourceId: source.id, error: "missing shopNo", offers: [] };
   }
@@ -151,7 +153,7 @@ export async function collectShop16688(source, options = {}) {
       const title = cleanText(item?.name);
       const price = numberOrNull(item?.price);
       const goodsNo = cleanText(item?.goods_no);
-      if (!title || price === null || !goodsNo) continue;
+      if (!title || price === null || price <= 0 || !goodsNo) continue;
 
       const { status, stockCount, unknown } = statusFrom16688(item);
       const { productSlug, warranty } = classifyCatalogTitle(title, { price, url: `${base}/goods/${goodsNo}` });

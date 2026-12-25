@@ -17,10 +17,14 @@ export function OfferHeading({ product, offers, children, demo }: {
   // The comparison strip follows the entire filtered set, not just this page.
   const summary = { channelCount: offers.length, inStockCount: 0,
     nonWarrantyLowestPrice: null as number | null, warrantyLowestPrice: null as number | null };
+  const trial = product.slug === "chatgpt-plus";
+  let monthly: number | null = null;
   for (const offer of offers) {
     if (offer.status === "out_of_stock" || (!demo && (!isOfferLive(offer) || offer.source.collectStatus === "failed"))) continue;
     summary.inStockCount++;
     if (!canSetPrice(offer, product.slug, offer.source, demo)) continue;
+    if (trial && offer.comparison?.monthlyExclusive) monthly = Math.min(monthly ?? Infinity, offer.price);
+    if (trial) summary.nonWarrantyLowestPrice = Math.min(summary.nonWarrantyLowestPrice ?? Infinity, offer.price);
     const key = offer.warranty ? "warrantyLowestPrice" : "nonWarrantyLowestPrice";
     if (Number.isFinite(offer.price)) summary[key] = Math.min(summary[key] ?? Infinity, offer.price);
   }
@@ -70,7 +74,8 @@ export function OfferHeading({ product, offers, children, demo }: {
             className={cn(
               // 默认格宽 ≈ 原 5.5rem；价格变长时整组按内容加宽，避免 ¥1,800 挤出
               "inline-grid w-max max-w-full items-stretch max-md:w-full gap-1.5 sm:gap-2",
-              summary.nonWarrantyLowestPrice != null &&
+              monthly != null && summary.warrantyLowestPrice != null
+                ? "grid-cols-3" : monthly != null || summary.nonWarrantyLowestPrice != null &&
                 summary.warrantyLowestPrice != null
                 ? "grid-cols-2 md:grid-cols-[repeat(2,minmax(5.5rem,max-content))]"
                 : "grid-cols-1 md:grid-cols-[minmax(5.5rem,max-content)]",
@@ -78,12 +83,15 @@ export function OfferHeading({ product, offers, children, demo }: {
           >
             {summary.nonWarrantyLowestPrice != null ? (
               <CompareBlock
-                label="非长保最低"
+                label={trial ? "试用成品最低" : "非长保最低"}
                 labelTone="ink"
                 soft="border-[color-mix(in_oklab,var(--apr-ink)_28%,var(--border))] bg-[var(--apr-ink-soft)]"
                 valueClass="text-[var(--apr-price)]"
                 value={formatCny(summary.nonWarrantyLowestPrice)}
               />
+            ) : null}
+            {monthly != null ? (
+              <CompareBlock label="月度独享" soft="border-border bg-muted/40" valueClass="text-foreground" value={formatCny(monthly)} />
             ) : null}
             {summary.warrantyLowestPrice != null ? (
               <CompareBlock

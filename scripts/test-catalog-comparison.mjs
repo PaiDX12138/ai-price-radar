@@ -60,6 +60,21 @@ for (const t of ["质保 30 天", "质保订阅15天", "三十天质保", "质�
 // Cross-platform regressions from the December catalog. Check both decisions:
 // a plausible product page is not sufficient evidence to publish a minimum.
 const regressions = [
+  ["PIX PLUS 12.14号精品老号 已稳定10天|没有手机号绑定|账密2fa|质保一小时","chatgpt-plus",true],
+  ["iC 精品 -Pix / Upi 原生家宽- 纯手搓PLUS成品号 质保一小时内首登","chatgpt-plus",true],
+  ["【已接马】Plus成品号/ic邮箱-upi/gp/pix渠道【质保1小时库存老号部分有使用记录】","chatgpt-plus",true],
+  ["【Upi渠道】Plus独享成品纯手工 |Codex已接|质保首登| 发货 · 账密+2FA+邮箱码获取","chatgpt-plus",true],
+  ["G!P!T 普拉斯 成品号 日抛 未接🐴","chatgpt-plus",true],
+  ["已接马PLUS成品号 iC/微软/域名邮箱 保1h首登","chatgpt-plus",true],
+  ["Codex 接 马码，能使用客户端，日抛plus未接配套使用(自动/手动均有）","sms-openai",false],
+  ["ChatGPT Plus 成品号 仅限网页","chatgpt-plus",false],
+  ["GPT Plus 成品号 仅剩7天 临期","chatgpt-plus",false],
+  ["ChatGPT puls 学生版 提供 4 个月免费资格-需绑卡（无质保）","chatgpt-qualification",false],
+  ["自助激活 Plus 成品号 Codex 成品号","chatgpt-plus",false],
+  ["GPT PLUS 菲区官方卡冲1个月","chatgpt-plus-recharge",true],
+  ["Cluade Pro 月卡 代充","claude-pro-month",true],
+  ["Super Gr0k Ultra 月卡独享成品号","grok-ultra-account",true],
+  ["Muse 成品号 10亿（新号）无质保","muse-ai-account",true],
   ["狗rok Plus 8$ 官方订阅卡充 质保30天订阅", "grok-plus", false],
   ["Gro。k Plus 卡充CDK 一个月", "grok-plus", true],
   ["【官方充值】GP。T Plus 菲区 卡充CDK 一个月（质保订阅）", "chatgpt-plus-recharge", true],
@@ -105,6 +120,10 @@ for (const [title, slug, eligible] of regressions) {
   assert.equal(result.comparison.status === "eligible", eligible, title + ": " + result.comparison.reasons);
 }
 assert.equal(isLongWarrantyTitle("质保7-30天"), false);
+assert.equal(classifyTitle("ChatGPT Plus 30天 带邮箱接码链接和 6小时质保",{category:["GPT成品号"]}).productSlug,"chatgpt-plus");
+assert.equal(classifyTitle("GPT Plus 月卡个人独享成品号").comparison.monthlyExclusive,true);
+assert.ok(!classifyTitle("GPT Plus 个人独享成品号 质保30天").comparison.monthlyExclusive);
+assert.ok(!classifyTitle("GPT Plus 月卡个人独享成品号 概率可用整月").comparison.monthlyExclusive);
 const now = new Date().toISOString();
 const source = { id: "fixture", name: "fixture", platform: "liandong", host: "shop.example.com" };
 const rows = [...good.map(([title]) => title), ...bad].map((sourceTitle,i) => ({
@@ -159,7 +178,7 @@ for (const [i,[old,expected,title]] of membership.entries()) {
 }
 for (const [i,o] of offers.slice(0,rows.length).entries()) assert.equal(o.comparison.status, i < good.length ? "eligible" : "excluded");
 for (const [i, change] of [
-  {price:0}, {price:-1}, {stockCount:0}, {status:"out_of_stock"}, {lifecycle:"pending"},
+  {price:0}, {price:-1}, {url:""}, {comparison:{...offers[0].comparison,version:3}}, {stockCount:0}, {status:"out_of_stock"}, {lifecycle:"pending"},
   {lifecycle:"delisted"}, {sourceId:"failed"}, {comparison:undefined}, {comparison:{...offers[0].comparison,version:1}}, {comparison:{...offers[0].comparison, version:2}}, {comparison:offers[2].comparison},
   {capturedAt:"2000-01-01T00:00:00Z"}, {warranty:false},
 ].entries()) offers.push({...offers[0], id:"reject-"+i, price:0.02, ...change});
@@ -184,7 +203,7 @@ if (at >= 0) {
   assert.equal(snapshot.classificationVersion, classificationVersion());
   assert.deepEqual(snapshot.products, products);
   for (const o of snapshot.offers) {
-    assert.equal(o.comparison.version, 3);
+    assert.equal(o.comparison.version, 4);
     assert.equal(o.comparison.slug, o.productSlug);
     assert.equal(o.comparison.unit, priceUnits.get(o.productSlug));
     assert.equal(o.warranty, o.comparison.warranty.kind === "long");
@@ -241,6 +260,7 @@ try {
     assert.equal(stats.count, live.length, slug);
     assert.equal(stats.min, p.lowestPrice, slug);
     assert.equal(p.lowestPrice, live[0]?.price ?? null, slug);
+    assert.equal(p.monthlyExclusiveLowestPrice, live.find(o=>o.comparison?.monthlyExclusive)?.price ?? null,slug);
     assert.equal(p.warrantyLowestPrice, live.find(o=>o.warranty)?.price ?? null,slug);
     assert.equal(p.nonWarrantyLowestPrice, live.find(o=>!o.warranty)?.price ?? null,slug);
     if (live.length) {

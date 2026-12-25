@@ -75,7 +75,7 @@ try {
   assert.deepEqual(ui.getOffersForProduct("chatgpt-plus").map((offer) => offer.id), ["account"]);
   assert.deepEqual(ui.getOffersForProduct("sms-openai").map((offer) => offer.id), ["phone"]);
   const plus = ui.listProductSummaries("chatgpt").find((summary) => summary.slug === "chatgpt-plus");
-  assert.equal(plus.lowestPrice, null, "SMS price must not determine subscription minimum");
+  assert.equal(plus.lowestPrice, 18, "trial price must come from the account, not SMS");
   assert.equal(plus.channelCount, 1, "SMS must not inflate subscription channels");
   assert.equal(plus.inStockCount, 1, "SMS must not inflate subscription stock-offer count");
   const sms = ui.listProductSummaries("sms").find((summary) => summary.slug === "sms-openai");

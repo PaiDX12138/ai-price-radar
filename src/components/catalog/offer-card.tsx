@@ -177,6 +177,9 @@ export function OfferCard({ offer, preferences, busy, onMark }: OfferCardProps) 
             >
               {warrantyLabel}
             </Badge>
+            {comparison?.unit === "试用成品" && comparison.status === "eligible" && comparison.term == null && (
+              <Badge variant="secondary" className="h-5 shrink-0 px-1.5 text-[11px]">非明确月卡</Badge>
+            )}
             {comparison?.status === "excluded" && (
               <Badge variant="secondary" data-tooltip={comparison.reasons.join("；")} className="h-5 shrink-0 px-1.5 text-[11px]">
                 仅展示

@@ -114,10 +114,10 @@ export function ProductCard({ product, q, exclude }: ProductCardProps) {
         <CardContent className="space-y-3">
           <div className="grid grid-cols-2 gap-2">
             <PriceBlock
-              label="非长保最低"
-              value={product.nonWarrantyLowestPrice}
+              label={product.slug === "chatgpt-plus" ? "试用成品最低" : "非长保最低"}
+              value={product.slug === "chatgpt-plus" ? product.lowestPrice : product.nonWarrantyLowestPrice}
               tone="ink"
-              availability={product.nonWarrantyAvailability}
+              availability={product.slug === "chatgpt-plus" && product.lowestPrice != null ? "in_stock" : product.nonWarrantyAvailability}
             />
             <PriceBlock
               label="长保最低"

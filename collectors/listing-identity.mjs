@@ -1,5 +1,20 @@
 // Normalize the subject before deciding which service/tier is being sold.
 // Do not use shop name, observed price or the reference site's minimum as evidence.
+// Shared by the tier recognizer and the independent price evidence pass.
+// Do not convert bare G, GP, AI, Plus or a payment channel to a brand.
+export function normalizeAliases(text) {
+  return String(text ?? "").normalize("NFKC").toLowerCase()
+    .replace(/[\u200b-\u200d\ufeff\ufe0f]/g, "")
+    .replace(/g[рp][тt]|g1p1t|g[!·._-]+p[!·._-]*t|鸡皮踢|[🐓🐔]pt|\bgtp\b/gu,"gpt")
+    .replace(/(?:鸡皮|🐔皮|🐓皮)(?=\s*(?:plus|普拉斯|成品|普号|pro))/g,"gpt")
+    .replace(/\boai(?=[^a-z]|plus|pro|$)/g,"openai")
+    .replace(/普拉斯|普鲁斯|\bpu(?:lu|l)s\b/g,"plus")
+    .replace(/\bcoedx\b/g,"codex").replace(/cluade|克老德|克劳德/g,"claude")
+    .replace(/\bgemin\b/g,"gemini").replace(/\b(?:g0rk|gokr|gr0k)\b|哥rok|g\s+ok(?=\s*(?:ultra|super|premium|plus))/g,"grok")
+    .replace(/\bperplextiy\b/g,"perplexity").replace(/纸飞几/g,"纸飞机")
+    .replace(/接\s*(?:马码?|🐴|🐎|ma(?![a-z])|吗)/g,"接码");
+}
+
 export function normalizeSubject(text) {
   return text.replace(/g[._· -]*[r2][._· -]*[0o][._· -]*k|狗r[0o]k|gork|格洛克|xai(?=plus|super|premium|ultra|lite|[^a-z]|$)|gro\*|gro(?=[· -]*x[· -]*cursor|plus|premium|heavy|super|ultra|lite|普号|free)/g, "grok")
     .replace(/g[._· -]*p[._· -]*t/g, "gpt")
@@ -128,13 +143,21 @@ export function identityRisk(slug, f, unit, audited) {
   if (/(?:代充|直充|充值).{0,2}成品|成品.{0,2}(?:代充|直充|充值)/.test(t)) return "充值与成品混售";
   if (/^(?:chatgpt|claude)-/.test(slug) && /(?<!\d)5x.{0,8}20x|20x.{0,8}5x|100(?:刀|美金)?[ 、+-]+200(?:刀|美金)?/.test(t)) return "多档混售";
   if (/^gemini-/.test(slug) && /plus.*pro|pro.*plus|pro.*ultra|ultra.*pro|5x.*20x|20x.*5x|家庭|资格/.test(t)) return "非单一 Gemini 订阅";
-  if (slug.startsWith("grok-") && /plus.{0,8}premium|premium.{0,8}plus|premium.{0,8}super|super.{0,8}ultra/.test(t)) return "多档 Grok 订阅";
+  if (slug.startsWith("grok-") && /plus.{0,8}premium|premium.{0,8}plus|premium.{0,8}super|super.{0,8}ultra/.test(t.replace(/supergrok/g,"grok"))) return "多档 Grok 订阅";
   if (slug.startsWith("x-twitter-") && (!xMembership.test(t) || grok.test(t) || gpt.test(t))) return "非独立 X 会员";
   if (slug === "chatgpt-team" && /[2-9]\d*x|母号|包车|多人|整车|企业版|高级席位/.test(t)) return "非标准单席位";
   const brand = slug.split("-")[0];
   const expected = {chatgpt:gpt, claude:/claude|anthropic/, grok, gemini, kiro:/kiro/, cursor:/cursor/,
     telegram:/telegram|飞机|tg/, duolingo:/duolingo|多邻国/, perplexity:/perplexity/}[brand];
-  if (!audited && expected && !expected.test(t) && !(slug === "chatgpt-team" && /team1x|team普通|team标准/.test(t))) return "平台证据不足";
+  // A shelf may disambiguate a concrete plan but must never supply a tier,
+  // term, delivery, or override an explicit competing brand.
+  const tiers = {chatgpt:/pro(?:100|200|500|5x|20x)|(?:100|200|500)美金|go(?:月|卡|代充)/,
+    claude:/max(?:5|20)x|pro月卡/, grok:/premium|super|ultra/, gemini:/ultra(?:5|20)x/,
+    cursor:/pro(?:plus|\+)|ultra/,kiro:/pro(?:max|plus|\+)|power/};
+  const competitors = [gpt, grok, gemini, /claude|anthropic/, /kiro/, /cursor/, /perplexity/, /duolingo|多邻国/, /telegram/];
+  const supported = expected && expected.test(f.shelf ?? "") && tiers[brand]?.test(t) &&
+    !competitors.some(re=>re.test(t)) && competitors.filter(re=>re.test(f.shelf)).length===1;
+  if (!audited && expected && !expected.test(t) && !supported && !(slug === "chatgpt-team" && /team1x|team普通|team标准/.test(t))) return "平台证据不足";
   if (slug.startsWith("chatgpt-pro-") && /team|business|席位/.test(t)) return "非个人 Pro";
   if (slug === "gemini-recharge" && !/pro/.test(t)) return "未明确 Gemini Pro";
   if (slug.startsWith("cursor-") && /三合一|grok|xai|gro·x/.test(t)) return "非独立 Cursor";

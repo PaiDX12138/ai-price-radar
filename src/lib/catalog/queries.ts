@@ -102,19 +102,31 @@ function holdPriceOutliers(bundle: CatalogBundle) {
     const prices = [...shops.values()].sort((a, b) => a - b);
     // Commodity accounts can have multiple price bands. Three distinct shops
     // within 25% of each other support a low band; one shop with many SKUs cannot.
-    if (slug.endsWith("-free-account") || slug === "grok-account" || slug === "claude-account") {
-      for (let i = 2; i < prices.length; i++) {
-        if (prices[i] <= prices[i-2] * 1.25) {
-          corroborated.set(slug, prices[i-2]);
+    if (slug.endsWith("-free-account") || slug === "grok-account" || slug === "claude-account" || slug === "chatgpt-plus") {
+      const distinct = new Map<string,number>();
+      if (slug === "chatgpt-plus") {
+        const voted = new Set<string>();
+        for (const o of candidates.filter(o=>o.productSlug===slug).sort((a,b)=>a.price-b.price)) {
+          if (o.price !== shops.get(o.sourceId) || voted.has(o.sourceId)) continue;
+          const key = o.sourceTitle.normalize("NFKC").toLowerCase().replace(/[\s\p{P}\p{S}]/gu, "");
+          if (!distinct.has(key)) { distinct.set(key,o.price); voted.add(o.sourceId); }
+        }
+      }
+      const bands = slug === "chatgpt-plus" ? [...distinct.values()].sort((a,b)=>a-b) : prices;
+      for (let i = 2; i < bands.length; i++) {
+        if (bands[i] <= bands[i-2] * 1.25) {
+          corroborated.set(slug, bands[i-2]);
           break;
         }
       }
     }
-    thresholds.set(slug, prices[Math.floor((prices.length - 1) / 2)] * 0.2);
+    // Trial listings span a much shorter price band. A single anomalous
+    // quote must not replace the market floor. Never use the monthly median.
+    thresholds.set(slug, prices[Math.floor((prices.length - 1) / 2)] * (slug === "chatgpt-plus" ? 0.35 : 0.2));
   }
   for (const o of candidates) {
     if (o.comparison && o.price < Math.min(thresholds.get(o.productSlug) ?? 0, corroborated.get(o.productSlug) ?? Infinity)) {
-      o.comparison = { ...o.comparison, status: "excluded", reasons: ["低于同组店铺中位价的 20%，待复核"] };
+      o.comparison = { ...o.comparison, status: "excluded", reasons: ["异常低于同组店铺中位价，待复核"] };
     }
   }
 }
@@ -726,6 +738,7 @@ export function summarizeProduct(
   return {
     ...product,
     lowestPrice: lowest?.price ?? null,
+    monthlyExclusiveLowestPrice: cheapest(priced.filter(o=>o.comparison?.monthlyExclusive))?.price ?? null,
     nonWarrantyLowestPrice: nonWarrantyLowest?.price ?? null,
     warrantyLowestPrice: warrantyLowest?.price ?? null,
     nonWarrantyAvailability: availability(false),

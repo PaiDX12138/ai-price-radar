@@ -280,6 +280,10 @@ function platformToSourcePlatform(platform) {
 
 function buildSourceMeta(source, result) {
   const kind = String(source.collectorKind || source.kind || "");
+  if (kind === "shop16688") {
+    return { id: source.id, name: sanitizeShopDisplayName(result.meta?.shopName || source.name || source.id),
+      platform: "shop16688", collectorKind: kind, host: hostOf(source.baseUrl), listedAt: source.listedAt };
+  }
   if (kind === "shopApi") {
     return {
       id: source.id,
@@ -412,14 +416,19 @@ async function writeBatchCatalog(batchSuccess, failedById, stats, withdrawSource
 /**
  * @param {import('better-sqlite3').Database} db
  * @param {ReturnType<typeof getSharedProxyPool>} pool
- * @param {{ shopId?: string | null }} [opts]
+ * @param {{ shopId?: string | null, shopIds?: string[] }} [opts]
  */
 export async function runTick(db, pool, opts = {}) {
   const channelCount = pool.channelCount;
   const forceId = String(opts.shopId || "").trim();
   /** @type {ReturnType<typeof claimDueShops>} */
   let claimed;
-  if (forceId) {
+  if (opts.shopIds) {
+    if (!Array.isArray(opts.shopIds) || opts.shopIds.length > 24) throw Error("Invalid batch size");
+    claimed = db.transaction(() => [...new Set(opts.shopIds)].map(id => claimShopById(db, {
+      id, owner: WORKER_OWNER, channelCount, leaseMs: LEASE_MS,
+    })).filter(Boolean))();
+  } else if (forceId) {
     const one = claimShopById(db, {
       id: forceId,
       owner: WORKER_OWNER,
@@ -647,7 +656,7 @@ export async function runTick(db, pool, opts = {}) {
   const backlog = db.prepare(`SELECT 1 FROM shops WHERE enabled=1 AND status!='unsupported'
     AND (next_collect_at IS NULL OR next_collect_at <= ?) AND (lease_until IS NULL OR lease_until < ?) LIMIT 1`);
   const now = new Date().toISOString();
-  return { claimed: claimed.length, success, failed, backlog: !!backlog.get(now, now) };
+  return { claimed: claimed.length, success, failed, deferred, withdrawn, partial, backlog: !!backlog.get(now, now) };
 }
 
 async function main() {

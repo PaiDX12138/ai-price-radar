@@ -4784,7 +4784,7 @@ function classifyTitleWithoutContext(title, opts = {}) {
  * @param {{price?: number|null, url?: string, category?: string|string[]}} [opts]
  */
 function classifyCandidate(title, opts = {}) {
-  const audited = auditedClassification(title, opts.url);
+  const audited = auditedClassification(opts.originalTitle ?? title, opts.url);
   if (audited && PRODUCT_SEED.some((product) => product.slug === audited)) {
     return { productSlug: audited, audited: true };
   }
@@ -4880,9 +4880,12 @@ function classifyCandidate(title, opts = {}) {
   return candidates.size === 1 ? { ...result, productSlug: [...candidates][0] } : result;
 }
 
+import { normalizeAliases } from "./listing-identity.mjs";
+
 export function classifyTitle(title, opts = {}) {
-  const candidate = classifyCandidate(title, opts);
-  const facts = analyzeListing(candidate.variant ?? title);
+  const normalized = normalizeAliases(title);
+  const candidate = classifyCandidate(normalized, {...opts, originalTitle:title});
+  const facts = analyzeListing(candidate.variant ?? normalized, opts.category);
   const productSlug = candidate.audited ? candidate.productSlug : refineProduct(candidate.productSlug, facts);
   return { productSlug, warranty: facts.warranty.kind === "long",
     comparison: comparisonFor(productSlug || "other-product", facts, candidate.audited) };

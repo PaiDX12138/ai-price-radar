@@ -104,9 +104,10 @@ try {
     assert.deepEqual(ids("chatgpt-qualification"), new Set(["screenshot", "half-with-reset", "sold-out"]));
     const summary = slug => ui.listProductSummaries("chatgpt").find(p => p.slug === slug);
     const plus = summary("chatgpt-plus");
-    assert.equal(plus.lowestPrice, null, "Free offer must not determine Plus minimum");
-    assert.equal(plus.nonWarrantyLowestPrice, null);
-    assert.equal(plus.warrantyLowestPrice, null, "warranty is not a subscription duration");
+    assert.equal(plus.lowestPrice, 17.15, "First-login trial, not a qualification or Free offer");
+    assert.equal(plus.nonWarrantyLowestPrice, 17.15);
+    assert.equal(plus.warrantyLowestPrice, 29.16, "long warranty is independent of term");
+    assert.equal(snapshot.offers.find(o=>o.id==="plus-warranty").comparison.term, null);
     assert.equal(plus.channelCount, 3);
     assert.equal(plus.inStockCount, 3);
     assert.equal(summary("chatgpt-qualification").lowestPrice, null);

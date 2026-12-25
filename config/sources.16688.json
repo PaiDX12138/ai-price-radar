@@ -3,6 +3,26 @@
   "note": "16688 shops imported from mirror merchants",
   "sources": [
     {
+      "id": "16688-s921993",
+      "platform": "shop16688",
+      "collectorKind": "shop16688",
+      "baseUrl": "https://www.16688.com.cn",
+      "shopNo": "S921993",
+      "name": "Ai 小呆",
+      "sourceUrl": "https://www.16688.com.cn/shop/S921993",
+      "enabled": true
+    },
+    {
+      "id": "16688-s805198",
+      "platform": "shop16688",
+      "collectorKind": "shop16688",
+      "baseUrl": "https://www.16688.com.cn",
+      "shopNo": "S805198",
+      "name": "Giant Tortoise- Ai",
+      "sourceUrl": "https://www.16688.com.cn/shop/S805198",
+      "enabled": true
+    },
+    {
       "id": "16688-mengze",
       "platform": "shop16688",
       "collectorKind": "shop16688",

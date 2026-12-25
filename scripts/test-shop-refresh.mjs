@@ -57,7 +57,7 @@ try {
     cpSync(join(root, path), join(dir, path), { recursive: true, filter: file => !/\.[^\\/.]+$/.test(file) || /\.[mc]js$/i.test(file) });
   }
   for (const path of ["config/catalog-classification-evidence.json", "scripts/reclassify-offers-once.mjs",
-    "scripts/load-env-local.mjs", "scripts/worker.mjs"]) {
+    "scripts/load-env-local.mjs", "scripts/worker.mjs", "scripts/refresh-shops.mjs", "config/sources.16688.json"]) {
     mkdirSync(dirname(join(dir, path)), { recursive: true });
     cpSync(join(root, path), join(dir, path));
   }
@@ -127,7 +127,34 @@ try {
   assert.equal(logs.at(-1).attempted, 0);
   assert.equal(logs.filter(row => row.sourceId === "shop").length, 2);
   assert.equal(logs.filter(row => row.type === "worker_batch").length, 2);
-  console.log("shop refresh OK");
+  const {sync16688,queue,seeds}=await load("scripts/refresh-shops.mjs");
+  const [a,b]=seeds;
+  insertShop(db,{...b,enabled:false,status:"disabled"});
+  assert.equal(sync16688(db,[a,b]).inserted,1);
+  assert.equal(sync16688(db,[a,b]).inserted,0);
+  assert.equal(getShop(db,b.id).enabled,0);
+  assert.deepEqual(queue(db,true).shops.map(s=>s.id),[a.id]);
+  globalThis.fetch = async (url,opts) => {
+    assert.equal(JSON.parse(opts.body).shop_no,a.shopNo);
+    if (url.endsWith("/shop/detail")) return Response.json({code:1,data:{name:"public 16688"}});
+    assert.ok(url.endsWith("/goods/list"));
+    return Response.json({code:1,data:{list:[
+      {goods_no:"A",name:"PIX PLUS 精品老号 账密2fa 质保一小时",price:30,stock_available_quantity:2},
+      {goods_no:"B",name:"Codex 接 马码，日抛plus未接配套使用",price:2,stock_available_quantity:99},
+      {goods_no:"C",name:"PLUS 成品号 未接马",price:1,stock_available_quantity:0},
+    ]}});
+  };
+  const synced=await runTick(db,pool,{shopIds:[a.id,b.id]});
+  assert.equal(synced.claimed,1);
+  assert.equal(synced.success,1);
+  const current=snapshot();
+  assert.equal(current.sources.find(s=>s.id===a.id).platform,"shop16688");
+  const listings=current.offers.filter(o=>o.sourceId===a.id);
+  assert.equal(listings.length,3);
+  assert.equal(listings.find(o=>o.price===30).comparison.status,"eligible");
+  assert.equal(listings.find(o=>o.price===2).productSlug,"sms-openai");
+  assert.equal(listings.find(o=>o.price===1).status,"out_of_stock");
+  console.log("shop refresh OK: idempotent 16688 sync, disabled preservation, worker, public snapshot");
 } finally {
   globalThis.fetch = fetchBefore;
   db?.close();
