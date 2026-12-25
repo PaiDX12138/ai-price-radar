@@ -54,7 +54,7 @@ const success = (apply = false) => {
   return JSON.parse(result.stdout);
 };
 assert.notEqual(run(true, "invalid-platform").status, 0);
-assert.equal(success().results[0].changed, 11);
+assert.equal(success().results[0].changed, 12);
 assert.equal(readFileSync(path, "utf8"), input, "dry-run must not write");
 assert.equal(readdirSync(catalogDir).length, 1);
 const applied = success(true);
@@ -95,14 +95,16 @@ process.chdir(dir);
 Date.now = () => Date.parse(at) + 30 * 60 * 1000;
 try {
   const ui = await import(pathToFileURL(join(dir, "queries.mjs")).href);
-  assert.deepEqual(new Set(ui.getOffersForProduct("claude-pro-month").map(({ id }) => id)), new Set(["pro", "pro-warranty"]));
+  assert.deepEqual(new Set(ui.getOffersForProduct("claude-pro-month").map(({ id }) => id)), new Set(["pro-warranty"]));
+  assert.deepEqual(ui.getOffersForProduct("claude-shared").map(o => o.id), ["pro"]);
   const summary = (slug, platform) => ui.listProductSummaries(platform).find((p) => p.slug === slug);
+  assert.equal(summary("claude-shared","claude").lowestPrice, null);
   const pro = summary("claude-pro-month", "claude");
   assert.equal(pro.lowestPrice, 134, "API credit must not determine Pro minimum");
   assert.equal(pro.nonWarrantyLowestPrice, null);
   assert.equal(pro.warrantyLowestPrice, 134);
-  assert.equal(pro.channelCount, 2);
-  assert.equal(pro.inStockCount, 2);
+  assert.equal(pro.channelCount, 1);
+  assert.equal(pro.inStockCount, 1);
   const max = summary("claude-max-20x", "claude");
   assert.equal(max.lowestPrice, null);
   assert.equal(max.warrantyLowestPrice, null, "API marketing must not set Max warranty minimum");
@@ -111,7 +113,7 @@ try {
   const claudeTransit = summary("claude-mirror", "claude");
   assert.equal(claudeTransit.lowestPrice, null, "delisted credit must not be resurrected");
   assert.equal(claudeTransit.channelCount, 3);
-  const multi = summary("chatgpt-mirror", "chatgpt");
+  const multi = summary("multi-model-mirror", "other");
   assert.equal(multi.lowestPrice, null);
   assert.equal(multi.channelCount, 5);
 } finally { Date.now = realNow; process.chdir(cwd); }

@@ -44,7 +44,7 @@ const cases = [
   ["ChatGPT Plus 账号 不是Team", {}, "chatgpt-plus"],
   ["api G plus月订阅", {}, "chatgpt-mirror"],
   ["ChatGPT Plus 成品号 仅反代 非API", {}, "chatgpt-mirror"],
-  ["【美区】G1rok Plus 一个月", {}, "grok-plus"],
+  ["【美区】G1rok Plus 一个月", {}, "grok-unspecified"],
   ["fengqingyun.top/chat plus 一个月1000额度", { url: "https://catfk.com/item/xarcpm" }, "chatgpt-mirror"],
   ["自助订阅半价plus 一卡一绑 到期可续费", { url: "https://wzyp.cn/item/mor2s1" }, "chatgpt-plus-recharge"],
   ["🌟Codex Plus CDK【菲区卡冲~保订阅】（可自助兑换-支持续费）", {}, "chatgpt-plus-recharge"],
@@ -88,13 +88,13 @@ const cases = [
   ["GPT Plus 独享账号 已接码", { category: mirrorCategory }, "chatgpt-plus"],
   ["ChatGPT Plus 官方直充 质保30天", { category: mirrorCategory }, "chatgpt-plus-recharge"],
   ["GPT Plus 正价代充 自备账号", { category: mirrorCategory }, "chatgpt-plus-recharge"],
-  ["GPT Plus 半成品 Free号", { category: mirrorCategory }, "chatgpt-free-account"],
+  ["GPT Plus 半成品 Free号", { category: mirrorCategory }, "chatgpt-qualification"],
   ["GPT Plus VISA 0刀虚拟卡", { category: mirrorCategory }, "virtual-card"],
   ["Plus 美国实卡 专用接码", { category: mirrorCategory }, "sms-openai"],
   ["GPT Plus 正规充值定金", { category: mirrorCategory }, null],
 ];
 for (const [title, context, expected] of cases) assert.equal(classifyTitle(title, context).productSlug, expected, JSON.stringify({ title, context }));
-assert.equal(seedProducts().length, 101);
+assert.equal(seedProducts().length, 127);
 
 // Reproduce the successive screenshot cases without touching real data.
 const at = "2026-11-07T10:29:37.558Z";

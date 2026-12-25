@@ -356,6 +356,11 @@ const GEMINI_PRODUCT_ORDER = [
   "gemini-pro",
   "gemini-mirror",
   "gemini-service",
+  "gemini-links",
+  "gemini-family",
+  "gemini-flow",
+  "gemini-other-account",
+  "gemini-unspecified",
 ] as const;
 
 /** 邮箱：对照参考站 — Gmail → Outlook → iCloud → 教育 → 其他 */
@@ -365,6 +370,7 @@ const EMAIL_PRODUCT_ORDER = [
   "icloud-email",
   "education-email",
   "email-account",
+  "email-code",
 ] as const;
 
 /** 邮箱板块类型（目前统一 邮箱/账号） */
@@ -398,6 +404,10 @@ const OTHER_PRODUCT_ORDER = [
   "telegram-premium",
   "virtual-card",
   "gift-card",
+  "muse-ai-invite",
+  "dreamina-credits",
+  "telegram-stars",
+  "multi-model-mirror",
   "other-product",
 ] as const;
 
@@ -423,6 +433,9 @@ const CLAUDE_PRODUCT_ORDER = [
   "claude-team-standard",
   "claude-mirror",
   "claude-service",
+  "claude-remote",
+  "claude-shared",
+  "claude-unspecified",
 ] as const;
 
 /** Cursor 渠道固定顺序：普号 → Plus → Pro → Pro+ → Ultra → 辅助 */
@@ -437,6 +450,8 @@ const CURSOR_PRODUCT_ORDER = [
   "cursor-ultra",
   "cursor-ultra-account",
   "cursor-service",
+  "cursor-credits",
+  "cursor-unspecified",
 ] as const;
 
 /** Kiro 渠道固定顺序：Free → Pro → Pro+ → Pro Max → Power → 额度 → 中转 → 辅助 */
@@ -453,6 +468,8 @@ const KIRO_PRODUCT_ORDER = [
   "kiro-quota-recharge",
   "kiro-mirror",
   "kiro-service",
+  "kiro-other-account",
+  "kiro-student",
 ] as const;
 
 /** Grok 渠道固定顺序：Grok 档位全部在前，X 订阅档排在后面 */
@@ -469,6 +486,10 @@ const GROK_PRODUCT_ORDER = [
   "grok-service",
   "x-twitter-premium",
   "x-twitter-premium-plus",
+  "grok-bundle",
+  "grok-mirror",
+  "grok-shared",
+  "grok-unspecified",
 ] as const;
 
 /** Distinct deliveryType values for the active platform tab. */

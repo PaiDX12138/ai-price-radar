@@ -1,3 +1,4 @@
+import { productMembership, specialistGroups } from "./catalog-membership.mjs";
 import { normalizeSubject, resolveSubject, identityRisk } from "./listing-identity.mjs";
 
 // Standard groups are explicit: adding a seed without a price policy is an error.
@@ -13,6 +14,7 @@ export const ACCOUNT_VARIANTS = new Map([
   ["grok-ultra", "grok-ultra-account"],
   ["gemini-ultra-5x", "gemini-ultra-5x-account"],
   ["gemini-ultra-20x", "gemini-ultra-20x-account"],
+  ["chatgpt-go", "chatgpt-go-account"],
   ["chatgpt-pro-5x", "chatgpt-pro-5x-account"],
   ["chatgpt-pro-20x", "chatgpt-pro-20x-account"],
   ["chatgpt-pro-500", "chatgpt-pro-500-account"],
@@ -23,7 +25,7 @@ export const ACCOUNT_VARIANTS = new Map([
 
 const groups = {
   "月度自号充值": [
-    "chatgpt-plus-recharge", "chatgpt-go", ...ACCOUNT_VARIANTS.keys(),
+    "chatgpt-plus-recharge", ...ACCOUNT_VARIANTS.keys(),
     "kiro-pro", "kiro-pro-plus", "kiro-pro-max", "kiro-power",
     "gemini-recharge", "gemini-plus",
     "x-twitter-premium", "x-twitter-premium-plus", "perplexity-account",
@@ -42,6 +44,7 @@ const groups = {
   "单个账号": ["apple-id-account", "telegram-account"],
   // No common denomination, tier, service or vendor: do not compare unrelated units.
   "仅展示": [
+    ...specialistGroups.map(p => p.slug),
     "chatgpt-plus-shared", "chatgpt-plus-flex-recharge",
     "chatgpt-codex-service", "chatgpt-mirror", "kiro-mirror", "claude-mirror", "gemini-mirror",
     "cursor-service", "kiro-service", "claude-service", "gemini-service", "grok-service",
@@ -137,7 +140,7 @@ export function analyzeListing(title) {
 // Resolve delivery *after* the legacy tier recognizers; don't let a brand match win by itself.
 export function refineProduct(candidate, f) {
   const subject = resolveSubject(candidate, f);
-  return refineDelivery(subject, f);
+  return productMembership(refineDelivery(subject, f), f, ACCOUNT_VARIANTS);
 }
 
 function refineDelivery(candidate, f) {
@@ -223,6 +226,6 @@ export function comparisonFor(slug, f, audited = false) {
   }
   const evidence = [sellerAccount, self, charge, shared, service, discount, negative, qualifier, risky, multiple]
     .map(rule => t.match(rule)?.[0]).filter(Boolean);
-  return { version: 2, slug, unit, delivery, access, payment, term, warranty, audited, evidence,
+  return { version: 3, slug, unit, delivery, access, payment, term, warranty, audited, evidence,
     status: reasons.length ? "excluded" : "eligible", reasons };
 }

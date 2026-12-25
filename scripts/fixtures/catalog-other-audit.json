@@ -352,7 +352,7 @@
   },
   {
     "title": "谷歌母号临时邮箱注册G-openAI专用",
-    "expected": "gmail-account",
+    "expected": "email-code",
     "category": [
       "plsu",
       "card",
@@ -704,7 +704,7 @@
   },
   {
     "title": "谷歌临时邮箱G专用",
-    "expected": "gmail-account",
+    "expected": "email-code",
     "category": [
       "邮箱账号",
       "card",
@@ -715,7 +715,7 @@
   },
   {
     "title": "[G!P!T 专用]谷歌母号临时邮箱注册G-openAI专用",
-    "expected": "gmail-account",
+    "expected": "email-code",
     "category": [
       "其他普通邮箱",
       "card",
@@ -1359,7 +1359,7 @@
   },
   {
     "title": "G0rk Premium 美区会员（一个月）",
-    "expected": "grok-premium",
+    "expected": "grok-unspecified",
     "category": [
       "gro",
       "card",
@@ -1392,7 +1392,7 @@
   },
   {
     "title": "G0rk Super 美区会员（一个月）",
-    "expected": "grok-super",
+    "expected": "grok-unspecified",
     "category": [
       "gro",
       "card",
@@ -1458,7 +1458,7 @@
   },
   {
     "title": "马斯克的ai super heavy 1个月",
-    "expected": "grok-ultra",
+    "expected": "grok-unspecified",
     "category": [
       "C496583",
       "自动发货",
@@ -1480,7 +1480,7 @@
   },
   {
     "title": "Superheavy三个月【稳定28天】",
-    "expected": "grok-ultra",
+    "expected": "grok-unspecified",
     "category": [
       "Gro-k Heavy",
       "card",
@@ -1491,7 +1491,7 @@
   },
   {
     "title": "G0rk Ultra 美区会员（一个月）",
-    "expected": "grok-ultra",
+    "expected": "grok-unspecified",
     "category": [
       "gro",
       "card",
@@ -1524,7 +1524,7 @@
   },
   {
     "title": "（已补货）muse自动邀请卡密10次卡/30次卡（给自己的号拉满额度！）",
-    "expected": "muse-ai-account",
+    "expected": "muse-ai-invite",
     "category": [
       "muse AI",
       "自动发货",
@@ -2981,7 +2981,7 @@
   },
   {
     "title": "Telegram 星星代充 / 规格1",
-    "expected": "telegram-premium",
+    "expected": "telegram-stars",
     "category": [
       "Telegram-星星⭐",
       "人工处理",
@@ -2992,7 +2992,7 @@
   },
   {
     "title": "Telegram 星星代充 / 规格2",
-    "expected": "telegram-premium",
+    "expected": "telegram-stars",
     "category": [
       "Telegram-星星⭐",
       "人工处理",
@@ -3003,7 +3003,7 @@
   },
   {
     "title": "Telegram 星星代充 / 规格5",
-    "expected": "telegram-premium",
+    "expected": "telegram-stars",
     "category": [
       "Telegram-星星⭐",
       "人工处理",
@@ -3014,7 +3014,7 @@
   },
   {
     "title": "Telegram 星星代充 / 规格4",
-    "expected": "telegram-premium",
+    "expected": "telegram-stars",
     "category": [
       "Telegram-星星⭐",
       "人工处理",
@@ -3025,7 +3025,7 @@
   },
   {
     "title": "Telegram 星星代充 / 规格3",
-    "expected": "telegram-premium",
+    "expected": "telegram-stars",
     "category": [
       "Telegram-星星⭐",
       "人工处理",
@@ -4028,7 +4028,7 @@
   },
   {
     "title": "菲区 go",
-    "expected": "chatgpt-go",
+    "expected": "chatgpt-unspecified",
     "category": [
       "C780929",
       "人工发货",
@@ -5370,7 +5370,7 @@
   },
   {
     "title": "gemini3个月链接 自行绑卡 绑定0刀卡 链接2027.1.1日过期 大户批发可谈",
-    "expected": "gemini-recharge",
+    "expected": "gemini-links",
     "category": [
       "C196474",
       "自动发货",
@@ -5381,7 +5381,7 @@
   },
   {
     "title": "gemini3个月链接 自行绑卡 绑定0刀卡 挑号号不行打开没优惠链接就没用了",
-    "expected": "gemini-recharge",
+    "expected": "gemini-links",
     "category": [
       "Gemini",
       "card",
@@ -5413,7 +5413,7 @@
   },
   {
     "title": "反重力pro号[保首登]",
-    "expected": "gemini-year",
+    "expected": "gemini-other-account",
     "category": [
       "Gemini(福利价)含谷歌接码",
       "card",
@@ -5424,7 +5424,7 @@
   },
   {
     "title": "反重力3个月 pro成品号（JSON文件，带账号信息。随机地区，包首登）",
-    "expected": "gemini-year",
+    "expected": "gemini-other-account",
     "category": [
       "gemini",
       "自动发货",
@@ -5435,7 +5435,7 @@
   },
   {
     "title": "谷歌antigravity 反重力 pro1年或18个月会员账号「已经设置好一切，开箱即用，超高权重！」",
-    "expected": "gemini-year",
+    "expected": "gemini-other-account",
     "category": [
       "谷歌",
       "自动发货",
@@ -5446,7 +5446,7 @@
   },
   {
     "title": "高质量反重力Pro18个月Antigravity成品号(已过验证，可直接登录，带RT的Json格式",
-    "expected": "gemini-year",
+    "expected": "gemini-other-account",
     "category": [
       "C388203",
       "自动发货",
@@ -5457,7 +5457,7 @@
   },
   {
     "title": "反重力pro已过码 无需验证 带rt凭证｜到手即用 已过反重力Antigravity验证",
-    "expected": "gemini-year",
+    "expected": "gemini-other-account",
     "category": [
       "Gemini Pro",
       "card",
@@ -5468,7 +5468,7 @@
   },
   {
     "title": "Antigravity反重力pro成品号带（带RT，已过验证，可直接使用）",
-    "expected": "gemini-year",
+    "expected": "gemini-other-account",
     "category": [
       "Gemini 成品",
       "card",
@@ -5490,7 +5490,7 @@
   },
   {
     "title": "高质量反重力Pro-Antigravity成品号(3-6个月(已过验证，可直接登录，带RT的Json格式",
-    "expected": "gemini-year",
+    "expected": "gemini-other-account",
     "category": [
       "Antigravity 反重力 成品号",
       "card",
@@ -5501,7 +5501,7 @@
   },
   {
     "title": "【批发】11.3老号/反重力pro成品 带rt凭证 账密2Fa/json 已过Antigravity【质保首登】",
-    "expected": "gemini-year",
+    "expected": "gemini-other-account",
     "category": [
       "Gemini",
       "card",
@@ -5512,7 +5512,7 @@
   },
   {
     "title": "反重力Pro-Antigravity成品号(已过验证，可直接登录，带RT的Json格式",
-    "expected": "gemini-year",
+    "expected": "gemini-other-account",
     "category": [
       "Gemini Pro",
       "card",
@@ -5569,7 +5569,7 @@
   },
   {
     "title": "𝐂𝐥𝐚𝐮𝐝𝐞 𝐏𝐫𝐨 月卡【质保订阅】【𝐈𝐎𝐒渠道】",
-    "expected": "claude-pro-month",
+    "expected": "claude-unspecified",
     "category": [
       "C496583",
       "人工发货",
@@ -5637,7 +5637,7 @@
   },
   {
     "title": "（现货）鸡pt 5xpro临期成品号，基本不降智和限速，随机带重置卡1到2张 无质保",
-    "expected": "chatgpt-pro-5x-account",
+    "expected": "chatgpt-pro-limited",
     "category": [
       "C496583",
       "自动发货",
@@ -5705,7 +5705,7 @@
   },
   {
     "title": "G 5×pro 一个月",
-    "expected": "chatgpt-pro-5x",
+    "expected": "chatgpt-unspecified",
     "category": [
       "G 4直充区",
       "card",
@@ -5716,7 +5716,7 @@
   },
   {
     "title": "ai会员 5×pro",
-    "expected": "chatgpt-pro-5x",
+    "expected": "chatgpt-unspecified",
     "category": [
       "自动发货",
       "16688"
@@ -5781,7 +5781,7 @@
   },
   {
     "title": "gpt 20xpro日抛速刷号 无质保",
-    "expected": "chatgpt-pro-20x-account",
+    "expected": "chatgpt-pro-limited",
     "category": [
       "ChatGPT Pro",
       "card",
@@ -5836,7 +5836,7 @@
   },
   {
     "title": "G 20X",
-    "expected": "chatgpt-pro-20x",
+    "expected": "chatgpt-unspecified",
     "category": [
       "G",
       "card",
@@ -5891,7 +5891,7 @@
   },
   {
     "title": "G PRO 25X 500刀档位 特价 质保三天，运气好用一个月",
-    "expected": "chatgpt-pro-500",
+    "expected": "chatgpt-unspecified",
     "category": [
       "C144759",
       "人工发货",
@@ -6015,7 +6015,7 @@
   },
   {
     "title": "CODEXPro25X（500刀） - 埃及",
-    "expected": "chatgpt-pro-500",
+    "expected": "chatgpt-unspecified",
     "category": [
       "C490828",
       "自动发货",
@@ -6060,7 +6060,7 @@
   },
   {
     "title": "codex pro 25x (500刀) 官方同步",
-    "expected": "chatgpt-pro-500",
+    "expected": "chatgpt-unspecified",
     "category": [
       "C262183",
       "自动发货",
@@ -6118,7 +6118,7 @@
   },
   {
     "title": "GPT 50x",
-    "expected": "chatgpt-pro-500",
+    "expected": "chatgpt-unspecified",
     "category": [
       "gpt",
       "自动发货",
@@ -6233,7 +6233,7 @@
   },
   {
     "title": "GPT PRO 25X/500刀【质保30天不掉订阅】",
-    "expected": "chatgpt-pro-500",
+    "expected": "chatgpt-unspecified",
     "category": [
       "Chat GPT",
       "自动发货",
@@ -6475,7 +6475,7 @@
   },
   {
     "title": "【 Pro 25x 500刀 】正规官渠 智利 可开票 保订阅",
-    "expected": "chatgpt-pro-500",
+    "expected": "chatgpt-unspecified",
     "category": [
       "Chat G",
       "card",
@@ -6541,7 +6541,7 @@
   },
   {
     "title": "Pro25× (带账单 500刀订阅)",
-    "expected": "chatgpt-pro-500",
+    "expected": "chatgpt-unspecified",
     "category": [
       "直充（充自己的号）",
       "card",
@@ -6563,7 +6563,7 @@
   },
   {
     "title": "codex pro25X 500刀正价 质保订阅",
-    "expected": "chatgpt-pro-500",
+    "expected": "chatgpt-unspecified",
     "category": [
       "G官方充值",
       "card",

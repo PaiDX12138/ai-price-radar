@@ -7,7 +7,7 @@ import { auditedClassification } from "../collectors/classification-evidence.mjs
 const fixtures = JSON.parse(readFileSync(new URL("./fixtures/catalog-other-audit.json", import.meta.url), "utf8"));
 const evidence = JSON.parse(readFileSync(new URL("../config/catalog-classification-evidence.json", import.meta.url), "utf8"));
 const slugs = new Set(seedProducts().map((product) => product.slug));
-assert.equal(slugs.size, 101, "catalog including denomination and delivery variants");
+assert.equal(slugs.size, 127, "catalog including denomination and delivery variants");
 let failures = 0;
 for (const { title, expected, ...context } of fixtures) {
   const result = classifyTitle(title, context);
@@ -38,7 +38,7 @@ assert.equal(classifyTitle("成品号", { category: "Codex | Gemini | Claude | G
 assert.equal(classifyTitle("Twitter 1000个粉丝 手工发货", { category: "Grok" }).productSlug, null, "followers are not accounts");
 assert.equal(classifyTitle("Starship Super Heavy 模型摆件").productSlug, null);
 assert.equal(classifyTitle("游戏虚拟卡密商品 王者荣耀兑换码").productSlug, null);
-assert.equal(classifyTitle("X账号 Grok Ultra 200刀会员").productSlug, "grok-ultra", "X account recognition must not steal a paid Grok subscription");
+assert.equal(classifyTitle("X账号 Grok Ultra 200刀会员").productSlug, "grok-unspecified", "X account recognition must not steal a paid Grok subscription");
 assert.equal(classifyTitle("GPT Pro 10x 200美元 质保订阅", { category: "GPT Pro 20X" }).productSlug, null);
 assert.equal(classifyTitle("GPT Pro 25x 月卡", { category: "GPT Pro 500" }).productSlug, null, "category/price cannot manufacture a missing tier");
 assert.equal(classifyTitle("谷歌邮箱API【注册TikTok】").productSlug, "gmail-account");
@@ -49,4 +49,4 @@ assert.equal(classifyTitle("GPT Pro25x 1500刀 套餐").productSlug, null, "500 
 assert.equal(classifyTitle("【注册账号】RAMBLER.RU邮箱 | POP3、SMTP、IMAP 已激活").productSlug, "email-account");
 assert.equal(classifyTitle("ChatGPT 200 美刀官方充值").productSlug, "chatgpt-pro-20x");
 if (failures) throw new Error(`${failures} audited classification fixtures failed`);
-console.log(`PASS Other audit: ${fixtures.length} fixtures, ${evidence.entries.length} URL-scoped evidence entries, ambiguity/negative boundaries, 101 seeds`);
+console.log(`PASS Other audit: ${fixtures.length} fixtures, ${evidence.entries.length} URL-scoped evidence entries, ambiguity/negative boundaries, 127 seeds`);

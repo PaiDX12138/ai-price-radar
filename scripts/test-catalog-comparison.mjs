@@ -76,7 +76,7 @@ const regressions = [
   ["Claude卡充 Pro/5X/20X 代充", "claude-service", false],
   ["Claude 一次性全球验证", "sms-claude", true],
   ["Claude/Google/TG英菲实卡接马 CDK 1次", "sms-generic", false],
-  ["GitHub注册专用 Gmail邮箱｜1次验证码 CDK自助兑换", "email-account", false],
+  ["GitHub注册专用 Gmail邮箱｜1次验证码 CDK自助兑换", "email-code", false],
   ["Google/Gmail/YouTube短信接马 单次接马", "sms-google", true],
   ["Paypal接马 3次内必成功 单次接马", "sms-paypal", false],
   ["mail邮箱（不是gmail不是gmail）", "email-account", false],
@@ -89,14 +89,14 @@ const regressions = [
   ["Gemini Ultra 20X 月卡代充", "gemini-ultra-20x", true],
   ["Gemini Ultra 5x 一个月订阅成品号 交付格式 rt 没有账密 专供台子", "gemini-ultra-5x-account", false],
   ["Gemini Pro 成品号 1个月", "gemini-month-account", true],
-  ["Gr0k·X·Cursor 三合一 Plus 订阅 正价月卡代充", "grok-plus", false],
-  ["狗rok Ultra(狗rok·X·Cursor 三合一订阅) 月卡 自动充值", "grok-ultra", false],
+  ["Gr0k·X·Cursor 三合一 Plus 订阅 正价月卡代充", "grok-bundle", false],
+  ["狗rok Ultra(狗rok·X·Cursor 三合一订阅) 月卡 自动充值", "grok-bundle", false],
   ["xAI Plus 月卡独享成品号 不支持Bot/Cursor/Build", "grok-plus-account", true],
   ["CursorPro插件（月）全模型", "cursor-service", false],
   ["Cursor ultra月卡成品号 质保订阅28天", "cursor-ultra-account", true],
   ["Kiro Pro 1000额度成品号", "kiro-credits-1000", true],
-  ["Kiro Pro+ 2000积分账号 随机超额", "kiro-credits-2000", false],
-  ["Muse AI 邀请码 免费领10亿Token", "muse-ai-account", false],
+  ["Kiro Pro+ 2000积分账号 随机超额", "kiro-other-account", false],
+  ["Muse AI 邀请码 免费领10亿Token", "muse-ai-invite", false],
   ["租号下载小火箭 一次性链接 苹果商店美区免费应用都可下", null, false],
 ];
 for (const [title, slug, eligible] of regressions) {
@@ -111,11 +111,56 @@ const rows = [...good.map(([title]) => title), ...bad].map((sourceTitle,i) => ({
   id: "fixture-" + i, sourceTitle, sourceId: source.id, price: i < good.length ? 100 + i : 0.01,
   url: "https://shop.example.com/" + i, status: "in_stock", capturedAt: now, tags: [], stockCount: 1,
 }));
-const { offers } = reclassifyOffersInFreshProcess(rows);
-for (const [i,o] of offers.entries()) assert.equal(o.comparison.status, i < good.length ? "eligible" : "excluded");
+// Old bucket -> correct destination, even for sold-out and non-comparable
+// listings. Check the worker and the actual detail lists, not only prices.
+const membership = [
+  ["chatgpt-go","chatgpt-go-account","ChatGPT Go 1个月成品-全保"],
+  ["chatgpt-free-account","chatgpt-qualification","Plus半价资格账号 不是成品Plus"],
+  ["chatgpt-pro-20x","chatgpt-pro-shared","G Pro20x(200刀)3人共享拼车月卡"],
+  ["chatgpt-pro-20x","chatgpt-pro-limited","G codex 速刷100分钟20X 美区1200刀 Api交付"],
+  ["chatgpt-pro-20x","chatgpt-unspecified","ChatGPT Pro 20x 月卡"],
+  ["chatgpt-free-account","gemini-free-account","反重力资格号 高权重 已过反重力验证 可直接激活Pro 带RT"],
+  ["chatgpt-mirror","multi-model-mirror","GPT/Claude api 30刀"],
+  ["claude-kyc","claude-account","【Claude普号】Outlook邮箱（未过KYC）"],
+  ["claude-account","claude-service","Claude防封助手（环境配置专用）"],
+  ["claude-pro-month","claude-shared","Claude Pro-三人车"],
+  ["claude-max-5x","claude-remote","Claude Max5x 海外独享Mac服务月卡 原生家宽IP"],
+  ["claude-pro-month","claude-unspecified","Claude Pro"],
+  ["cursor-pro","cursor-credits","Cursor Pro 每天400积分，1个月全保"],
+  ["cursor-ultra","cursor-unspecified","Cursor Ultra"],
+  ["kiro-pro-plus","kiro-free-account","Kiro Pro+订阅专用 Github授权版高稳定KIRO free 固定50额度"],
+  ["kiro-pro","kiro-student","kiro 一年学生账号 每月1000额度"],
+  ["kiro-pro-plus","kiro-other-account","Kiro Pro+ 1700积分账号"],
+  ["gemini-recharge","gemini-links","Gemini Pro 18个月兑换链接 无需绑卡"],
+  ["gemini-service","gemini-family","Google AI Ultra 家庭组席位一个月 Gemini Ultra"],
+  ["gemini-year","gemini-other-account","Gemini Pro 成品号 3个月"],
+  ["gemini-pro","gemini-flow","Gemini 1000flow积分号批发（ 谷歌生图生视频，15 积分可以生成10秒）"],
+  ["gemini-recharge","gemini-unspecified","Gemini 18个月 pro 特价出一批 群友特供 不是成品看清楚"],
+  ["grok-plus","grok-bundle","Gr0k·X·Cursor 三合一 Plus 订阅 正价月卡代充"],
+  ["grok-premium","grok-shared","Super Grok-三人车"],
+  ["grok-premium","grok-mirror","【质保一个月】Super Gro网页镜像"],
+  ["grok-plus","grok-unspecified","Grok Plus 8刀 月卡"],
+  ["sms-google","email-code","GitHub注册专用 Gmail邮箱｜1次验证码 CDK自助兑换"],
+  ["gmail-account","email-code","谷歌临时邮箱G专用"],
+  ["icloud-email","chatgpt-free-account","GFree-iCloud邮箱账号【已注册】【未绑手机号】【网页生图】"],
+  ["telegram-premium","telegram-stars","Telegram 星星代充 / 300颗⭐"],
+  ["muse-ai-account","muse-ai-invite","Muse AI邀请码 免费领10亿token"],
+  ["dreamina-account","dreamina-credits","正版seedance 图片0.3/张、视频0.5/s，120算力额度卡"],
+];
+const misplaced = membership.map(([productSlug,,sourceTitle],i) => ({
+  ...rows[0], id:"moved-"+i, productSlug, sourceTitle, price:0.01, status:"out_of_stock", stockCount:0,
+}));
+const { offers } = reclassifyOffersInFreshProcess([...rows, ...misplaced]);
+for (const [i,[old,expected,title]] of membership.entries()) {
+  const actual = offers[rows.length+i];
+  assert.equal(actual.productSlug,expected,title);
+  assert.notEqual(actual.productSlug,old,title);
+  assert.equal(actual.comparison.slug,expected,title);
+}
+for (const [i,o] of offers.slice(0,rows.length).entries()) assert.equal(o.comparison.status, i < good.length ? "eligible" : "excluded");
 for (const [i, change] of [
   {price:0}, {price:-1}, {stockCount:0}, {status:"out_of_stock"}, {lifecycle:"pending"},
-  {lifecycle:"delisted"}, {sourceId:"failed"}, {comparison:undefined}, {comparison:{...offers[0].comparison,version:1}}, {comparison:offers[2].comparison},
+  {lifecycle:"delisted"}, {sourceId:"failed"}, {comparison:undefined}, {comparison:{...offers[0].comparison,version:1}}, {comparison:{...offers[0].comparison, version:2}}, {comparison:offers[2].comparison},
   {capturedAt:"2000-01-01T00:00:00Z"}, {warranty:false},
 ].entries()) offers.push({...offers[0], id:"reject-"+i, price:0.02, ...change});
 
@@ -139,7 +184,7 @@ if (at >= 0) {
   assert.equal(snapshot.classificationVersion, classificationVersion());
   assert.deepEqual(snapshot.products, products);
   for (const o of snapshot.offers) {
-    assert.equal(o.comparison.version, 2);
+    assert.equal(o.comparison.version, 3);
     assert.equal(o.comparison.slug, o.productSlug);
     assert.equal(o.comparison.unit, priceUnits.get(o.productSlug));
     assert.equal(o.warranty, o.comparison.warranty.kind === "long");
@@ -168,14 +213,20 @@ try {
   process.chdir(dir);
   Date.now = () => Date.parse(snapshot.generatedAt);
   const load = name => import(pathToFileURL(join(dir,name+".mjs")).href);
-  const ui = await load("queries"), {catalogData} = await load("api"), {canSetPrice} = await load("format");
+  const ui = await load("queries"), {catalogData} = await load("api"), {canSetPrice,isOfferVisible} = await load("format");
   const summaries = ui.listProductSummaries("all");
   assert.equal(summaries.length, products.length);
+  const sourceIds = new Set(snapshot.sources.map(s=>s.id));
+  const expectedRows = new Map(products.map(p=>[p.slug,[]]));
+  for (const o of snapshot.offers) {
+    if (sourceIds.has(o.sourceId) && isOfferVisible(o)) expectedRows.get(o.productSlug).push(o.id);
+  }
   const report = [];
   let priced = 0, counted = 0;
   for (const p of summaries) {
     const slug = p.slug;
     const details = ui.getOffersForProduct(slug);
+    assert.deepEqual(details.map(o=>o.id).sort(), expectedRows.get(slug).sort(), "membership: "+slug);
     if (slug === "chatgpt-plus") {
       for (const row of details) {
         assert.doesNotMatch(row.sourceTitle, /单次短效验证|工具链的?源码|套餐升级额度|卡密对应\s*1U额度|GPlus套餐(?:天|周|月|季|半年|年)卡(?:[（(]招代理[）)])?\s*$/i,
@@ -184,7 +235,7 @@ try {
     }
     const live = details.filter(o=>canSetPrice(o,slug,o.source));
     counted += live.length;
-    report.push({slug, unit:priceUnits.get(slug), eligible:live.length, min:p.lowestPrice, long:p.warrantyLowestPrice,
+    report.push({slug, visible:details.length, unit:priceUnits.get(slug), eligible:live.length, min:p.lowestPrice, long:p.warrantyLowestPrice,
       title:live[0]?.sourceTitle, longTitle:live.find(o=>o.warranty)?.sourceTitle});
     const stats = catalogData("stats",{slug});
     assert.equal(stats.count, live.length, slug);

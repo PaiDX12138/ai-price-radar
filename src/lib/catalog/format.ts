@@ -159,7 +159,7 @@ export function isStandardOffer(o: Offer, slug: string, demo = false) {
   if (o.productSlug !== slug || !(o.price > 0 && Number.isFinite(o.price))) return false;
   if (demo && !o.comparison) return true;
   const c = o.comparison;
-  return c?.version === 2 && c.slug === slug && c.status === "eligible" &&
+  return c?.version === 3 && c.slug === slug && c.status === "eligible" &&
     Boolean(c.unit) && c.unit !== "仅展示" && c.reasons?.length === 0 &&
     Boolean(c.warranty) && (c.warranty.kind === "long") === o.warranty &&
     (!o.warranty || (c.warranty.days ?? 0) >= 15);

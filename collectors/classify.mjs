@@ -1,3 +1,4 @@
+import { specialistGroups } from "./catalog-membership.mjs";
 import { ACCOUNT_VARIANTS, analyzeListing, comparisonFor, priceUnits, refineProduct, warrantyInfo } from "./catalog-policy.mjs";
 import { auditedClassification } from "./classification-evidence.mjs";
 
@@ -17,7 +18,7 @@ export const PRODUCT_SEED = [
     name: "ChatGPT 普号",
     platform: "chatgpt",
     deliveryType: "成品账号",
-    summary: "ChatGPT Free 普号、白号、未开通订阅的半成品或资格账号",
+    summary: "ChatGPT Free 普号、白号；半成品或优惠资格号单列",
   },
   {
     slug: "chatgpt-plus",
@@ -160,7 +161,7 @@ export const PRODUCT_SEED = [
     name: "Kiro Pro",
     platform: "kiro",
     deliveryType: "订阅/会员",
-    summary: "Pro · 1000 积分/额度 · $20；含学生 Pro 年账",
+    summary: "Pro · 1000 积分/额度 · $20；学生订阅单列",
   },
   {
     slug: "kiro-pro-plus",
@@ -277,17 +278,17 @@ export const PRODUCT_SEED = [
   },
   {
     slug: "gemini-year",
-    name: "Gemini Pro 成品号 / 年卡",
+    name: "Gemini Pro 年度成品号",
     platform: "gemini",
     deliveryType: "成品账号",
-    summary: "Gemini Pro / Google AI Pro 年卡·月卡成品号、Pixel、老邮箱直登等；不含家庭组席位自助邀请",
+    summary: "明确一年或 12 个月的 Gemini Pro 成品号；非年卡、家庭组和自号充值分开展示",
   },
   {
     slug: "gemini-recharge",
     name: "Gemini Pro 充值 / 开通",
     platform: "gemini",
     deliveryType: "充值/开通",
-    summary: "官网代充、CDK、兑换/激活/订阅链接（充自己号）；与成品号、Ultra 订阅档分开",
+    summary: "官网代充、CDK 和自号开通；不含兑换链接、成品号、家庭席位及 Ultra 套餐",
   },
   {
     slug: "gemini-ultra",
@@ -302,7 +303,7 @@ export const PRODUCT_SEED = [
     platform: "gemini",
     deliveryType: "订阅/会员",
     summary:
-      "无法判定年卡/充值/Ultra 的 Gemini 兜底（含 Flow 积分号等）；卡网暂无 AI 点数代充货，不做额度充值档",
+      "无法判定年卡/充值/Ultra 的 Gemini 兜底（Flow 积分号单列）；卡网暂无 AI 点数代充货，不做额度充值档",
   },
   {
     slug: "gemini-mirror",
@@ -408,7 +409,7 @@ export const PRODUCT_SEED = [
     name: "通用接码",
     platform: "sms",
     deliveryType: "接码/验证",
-    summary: "微软 / Cursor / Claude SMS / Meta 等未单列品牌的短信接码",
+    summary: "未单列品牌或多个目标混合的短信接码，不含邮箱验证码",
   },
   {
     slug: "sms-kyc",
@@ -423,7 +424,7 @@ export const PRODUCT_SEED = [
     name: "Gmail / Google 邮箱",
     platform: "email",
     deliveryType: "邮箱/账号",
-    summary: "纯 Gmail、谷歌邮箱、Google 账号；企业 Edu 谷歌后缀仍归此档",
+    summary: "纯 Gmail、谷歌邮箱、Google 账号；Edu 后缀、邮箱收码和其他平台账号单列",
   },
   {
     slug: "outlook-account",
@@ -473,14 +474,14 @@ export const PRODUCT_SEED = [
     name: "Muse AI 账号",
     platform: "other",
     deliveryType: "工具账号",
-    summary: "Muse 成品号 / 邀请码（对标 SuperGrok 文案仍归此档）",
+    summary: "Muse 成品号，不含单卖邀请码（对标 SuperGrok 文案仍归此档）",
   },
   {
     slug: "dreamina-account",
     name: "Dreamina / 即梦",
     platform: "other",
     deliveryType: "工具账号",
-    summary: "即梦会员、Seedance 算力 / 视频生成渠道",
+    summary: "即梦会员及成品账号；按量计费的算力卡单列",
   },
   {
     slug: "duolingo-super",
@@ -508,7 +509,7 @@ export const PRODUCT_SEED = [
     name: "Telegram Premium / Pro 会员",
     platform: "other",
     deliveryType: "订阅/会员",
-    summary: "电报 Premium / Stars 会员代开",
+    summary: "电报 Premium 会员代开；星星充值单列",
   },
   {
     slug: "virtual-card",
@@ -550,6 +551,8 @@ for (const [slug, name, deliveryType] of [
   PRODUCT_SEED.push({slug, name, deliveryType, platform: slug.split("-")[0],
     summary: name + "；仅按“" + priceUnits.get(slug) + "”比较标准报价。"});
 }
+
+PRODUCT_SEED.push(...specialistGroups);
 
 // The original URLs remain the recharge tiers; seller accounts have their own groups.
 for (const [slug, accountSlug] of ACCOUNT_VARIANTS) {
@@ -4799,7 +4802,9 @@ function classifyCandidate(title, opts = {}) {
       }
       if (/^(?:正价\s*)?(?:plus|pro\s*(?:5|20|50)x)(?:\s|$)/.test(variant)) {
         const result = classifyTitleWithoutContext(`chatgpt ${variant}`, opts);
-        return { ...result, variant: `chatgpt ${variant}` };
+        const sku = "chatgpt " + variant;
+        // Inherit only an explicit common delivery channel, never another tier or its duration.
+        return { ...result, variant: /cdk|直[充冲]|代[充冲]/.test(parent) && !/成品|账号交付/.test(parent) ? sku + " CDK" : sku };
       }
     }
   }

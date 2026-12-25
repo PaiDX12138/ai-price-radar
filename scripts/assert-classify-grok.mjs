@@ -9,17 +9,17 @@ import { classifyTitle } from "../collectors/classify.mjs";
 const cases = [
   // 30 刀档：标题写 Super 也归 Premium
   ["gro-Super gro $30 【30天质保】秒冲不排队", 157.59, "grok-premium"],
-  ["Grok-Super Grok 30刀1个月卡 【30天质保订阅，不质保封号】", 209, "grok-premium"],
+  ["Grok-Super Grok 30刀1个月卡 【30天质保订阅，不质保封号】", 209, "grok-unspecified"],
   ["Grok Super 30美刀iOS渠道一个月官方正规充值，旧版不是最新三合一", 158, "grok-premium"],
-  ["Grok-Super Grok 90刀3个月卡 【90天质保订阅，不质保封号】", 500, "grok-premium"],
+  ["Grok-Super Grok 90刀3个月卡 【90天质保订阅，不质保封号】", 500, "grok-unspecified"],
   ["Super gro 正规IOS充值 （30刀/2月）自助开通卡密/支持续费-ID充值", 221.45, "grok-premium"],
   // 无美元档的「Grok Super」按月均价判
   ["Grok Super直充卡密（1个月）", 150, "grok-premium"],
   ["Grok Super直充卡密（3个月）", 248, "grok-premium"],
   ["Gro_k Super 官方正规充值1年 质保 正规美区 同步 X Premium+ 12个月", 1060, "grok-premium"],
-  ["Grok Super 8-10天订阅账号【 质保3天】只保订阅", 39, "grok-premium"],
+  ["Grok Super 8-10天订阅账号【 质保3天】只保订阅", 39, "grok-premium-account"],
   // 真 Super：100 刀 / 15x / SuperGrok Plus
-  ["Gro super 15x 1个月", 450, "grok-super"],
+  ["Gro super 15x 1个月", 450, "grok-unspecified"],
   ["Gro super 15x 1个月 100刀正规充值", 620, "grok-super"],
   ["【正规实付IOS美区】Supergro Plus 100美金 官方充值月卡【质保订阅30天】", 705, "grok-super"],
   // Plus：8 刀 / Lite
@@ -32,7 +32,7 @@ const cases = [
   // 改写标题
   ["Super Gr.ok三个月直充 【质保90天订阅】", 313.5, "grok-premium"],
   ["Super G/rok三个月直充 【质保90天订阅】", 290, "grok-premium"],
-  ["【质保一个月】Super Gro网页镜像", 44, "grok-premium"],
+  ["【质保一个月】Super Gro网页镜像", 44, "grok-mirror"],
   ["Super Gro 周卡 CDK", 37.08, "grok-premium"],
   // 普号带邮箱仍归 Grok 普号
   ["gro-Free成品号 | 可用gro Build 4.6/4.7 有sso|CPA格式 | 微软邮箱注册", 0.04, "grok-account"],

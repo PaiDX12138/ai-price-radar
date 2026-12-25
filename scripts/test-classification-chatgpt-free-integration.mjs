@@ -100,7 +100,8 @@ try {
     const ui = await import(pathToFileURL(join(dir, "queries.mjs")).href);
     const ids = slug => new Set(ui.getOffersForProduct(slug).map(o => o.id));
     assert.deepEqual(ids("chatgpt-plus"), new Set(["plus", "plus-warranty", "activated"]));
-    assert.deepEqual(ids("chatgpt-free-account"), new Set(["screenshot", "half-with-reset", "sold-out", "free"]));
+    assert.deepEqual(ids("chatgpt-free-account"), new Set(["free"]));
+    assert.deepEqual(ids("chatgpt-qualification"), new Set(["screenshot", "half-with-reset", "sold-out"]));
     const summary = slug => ui.listProductSummaries("chatgpt").find(p => p.slug === slug);
     const plus = summary("chatgpt-plus");
     assert.equal(plus.lowestPrice, null, "Free offer must not determine Plus minimum");
@@ -108,10 +109,12 @@ try {
     assert.equal(plus.warrantyLowestPrice, null, "warranty is not a subscription duration");
     assert.equal(plus.channelCount, 3);
     assert.equal(plus.inStockCount, 3);
+    assert.equal(summary("chatgpt-qualification").lowestPrice, null);
+    assert.equal(summary("chatgpt-qualification").channelCount, 3);
     const free = summary("chatgpt-free-account");
     assert.equal(free.lowestPrice, 2.5, "delisted/sold-out Free offers must not set the live minimum");
-    assert.equal(free.channelCount, 4);
-    assert.equal(free.inStockCount, 3);
+    assert.equal(free.channelCount, 1);
+    assert.equal(free.inStockCount, 1);
     assert.equal(free.warrantyLowestPrice, null, "first-login warranty is not a subscription warranty");
   } finally { Date.now = realNow; process.chdir(cwd); }
   console.log("PASS ChatGPT Free integration: screenshot, scoped migration, idempotence, fresh worker, original fields, real UI minima/channel/stock counts");

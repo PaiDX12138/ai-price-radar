@@ -17,13 +17,16 @@ bash scripts/refresh-catalog.sh quote-web --collect
 curl -fsS "https://radar.ftuashcahs.xyz/api/catalog?check=$(date +%s)"
 ~~~
 
-脚本先在临时目录用锁文件安装并构建，暂停 Worker 后备份两份快照、重标并验证公开快照，短暂停 Web 切换构建和数据。带 --collect 时恢复 Web 后执行 pnpm collect:all，运行公开快照回归并将逐组结果写入备份目录 after.json，最后恢复 Worker。单店采集失败需看各采集器日志，进程退出成功不代表所有店铺都已更新。公网应为 isDemo=false、comparisonVersion=2、productCount=101，且 generatedAt 与数据目录一致。否则先核对反代、缓存、Web 工作目录，勿反复重采。失败时检查 pm2 ls 和打印的备份位置，已完成切换后重采失败不会回滚到旧分类。未验证的自定义发布环境请手动按下文停写、备份和回放。
+脚本先在临时目录用锁文件安装并构建，暂停 Worker 后备份两份快照、重标并验证公开快照，短暂停 Web 切换构建和数据。带 --collect 时恢复 Web 后执行 pnpm collect:all，运行公开快照回归并将逐组结果写入备份目录 after.json，最后恢复 Worker。单店采集失败需看各采集器日志，进程退出成功不代表所有店铺都已更新。公网应为 isDemo=false、comparisonVersion=3、productCount=127，且 generatedAt 与数据目录一致。否则先核对反代、缓存、Web 工作目录，勿反复重采。失败时检查 pm2 ls 和打印的备份位置，已完成切换后重采失败不会回滚到旧分类。未验证的自定义发布环境请手动按下文停写、备份和回放。
 
 ## 规则与数据
 
+- collectors/catalog-membership.mjs 在最低价判定之前确定商品最终归属，含缺货、失效和不参与比价的报价。按实际交付拆分共享、资格、链接、环境、邀请、额度、邮箱收码和联合订阅；无法证明代充的标题归入相应平台的交付未明组。通用多模型中转不归单一订阅。每个新组必须有独立价格单位或声明仅展示。
+- node scripts/test-catalog-comparison.mjs --snapshot data/catalog/public.json --report /tmp/catalog-v3.json 校验每组可见商品 ID 和最低价，输出含原始标题，请保存在受控目录并使用未占用文件名。
+
 - Plus 列表按实际交付归组。仅卖验证、工具源码、按 U 计价的升级额度、Team 平替、拼车及优惠代充不能作为 Plus 试用订阅。缺乏账号或订阅证据的 GPlus 套餐卡归其他商品，已核实的镜像链接和明确镜像分类仍归中转。
 
-- `collectors/classify.mjs` 解析原始标题、SKU 和来源上下文。URL 与标题共同命中的人工证据可指定分类，不绕过比价条件。版本 2 由 `collectors/listing-identity.mjs` 统一识别商品主体、别名和冲突。ChatGPT Pro、Claude Pro / Max、Cursor、Grok、Gemini Plus / Ultra 分开代充和成品账号。Gemini Ultra 5x、20x 分开，未知倍率仅展示；Kiro 额度成品按 1000、2000、5000、10000 分档。手机短信按目标分类，邮箱验证码、多个平台混售不能充当单次手机短信。原链接保留在代充分组。
+- `collectors/classify.mjs` 解析原始标题、SKU 和来源上下文。URL 与标题共同命中的人工证据可指定分类，不绕过比价条件。版本 3 先由 `collectors/listing-identity.mjs` 统一识别商品主体、别名和冲突。ChatGPT Pro、Claude Pro / Max、Cursor、Grok、Gemini Plus / Ultra 分开代充和成品账号。Gemini Ultra 5x、20x 分开，未知倍率仅展示；Kiro 额度成品按 1000、2000、5000、10000 分档。手机短信按目标分类，邮箱验证码、多个平台混售不能充当单次手机短信。原链接保留在代充分组。
 - `collectors/catalog-policy.mjs` 保存各 slug 的统一单位、交付、独享/共享、付款声明、期限、质保和排除原因。新分类必须声明单位，并补正反例。月度指月卡、一个月或 30 天，年度指年卡、12 个月或一年。充值、成品、席位不能串价；“月度成品号”要求明确的成品交付且无共享/残缺等信号，并不代表已核实独享；“月度独享成品”还要求明确独享。优惠资格、附条件、协议不明、工具等不得进入标准订阅价。混合币种、面额或交付不一致的目录默认仅展示。仅展示不等于缺货。
 - 每条报价的 `comparison` 记录规则结构版本、单位、命中片段、语义字段、是否有人工归类依据和排除原因。快照级 `classificationVersion` 随分类相关文件变化，worker 在版本变化时执行全量重标。统计中 `offersClassified` 不含“其他商品”，`offersComparable` 是通过规格检查的条数，不代表有效有货数。
 - 质保期限和订阅期限分开。仅首登、只保开通、短保、期限未知都不算长期。长期要求明确至少 15 天；有多个时长时从严。保留兼容字段 `warranty`（是否长保），`nonWarrantyLowestPrice` 意为未确认长保组最低，不等于卖家声明无质保。
