@@ -8,6 +8,7 @@
  */
 import { classifyCatalogTitle } from "./classify.mjs";
 import { withdrawalState } from "./coverage.mjs";
+import { linkedClock } from "./collection-scheduler.mjs";
 import { sanitizeShopDisplayName } from "./sanitize-shop-name.mjs";
 
 const DEFAULT_PAGE_SIZE = 100;
@@ -50,8 +51,9 @@ function delay(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
-/** 同一 host 两次请求的最小间隔（链动默认 1500ms，其余 0），所有 shopApi 请求共用。 */
-const LIANDONG_HOST_GAP_MS = Number(process.env.COLLECTOR_LIANDONG_HOST_GAP_MS || 1500);
+/** Resolve lazily: worker loads .env.local after static module imports. */
+let clock;
+export const linkedPace = () => clock ??= linkedClock(process.env.COLLECTOR_LIANDONG_HOST_GAP_MS);
 const OTHER_HOST_GAP_MS = Number(process.env.COLLECTOR_HOST_GAP_MS || 0);
 /** @type {Map<string, Promise<void>>} */
 const hostQueue = new Map();
@@ -63,7 +65,7 @@ const hostQueue = new Map();
 export function throttleHost(url) {
   const host = hostOf(url);
   if (!host) return Promise.resolve();
-  const gap = /(^|\.)(wzyp\.cn|ldxp\.cn)$/i.test(host) ? LIANDONG_HOST_GAP_MS : OTHER_HOST_GAP_MS;
+  const gap = /(^|\.)(wzyp\.cn|ldxp\.cn)$/i.test(host) ? linkedPace().gap : OTHER_HOST_GAP_MS;
   if (gap <= 0) return Promise.resolve();
   const prev = hostQueue.get(host) || Promise.resolve();
   const next = prev.then(() => delay(gap));
@@ -459,10 +461,12 @@ export async function collectShopApi(source, options = {}) {
         pageIndex:pages ? undefined : pageIndex,
       };
     }
+    let reusableFirst;
     if (adaptive && plan?.pages && (cardCount==null || cardCount===(plan.infoCount ?? plan.total))) {
       // Some merchants have private goods. Compare each count to its own
       // baseline: the info count may exceed the verified public shelf total.
-      const patch=await scanAll(plan.total,plan);
+      if (plan.pages[0]===1) reusableFirst=await list(0,1,500);
+      const patch=await scanAll(plan.total,plan,reusableFirst);
       if (patch) {
         if (cardCount===patch.offers.length && plan.pages.length===1 && plan.pages[0]===1) {
           // A one-page hot shop is a complete inventory when the info and
@@ -481,7 +485,7 @@ export async function collectShopApi(source, options = {}) {
     // The merchant's count can include hidden goods. Reuse the first
     // aggregate response when checking the public category count instead
     // of falling all the way back to potentially dozens of category pages.
-    const firstPage=direct ? await list(0,1,500) : null;
+    const firstPage=direct ? reusableFirst ?? await list(0,1,500) : null;
     const publicCount=numberOrNull(firstPage?.payload?.data?.total);
     if (direct && publicCount===cardCount) {
       const full=await scanAll(cardCount,null,firstPage);

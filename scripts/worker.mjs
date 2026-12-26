@@ -15,7 +15,7 @@
  */
 import { scheduleYunmao } from "../collectors/yunmao-recovery.mjs";
 import { classificationChanges, mergeObservation, readPlan, recordPlan, runSlices } from "../collectors/shopapi-plan.mjs";
-import { collectionLane, createHostPolicy, hostGates, shopHost } from "../collectors/collection-scheduler.mjs";
+import { collectionLane, createHostPolicy, hostGates, shopHost, startAfter } from "../collectors/collection-scheduler.mjs";
 import { verifyMissingShopApiOffers } from "../collectors/offer-lifecycle.mjs";
 import { maintainShopHistory } from "../collectors/collection-retention.mjs";
 import { existsSync } from "node:fs";
@@ -60,7 +60,7 @@ import {
   getProxyMode,
   getSharedProxyPool,
 } from "../collectors/proxy-pool.mjs";
-import { isWafError, throttleHost } from "../collectors/shopApi.mjs";
+import { isWafError, throttleHost,linkedPace } from "../collectors/shopApi.mjs";
 import {
   looksLikeAgentCodeName,
   sanitizeShopDisplayName,
@@ -320,19 +320,23 @@ export function promoteHot(db, nominees, now = new Date().toISOString()) {
     WHERE id=@id AND enabled=1 AND status='active' AND last_collect_ok=1
     AND (lease_until IS NULL OR lease_until < @now) AND COALESCE(cooldown_until,'') <= @now
     AND next_collect_at > @due`);
-  const last = db.prepare("SELECT last_collect_at FROM shops WHERE id=?");
+  const last = db.prepare("SELECT last_collect_at,platform,collector_kind,base_url FROM shops WHERE id=?");
   db.transaction(() => {
     for (const [id,interval] of nominees) {
-      const at = Date.parse(last.get(id)?.last_collect_at);
-      if (Number.isFinite(at)) promote.run({id,now,due:new Date(at+interval).toISOString()});
+      const row=last.get(id);
+      const at = Date.parse(row?.last_collect_at);
+      if (!Number.isFinite(at)) continue;
+      const constrained=!resident || (collectionLane(row)==="liandong" && linkedPace().gap>=1400);
+      promote.run({id,now,due:new Date(at+startAfter(interval,constrained)).toISOString()});
     }
   }).immediate();
 }
 
 let warming = false;
 let lastWarm = 0;
-// Only the resident daemon retains a snapshot. One synchronous atomic publisher
-// updates the reference before yielding, so lanes never merge against stale data.
+// Only the resident daemon retains a snapshot. Keep exactly one active
+// writer and one coalescing wave even when serialization yields to HTTP.
+let writing = Promise.resolve();
 let resident = false;
 let latest;
 let pendingWrite;
@@ -344,12 +348,14 @@ function publishWave(done, failures, stats, removed) {
   if (!resident) return writeBatchCatalog(done, failures, stats, removed);
   if (!pendingWrite) {
     const wave = { done:[], failures:new Map(), stats:{runId:stats.runId}, removed:[] };
-    wave.promise = sleep(Math.max(100, writtenAt + 12000 - Date.now())).then(async () => {
+    wave.promise = writing.then(async () => {
+      await sleep(Math.max(100, writtenAt + 12000 - Date.now()));
       pendingWrite = undefined;
       const result = await writeBatchCatalog(wave.done,wave.failures,wave.stats,wave.removed);
       writtenAt = Date.now();
       return result;
     });
+    writing=wave.promise.catch(()=>{});
     pendingWrite = wave;
   }
   const wave = pendingWrite;
@@ -463,8 +469,9 @@ async function writeBatchCatalog(batchSuccess, failedById, stats, withdrawSource
     offers: merged.offers,
   };
 
-  const dirty = classificationChanges(previous,snapshot.offers,changedIds);
-  const path = await writeCatalogSnapshot(snapshot, { previous, changedIds:dirty, onPublished: published });
+  const reusable=resident ? new Set() : undefined;
+  const dirty = classificationChanges(previous,snapshot.offers,changedIds,reusable);
+  const path = await writeCatalogSnapshot(snapshot, { previous, changedIds:dirty, onPublished: published,reusable });
   return { catalogPath: path, overlay: merged.overlaySourceIds.length, retained: merged.retainedSourceIds.length };
 }
 
@@ -501,6 +508,8 @@ export async function runTick(db, pool, opts = {}) {
       owner: WORKER_OWNER,
       limit: CLAIM_LIMIT,
       balance: true, lane:opts.lane, hot, phase:opts.pipeline?.phase, fastWave,
+      deadlines:!!opts.pipeline && opts.lane!=="shop16688",
+      constrained:opts.lane==="liandong" && linkedPace().gap>=1400,
       leaseMs: fastWave ? 9*SHOP_BUDGET_MS+120000 : LEASE_MS,
       channelCount,
     });
@@ -618,6 +627,7 @@ export async function runTick(db, pool, opts = {}) {
       retry: lane !== "liandong" && lane !== "catfk",
     });
     if (result.deferredMs && !result.ok) return defer(source,"host_cooldown",result.deferredMs);
+    if(resident && lane==="liandong" && result.responseHost==="wzyp.cn") linkedPace().observe(result);
     const finishedAt = new Date().toISOString();
     const withdraw = Boolean(result.withdrawDisplay || closedState(result.displayState));
     const restricted = result.restricted || (!result.ok && (isWafError(result.error) || failureKind(result.error) === "restricted"));
@@ -638,7 +648,7 @@ export async function runTick(db, pool, opts = {}) {
       owner: WORKER_OWNER, at: finishedAt,
       displayState: result.displayState || (withdraw ? "closed" : null),
       withdrawReason: result.withdrawReason, retryAfterMs,
-      successIntervalMs: Math.min(hot.get(source.id) ?? Infinity, refreshInterval(offers, old, incomplete)),
+      successIntervalMs: Math.min(startAfter(hot.get(source.id),lane==="liandong" && linkedPace().gap>=1400) ?? Infinity, refreshInterval(offers, old, incomplete)),
     });
     if (completed.action !== "completed") {
       defer(source, "lost-lease");
@@ -675,6 +685,7 @@ export async function runTick(db, pool, opts = {}) {
       lane, targetMs:hot.get(source.id) || null, refreshMode:result.refreshMode, pageReads:result.pageReads,
       slices:result.slices, timings, httpStatus:result.httpStatus, transportCode:result.transportCode,
       countSource:result.countSource,
+      gapMs:lane==="liandong"?linkedPace().gap:undefined,
       offerCount: offers.length, requests: result.requests, retries: result.retries, durationMs: result.durationMs,
       message: withdraw ? result.displayState || "closed" : result.ok ? "collected" : failureKind(result.error),
       nextCollectAt: completed.nextCollectAt, finishedAt,

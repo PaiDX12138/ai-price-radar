@@ -49,7 +49,7 @@ const durations = [];
 const priceLeaders15m={};
 // Logs are walked newest first. Report real repeated successes, not a
 // snapshot's age or scheduled delay. A shop interval isn't an item SLA.
-const lastSuccess=new Map(), intervals=new Map(), checked=new Map();
+const lastSuccess=new Map(), intervals=new Map(), checked=new Map(), hotVisits=new Map();
 if (existsSync(log)) {
   const fd = openSync(log, "r");
   try {
@@ -59,7 +59,8 @@ if (existsSync(log)) {
     for (const line of buf.toString("utf8", 0, bytes).split("\n").reverse()) {
       let row;
       try { row = JSON.parse(line); } catch { continue; }
-      if (!row.finishedAt || Date.parse(now)-Date.parse(row.finishedAt)>900000) continue;
+      if (!row.finishedAt || !(Date.parse(row.finishedAt)>=Math.max(Date.parse(since),Date.parse(now)-900000)) ||
+          Date.parse(row.finishedAt)>Date.parse(now)) continue;
       if (row.type === "price_intervals") {
         for(const k of ["all","liandong","plus"]){
           const g=row.groups?.[k];
@@ -78,9 +79,17 @@ if (existsSync(log)) {
           aggregate:0,targeted:0,categories:0,gateway502:0,requests:0,durations:[],
           responseMs:{info:0,categories:0,goods:0,other:0}};
         if(row.countSource==="info") sample.countVerified=(sample.countVerified??0)+1;
+        if(Number.isFinite(row.gapMs))sample.latestGapMs??=row.gapMs;
+        if(row.status==="partial") sample.partial=(sample.partial??0)+1;
+        if(row.status==="withdrawn") sample.withdrawn=(sample.withdrawn??0)+1;
         if(row.status==="success" && row.offerCount>0){
           if(!checked.has(name))checked.set(name,new Set());
           checked.get(name).add(row.sourceId);
+          if(row.targetMs>0 && row.targetMs<=300000){
+            if(!hotVisits.has(name))hotVisits.set(name,new Map());
+            const visits=hotVisits.get(name);
+            visits.set(row.sourceId,1+(visits.get(row.sourceId)??0));
+          }
           const last=lastSuccess.get(row.sourceId);
           const at=Date.parse(row.finishedAt);
           if(last && last.time>at && last.target && last.target<=300000 && row.targetMs && row.targetMs<=300000){
@@ -109,11 +118,17 @@ if (existsSync(log)) {
 }
 for (const [name,lane] of Object.entries(lanes)) {
   lane.distinctPublishingShops=checked.get(name)?.size??0;
+  const visits=[...(hotVisits.get(name)?.values()??[])];
+  lane.hotSuccessShops=visits.length;
+  lane.hotSuccessOnlyOnce=visits.filter(n=>n===1).length;
   const gaps=(intervals.get(name)??[]).sort((a,b)=>a-b);
   lane.hotShopIntervals={samples:gaps.length,within5m:gaps.filter(x=>x<=300).length,p95Seconds:gaps[Math.ceil(gaps.length*.95)-1]??null};
   const d=lane.durations.sort((a,b)=>a-b);
   lane.avgMs=Math.round(d.reduce((n,x)=>n+x,0)/d.length);
   lane.avgRequests=+(lane.requests/d.length).toFixed(2);
+  const mins=Math.max(1,Math.min(15,(Date.parse(now)-Date.parse(since))/60000));
+  lane.successPerMinute=+(lane.success/mins).toFixed(2);
+  lane.distinctPerMinute=+(lane.distinctPublishingShops/mins).toFixed(2);
   lane.p95Ms=d[Math.ceil(.95*d.length)-1];
   delete lane.durations;
 }

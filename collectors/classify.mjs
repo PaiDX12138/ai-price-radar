@@ -1,4 +1,5 @@
 import { enforceDelivery, specialistGroups } from "./catalog-membership.mjs";
+import { deliveryIntent } from "./delivery-intent.mjs";
 import { ACCOUNT_VARIANTS, analyzeListing, comparisonFor, priceUnits, refineProduct, warrantyInfo } from "./catalog-policy.mjs";
 import { auditedClassification } from "./classification-evidence.mjs";
 
@@ -4887,7 +4888,8 @@ export function classifyTitle(title, opts = {}) {
   const candidate = classifyCandidate(normalized, {...opts, originalTitle:title});
   const facts = analyzeListing(candidate.variant ?? normalized, opts.category);
   const proposed = candidate.audited ? candidate.productSlug : refineProduct(candidate.productSlug, facts);
-  const productSlug = enforceDelivery(proposed, facts.raw);
+  const resolved = deliveryIntent(enforceDelivery(proposed, facts.raw),title);
+  const productSlug = priceUnits.has(resolved) ? resolved : null;
   return { productSlug, warranty: facts.warranty.kind === "long",
     comparison: comparisonFor(productSlug || "other-product", facts, candidate.audited && proposed === productSlug) };
 }

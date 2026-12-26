@@ -87,6 +87,8 @@ export function warrantyInfo(title) {
 }
 
 function termDays(text) {
+  // The seller's account age is not the buyer's remaining entitlement.
+  text = text.replace(/(?:已稳定|已存活|已使用|号龄|注册已满|已养号)[:：]?(?:\d+|一个|一|三十)(?:个月|天|日|月|年|周)|(?:\d+|一个|一|三十)(?:个月|天|日|月|年|周)(?:号龄|老号)/g, " ");
   // Remove warranty, dated announcements and fulfilment speed before reading entitlement.
   if (/\d+[-~～至到]\d+(?:个月|天|月|日|周|年)|\d+\.\d+个月/.test(text)) return null;
   const clean = text.replace(/(pro|codex)(100|200|500)(?=月卡)/g, "$1 ")

@@ -215,7 +215,7 @@ export async function collectShop16688(source, options = {}) {
       offers,
       meta: {
         shopName,
-        shopNo,
+        shopNo:canonical,
         baseUrl: base,
         offerCount: offers.length,
       },

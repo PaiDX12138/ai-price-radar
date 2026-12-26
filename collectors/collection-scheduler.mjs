@@ -2,6 +2,69 @@ import { hostOf } from "./util.mjs";
 
 const minute = 60000;
 
+// Never relax an explicit operator floor. One clock across all channels.
+export function linkedClock(configured) {
+  const fixed=configured!=null && configured!=="" && Number.isFinite(+configured) && +configured>=0;
+  let gap=fixed?+configured:1500,clean=0,hold=0;
+  return {
+    get gap(){return gap;},
+    observe(result,now=Date.now()){
+      if(fixed)return;
+      if(result.restricted || result.retryAfterMs || [401,403,429,567].includes(result.httpStatus)){
+        hold=now+30*minute;clean=0;gap=3000;
+      }else if(!result.ok||result.withdrawDisplay||result.durationMs>15000){
+        clean=0;
+        if(result.httpStatus>=500 || result.transportCode==="ETIMEDOUT")gap=Math.min(3000,gap+250);
+      }else if(now>=hold && ++clean>=16){
+        clean=0;
+        gap=Math.max(1000,gap-125);
+      }
+    }
+  };
+}
+
+// Target completion, not start time. Leave headroom for the next batch.
+export function startAfter(target, constrained=false) {
+  if (constrained) return target;
+  return target===4*minute ? 210000 : target===5*minute ? 240000 : target;
+}
+
+// One in four slots stays available for oldest stores even in overload.
+export function deadlineQueue(rows, hot, phase=0, now=Date.now(), constrained=false) {
+  // If the operator has set a long gap or a host is backing off, spend
+  // spare slots on expiring ordinary stores, not early backup refreshes.
+  if (constrained) return orderDue(rows,hot,phase,now);
+  const heads=[],backups=[],cold=[],first=[];
+  for (const row of rows){
+    const t=hot.get(row.id);
+    const last=Date.parse(row.last_collect_at||"");
+    const age=Number.isFinite(last)?now-last:Infinity;
+    const item={row,age,at:last||0,deadline:(last||0)+(t||0)};
+    if(!last && row.submitted_by==="user")first.push(item);
+    else if(t && row.last_collect_ok!==0)(t<=240000?heads:backups).push(item);
+    else cold.push(item);
+  }
+  heads.sort((a,b)=>a.deadline-b.deadline);
+  backups.sort((a,b)=>a.at-b.at);
+  cold.sort((a,b)=>a.at-b.at);
+  const out=[],offset=new Map();
+  const peek=q=>q[offset.get(q)||0];
+  while(out.length<rows.length){
+    const slot=(phase+out.length)%8;
+    const h=peek(heads), b=peek(backups), o=peek(cold);
+    let q;
+    if(slot===3&&peek(first))q=first;
+    else if(slot%4===3 && o)q=cold;
+    else if(h && (h.age>=265000 || slot%4<2 || !b))q=heads;
+    else if(b && (b.age>=265000 || !o || o.age<55*minute))q=backups;
+    else if(o)q=cold;
+    else q=h?heads:b?backups:first;
+    out.push(peek(q).row);
+    offset.set(q,(offset.get(q)||0)+1);
+  }
+  return out;
+}
+
 // The DB selector and dispatcher must agree, including custom shop domains.
 export function shopHost(s) {
   return (s.collector_kind ?? s.collectorKind) === "shop16688"

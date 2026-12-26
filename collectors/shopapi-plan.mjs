@@ -50,7 +50,7 @@ export function mergeObservation(old, fresh) {
 // Preserve only the classification of a stock-only observation. Never
 // carry over stock, time, lifecycle, or the previous price. The publisher
 // additionally verifies its disk rules hash before accepting incremental data.
-export function classificationChanges(previous,rows,changed) {
+export function classificationChanges(previous,rows,changed,reusable) {
   const dirty=new Set(changed);
   if (!previous || !dirty.size) return dirty;
   const old=new Map();
@@ -60,27 +60,26 @@ export function classificationChanges(previous,rows,changed) {
     old.get(row.sourceId).set(row.id,row);
   }
   const stable=new Set(old.keys()), present=new Set();
-  for (const o of rows) {
-    if (!stable.has(o.sourceId)) continue;
+  for (let i=0;i<rows.length;i++) {
+    const o=rows[i];
+    if (!old.has(o.sourceId)) continue;
     present.add(o.sourceId);
     const p=old.get(o.sourceId).get(o.id);
     if (!o.id || p?.comparison?.version!==5 || p.comparison.slug!==p.productSlug ||
         p.sourceTitle!==o.sourceTitle || p.price!==o.price || p.url!==o.url ||
-        JSON.stringify(p.tags)!==JSON.stringify(o.tags)) stable.delete(o.sourceId);
-  }
-  for (const id of stable) if (present.has(id)) dirty.delete(id);
-  if (stable.size) {
-    for (let i=0;i<rows.length;i++){
-      const o=rows[i];
-      if (!stable.has(o.sourceId)) continue;
-      const p=old.get(o.sourceId).get(o.id);
-      if (o===p) continue;
+        p.collectorKind!==o.collectorKind || JSON.stringify(p.tags)!==JSON.stringify(o.tags)) {
+      stable.delete(o.sourceId);
+      continue;
+    }
+    if(o!==p){
       const copy={...o,comparison:p.comparison,productSlug:p.productSlug,warranty:p.warranty};
       delete copy.goodsKey;
       delete copy.classified;
       rows[i]=copy;
     }
+    reusable?.add(rows[i]);
   }
+  for (const id of stable) if (present.has(id)) dirty.delete(id);
   return dirty;
 }
 

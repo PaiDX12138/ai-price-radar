@@ -107,7 +107,7 @@ function ensureParent(filePath) {
 export function classificationVersion() {
   const hash = createHash("sha256");
   for (const file of ["collectors/classify.mjs", "collectors/catalog-policy.mjs", "collectors/listing-identity.mjs", "collectors/catalog-membership.mjs", "collectors/classification-evidence.mjs",
-    "collectors/classification-evidence-data.cjs", "config/catalog-classification-evidence.json",
+    "collectors/classification-evidence-data.cjs", "config/catalog-classification-evidence.json","collectors/delivery-intent.mjs",
     "collectors/kami-links.mjs", "collectors/persist.mjs", "scripts/reclassify-offers-once.mjs"]) {
     hash.update(readFileSync(join(root, file)));
   }
@@ -120,7 +120,9 @@ export function classificationStats(offers) {
     offersComparable: offers.filter(o => o.comparison?.status === "eligible").length };
 }
 
-export async function writeCatalogSnapshot(snapshot, { previous, changedIds, onPublished } = {}) {
+const loadedRules = classificationVersion();
+const yieldIO = () => new Promise(resolve=>setImmediate(resolve));
+export async function writeCatalogSnapshot(snapshot, { previous, changedIds, onPublished, reusable } = {}) {
   if (!snapshot || typeof snapshot.generatedAt !== "string" || !snapshot.generatedAt) {
     throw new Error("writeCatalogSnapshot requires snapshot.generatedAt");
   }
@@ -128,14 +130,31 @@ export async function writeCatalogSnapshot(snapshot, { previous, changedIds, onP
   const worker = snapshot.mode === "worker" && changedIds instanceof Set;
   const version = classificationVersion();
   const incremental = worker && previous?.classificationVersion === version;
-  const changed = incremental ? rows.filter(o => changedIds.has(o.sourceId)) : rows;
-  const fresh = incremental && !changed.length
-    ? { products: previous.products, offers: [] }
-    : reclassifyOffersInFreshProcess(changed);
-  const products = fresh.products;
-  const offers = incremental
-    ? rows.filter(o => !changedIds.has(o.sourceId)).concat(fresh.offers)
-    : fresh.offers;
+  let products,offers;
+  if (incremental && loadedRules===version && reusable) {
+    // Same disk rules and same resident classifier. A single new SKU in
+    // a 5000-row shelf must not start another Node process for the shelf.
+    products=previous.products;
+    offers=rows;
+    let n=0;
+    for(let i=0;i<rows.length;i++){
+      const o=rows[i];
+      if(!changedIds.has(o.sourceId)||reusable.has(o))continue;
+      const fresh=reclassifyOffer(o);
+      delete fresh.goodsKey;
+      delete fresh.classified;
+      offers[i]=fresh;
+      if(++n%64===0)await yieldIO();
+    }
+    snapshot.stats={...snapshot.stats,classifiedThisWave:n,reusedThisWave:reusable.size};
+  }else{
+    const changed = incremental ? rows.filter(o => changedIds.has(o.sourceId)) : rows;
+    const fresh = incremental && !changed.length
+      ? { products: previous.products, offers: [] }
+      : reclassifyOffersInFreshProcess(changed);
+    products=fresh.products;
+    offers=incremental ? rows.filter(o => !changedIds.has(o.sourceId)).concat(fresh.offers) : fresh.offers;
+  }
 
   const sourcesSuccess = snapshot?.stats?.sourcesSuccess;
   const offersLen = offers.length;
@@ -184,6 +203,7 @@ export async function writeCatalogSnapshot(snapshot, { previous, changedIds, onP
         writeFileSync(fd, JSON.stringify(meta).slice(0,-1) + ',"offers":[');
         for (let i=0; i<rows.length; i+=256) {
           writeFileSync(fd, (i ? "," : "") + JSON.stringify(rows.slice(i,i+256)).slice(1,-1));
+          if (worker && reusable && i%2048===0) await yieldIO();
         }
         writeFileSync(fd, "]}\n");
       } finally { closeSync(fd); }

@@ -4,7 +4,7 @@
  *
  * listed_at: set once on INSERT, never overwritten by upsert.
  */
-import { collectionLane, orderDue, shopHost } from "./collection-scheduler.mjs";
+import { collectionLane, deadlineQueue, orderDue, shopHost } from "./collection-scheduler.mjs";
 import Database from "better-sqlite3";
 import { closedState, nextOpeningCheck } from "./shop-refresh.mjs";
 import { existsSync, mkdirSync, readFileSync, statSync } from "node:fs";
@@ -821,7 +821,7 @@ export function claimDueShops(db, opts) {
     const blocked = new Set(db.prepare("SELECT host FROM shop_host_pauses WHERE until_at>?").all(nowIso).map(r=>r.host));
     let rows = selectIds.all(nowIso, nowIso, nowIso).filter(r =>
       (!opts.lane || collectionLane(r) === opts.lane) && (!blocked.size || !blocked.has(shopHost(r))));
-    if (opts.hot) rows = orderDue(rows,opts.hot,opts.phase,Date.parse(nowIso));
+    if (opts.hot) rows = (opts.deadlines?deadlineQueue:orderDue)(rows,opts.hot,opts.phase,Date.parse(nowIso),opts.constrained);
     const lanes = new Map();
     const hosts = new Map();
     for (const candidate of rows) {
@@ -884,7 +884,11 @@ export function completeShopCollect(db, shopId, result) {
     Number(result.successIntervalMs) > 0
       ? Number(result.successIntervalMs)
       : COLLECT_SUCCESS_INTERVAL_MS;
-  const nextMs = Math.max(ok ? successMs : collectFailBackoffMs(failCount), result.retryAfterMs || 0);
+  // A missing shop link is not a removal: keep it registered and check
+  // again on a slow, staggered clock. Keep all stronger cooldowns.
+  const missing = !ok && /店铺链接不存在|店铺不存在|商户不存在/.test(result.error || "");
+  const retry = missing && failCount>=2 ? (360+hashShopId(id)%30)*60000 : 0;
+  const nextMs = Math.max(ok ? successMs : collectFailBackoffMs(failCount), result.retryAfterMs || 0,retry);
   const nextCollectAt = resting ? nextOpeningCheck(at, hashShopId(id))
     : new Date(Date.parse(at) + nextMs).toISOString();
   const note =

@@ -34,6 +34,14 @@ pnpm dev:all                # 开发：网站 + worker 同开
 仍可分开跑：`pnpm dev` / `pnpm start` + 另一个终端 `pnpm worker`。  
 单次排障（必须先停止常驻 Worker，避免多个进程抢写快照）：`pnpm worker -- --once`（或 `WORKER_CLAIM_LIMIT=2 pnpm worker -- --once`）。
 
+### V5.6 联动调度与全站归类
+
+- 归类顺序：标题和类目提名 → 交付形态仲裁 → 生成对应分类的比价条件。补差、工具、验证、资格、独立成品、代充和混合商品不能只按品牌同词归类。无法确定交付时保留为其他商品或对应非标类。15 分钟提醒、60 分钟失去比价资格不变。
+- 联动默认从 1500 ms 起步，每连续 16 次健康采集减 125 ms，最低 1000 ms；限制响应触发减速和已有的冷却。显式设置的 `COLLECTOR_LIANDONG_HOST_GAP_MS` 不会自动下调。间隔 ≥1400 ms 时沿用原有积压优先策略，不预支备选刷新。正常负载下，Plus 头价、其他头价、备选分别以 3、4、5 分钟为目标；普通店铺保留轮次。受限于实际请求成本，不保证所有商品都能按期更新。
+- 同一货架定向核验失败后，全量回退复用本次首页；未观察的页不续期。相同规则版本下只复用分类输入相同的 SKU，不复用旧库存或旧售价。写入快照串行，分段让出事件循环。
+- 生产部署从 614fb66 执行 `scripts/deploy-catalog-v56.sh <目标提交>`，不要提前 pull。编译暂停 Web；重新归类不重置库存时间。已有店铺按到期顺序恢复采集。自动对账只从本站快照和参考站公开快照提名，并在受支持域名核验，单轮最多探测 20 店；失效、限流、停用、别名不等于漏收。失败两次且明确返回店铺不存在则至少 6 小时后错峰复核，不删除记录。
+- 验收：`bash scripts/check-catalog-v56.sh`。只分享 report.json。lanes15mSample.liandong 中 successPerMinute 是成功店次，distinctPerMinute 为不同非空成功店数除以分钟数；hotSuccessOnlyOnce 是窗口内仅一次热门成功的店铺，不会产生重复间隔样本。结合 priceLeaders15m 的同商品间隔、当前覆盖及 due、notChecked2h 查看。全站快照核验和调度模拟分别运行 `node scripts/test-catalog-partitions.mjs 输入快照 报告` 与 `node scripts/test-worker-v56.mjs`。
+
 ### V5.5 线上采集、缺失证据与对账
 
 - 从 V5.4 发布：目标提交的 `scripts/deploy-catalog-v55.sh <完整提交 SHA>`。独立构建、备份两个快照和店铺库、流式重分类、全表比价回归，验收后再切换采集代码，不重置全量队列。实际在用分类清单仍为 127 类。严禁将商家清单、快照、令牌、探测输出及备份提交 Git。
