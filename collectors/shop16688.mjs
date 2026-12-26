@@ -5,6 +5,7 @@
  * 详情深链：{base}/goods/{goods_no}
  */
 import { classifyCatalogTitle } from "./classify.mjs";
+import { withdrawalState } from "./coverage.mjs";
 import { networkError, transport16688 } from "./network-16688.mjs";
 import { sanitizeShopDisplayName } from "./sanitize-shop-name.mjs";
 import { BROWSER_UA, cleanText, compact, delay, numberOrNull } from "./util.mjs";
@@ -114,17 +115,17 @@ export async function collectShop16688(source, options = {}) {
     if (Number(shopPayload?.code) !== 1) {
       const error = cleanText(shopPayload?.msg || "shop detail failed");
       const banned = /封禁/.test(error);
-      const closed = /已关闭交易|店铺已关闭|暂停营业/.test(error);
+      const state = banned ? "banned" : withdrawalState(error);
       return {
         ok: false,
         sourceId: source.id,
         error,
         offers: [],
-        ...(banned || closed
+        ...(state
           ? {
               withdrawDisplay: true,
               withdrawReason: error,
-              displayState: banned ? "banned" : "closed",
+              displayState: state,
             }
           : {}),
       };
@@ -146,12 +147,12 @@ export async function collectShop16688(source, options = {}) {
     );
     if (Number(goodsPayload?.code) !== 1) {
       const message = cleanText(goodsPayload?.msg || "goods list failed");
+      const state = withdrawalState(message);
       return {
         ok: false,
         sourceId: source.id,
         error: message,
-        ...(/已关闭交易|店铺已关闭|暂停营业/.test(message)
-          ? {withdrawDisplay:true,withdrawReason:message,displayState:"closed"} : {}),
+        ...(state ? {withdrawDisplay:true,withdrawReason:message,displayState:state} : {}),
         offers: [],
         meta: { shopName },
       };

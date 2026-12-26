@@ -7,6 +7,7 @@
  * 禁止把 CSV「对接码」当 shopToken。
  */
 import { classifyCatalogTitle } from "./classify.mjs";
+import { withdrawalState } from "./coverage.mjs";
 import { sanitizeShopDisplayName } from "./sanitize-shop-name.mjs";
 
 const DEFAULT_PAGE_SIZE = 100;
@@ -209,6 +210,7 @@ export async function postJson(url, body, opts = {}) {
       err.code = 403;
       throw err;
     }
+    if (res.status >= 400) throw new Error("HTTP " + res.status);
     return json;
   } finally {
     clearTimeout(timer);
@@ -222,7 +224,7 @@ export async function postJson(url, body, opts = {}) {
  * @param {{ fetchImpl?: typeof fetch, timeoutMs?: number }} [opts]
  */
 export async function resolveWorkingBase(token, bases, opts = {}) {
-  /** @type {{ base: string, error: string }[]} */
+  /** @type {{ base: string, error: string, state?: string | null }[]} */
   const failures = [];
   for (const base of bases) {
     const referer = `${base}/shop/${encodeURIComponent(token)}`;
@@ -235,10 +237,9 @@ export async function resolveWorkingBase(token, bases, opts = {}) {
       if (infoPayload?.code === 1 && infoPayload.data) {
         return { ok: true, base, infoPayload, failures };
       }
-      failures.push({
-        base,
-        error: cleanText(infoPayload?.msg || infoPayload?.message || `code=${infoPayload?.code}`),
-      });
+      const error=cleanText(infoPayload?.msg || infoPayload?.message || `code=${infoPayload?.code}`);
+      const state = [0,"0"].includes(infoPayload?.code) ? withdrawalState(error) : null;
+      failures.push({base,error,...(state ? {state} : {})});
       if (isWafError(failures.at(-1).error)) break;
     } catch (error) {
       failures.push({
@@ -292,7 +293,9 @@ export async function collectShopApi(source, options = {}) {
     const resolved = await resolveWorkingBase(token, bases, { fetchImpl,stopOnTimeout:options.adaptive });
     if (!resolved.ok || !resolved.base || !resolved.infoPayload) {
       const error = cleanText(resolved.error || "Shop info unavailable");
-      const banned = isShopBannedError(error);
+      // A working fallback always wins. A failed alias or network exception
+      // alone must not turn a missing shop link into a confirmed closure.
+      const state = isShopBannedError(error) ? "banned" : resolved.failures.find(f=>f.state)?.state;
       return {
         ok: false,
         sourceId: source.id,
@@ -301,11 +304,11 @@ export async function collectShopApi(source, options = {}) {
         shopInfo: null,
         resolvedBase: null,
         failoverFailures: resolved.failures,
-        ...(banned
+        ...(state
           ? {
               withdrawDisplay: true,
               withdrawReason: error,
-              displayState: "banned",
+              displayState: state,
             }
           : {}),
       };
@@ -456,8 +459,10 @@ export async function collectShopApi(source, options = {}) {
         pageIndex:pages ? undefined : pageIndex,
       };
     }
-    if (adaptive && plan?.pages && (cardCount==null || cardCount===plan.total)) {
-      const patch=await scanAll(cardCount,plan);
+    if (adaptive && plan?.pages && (cardCount==null || cardCount===(plan.infoCount ?? plan.total))) {
+      // Some merchants have private goods. Compare each count to its own
+      // baseline: the info count may exceed the verified public shelf total.
+      const patch=await scanAll(plan.total,plan);
       if (patch) {
         if (cardCount===patch.offers.length && plan.pages.length===1 && plan.pages[0]===1) {
           // A one-page hot shop is a complete inventory when the info and
@@ -509,7 +514,7 @@ export async function collectShopApi(source, options = {}) {
     if ((!direct || publicCount!==cardCount && publicCount===advertised) &&
         adaptive && advertised>0 && advertised<=10000 && !plan?.skip) {
       const full=await scanAll(advertised,null,firstPage);
-      if (full) return {...full,countSource:"categories"};
+      if (full) return {...full,countSource:"categories",infoCount:cardCount};
       reset();
       aggregateMismatch=true;
     }

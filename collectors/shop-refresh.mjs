@@ -136,10 +136,37 @@ export async function runShopRead(read, {
 
 // Price leaders, warranty leaders and backups are per product, not a global
 // cheapest-N list. Historic quotes can nominate a recheck, never set a price.
-export function hotShops(offers, now = Date.now(), sources = [], targets) {
+export function hotShops(offers, now = Date.now(), sources = [], targets, observations) {
   const index = priceCandidates(now);
   for (const o of offers) index.add(o);
-  return index.rank(sources,targets).hot;
+  const {hot,leaders}=index.rank(sources,targets);
+  if(observations){
+    const linked=new Set(sources.filter(s=>s.platform==="liandong").map(s=>s.id));
+    for(const r of leaders)if(r.offerId){
+      const key=JSON.stringify([r.id,r.offerId]);
+      observations.set(key,{at:now-r.age,linked:linked.has(r.id),plus:r.key.startsWith("chatgpt-plus:")});
+    }
+  }
+  return hot;
+}
+
+// A successful shop scan does not mean its price leader was on that page.
+// Measure only actual timestamp advances of the same offer. A new winner
+// establishes a baseline, and unchanged old winners remain in the age counts.
+export function leaderIntervals(previous,current,now){
+  const group=()=>({leaders:0,within5m:0,within15m:0,intervals:[]});
+  const result={all:group(),liandong:group(),plus:group()};
+  for(const [key,o] of current){
+    const prior=previous.get(key);
+    for(const g of [result.all,o.linked&&result.liandong,o.plus&&result.plus]){
+      if(!g)continue;
+      g.leaders++;
+      if(now-o.at<=300000)g.within5m++;
+      if(now-o.at<=900000)g.within15m++;
+      if(prior && o.at>prior.at)g.intervals.push(Math.ceil((o.at-prior.at)/1000));
+    }
+  }
+  return result;
 }
 
 // Also used by the streaming audit. Retain just the best observed offer per
@@ -174,7 +201,7 @@ export function priceCandidates(now) {
       const top = [...g].filter(([id])=>!failed.has(id))
         .sort((a,b)=>compare(a[1],b[1]) || a[0].localeCompare(b[0])).slice(0,plus ? 8 : 3);
       if (!top.length) continue;
-      leaders.push({id:top[0][0],key,age:top[0][1].age});
+      leaders.push({id:top[0][0],offerId:top[0][1].id,key,age:top[0][1].age});
       top.forEach(([id,offer],i)=>{
         hot.set(id,Math.min(hot.get(id) ?? Infinity,(i ? 5 : plus ? 3 : 4)*minute));
         if (targets && offer.id) nominations.push({id,offerId:offer.id,rank:i ? 2 : plus ? 0 : 1});

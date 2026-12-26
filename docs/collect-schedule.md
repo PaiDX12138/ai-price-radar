@@ -210,3 +210,10 @@ pm2 logs quote-worker --lines 50 --nostream
 外挂 cron / Windows 计划任务**不是**主路径；仅在无法常驻 worker 时作兜底触发 `pnpm worker` 单次（worker 本身是长循环，一般不需要 cron）。
 
 示例脚本（非推荐主路径）：`scripts/windows-schtasks-collect.example.ps1`。
+
+### V5.5 上线验收
+
+- `bash scripts/check-catalog-v55.sh` 只读生成报告。只分享 `report.json`；同目录的 `private.json` 含店铺标识。若有站外复查清单，可传入保存在 /root 的 JSON 数组（index 为样本序号，hash 为店铺 ID 的 SHA-256）。清单不提交。
+- `priceLeaders15m` 对连续发布中仍为候选头价的同一商品按观测时间差计数，同一商品命中多个桶只计一次。换榜、只刷新其他页、发布旧库存均不计新样本。P95 为 null 表示无样本，须同时看最新的 within5m / leaders 及未采集积压，不代表已达标。
+- 已注销、被关闭交易、打烊走撤展与错峰复查。失效链接、HTTP 错误、空列表不能证明商户注销。核验完整货架时，店铺总数和公开商品数分别对照自己的基准；定向刷新不会把其他页当成下架。
+- 回归用 `node scripts/test-catalog-partitions.mjs 输入快照 新报告文件`，同一品类不拆分，按品类分批顺序核验全部报价。4 万是分组目标，不是截断上限。

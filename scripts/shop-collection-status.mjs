@@ -46,6 +46,7 @@ const batches = [];
 const lanes = Object.create(null);
 const failures = { timeout: 0, restricted: 0, transient: 0, other: 0 };
 const durations = [];
+const priceLeaders15m={};
 // Logs are walked newest first. Report real repeated successes, not a
 // snapshot's age or scheduled delay. A shop interval isn't an item SLA.
 const lastSuccess=new Map(), intervals=new Map(), checked=new Map();
@@ -59,7 +60,15 @@ if (existsSync(log)) {
       let row;
       try { row = JSON.parse(line); } catch { continue; }
       if (!row.finishedAt || Date.parse(now)-Date.parse(row.finishedAt)>900000) continue;
-      if (row.type === "worker_batch") {
+      if (row.type === "price_intervals") {
+        for(const k of ["all","liandong","plus"]){
+          const g=row.groups?.[k];
+          if(!Array.isArray(g?.intervals))continue;
+          const sample=priceLeaders15m[k]??={at:row.finishedAt,leaders:g.leaders,within5m:g.within5m,
+            within15m:g.within15m,intervals:[]};
+          for(const s of g.intervals)if(Number.isFinite(s)&&s>0)sample.intervals.push(s);
+        }
+      } else if (row.type === "worker_batch") {
         if (batches.length >= 2) continue;
         const { finishedAt, attempted, success, failed, deferred, partial, withdrawn, retries, timeouts, durationMs } = row;
         batches.push({ finishedAt, attempted, success, failed, deferred, partial, withdrawn, retries, timeouts, durationMs });
@@ -109,7 +118,14 @@ for (const [name,lane] of Object.entries(lanes)) {
   delete lane.durations;
 }
 durations.sort((a, b) => a - b);
+for(const sample of Object.values(priceLeaders15m)){
+  const gaps=sample.intervals.sort((a,b)=>a-b);
+  sample.samples=gaps.length;
+  sample.gapsWithin5m=gaps.filter(x=>x<=300).length;
+  sample.p95Seconds=gaps[Math.ceil(.95*gaps.length)-1]??null;
+  delete sample.intervals;
+}
 const percentile = p => durations[Math.ceil(durations.length * p) - 1] ?? null;
-console.log(JSON.stringify({ now,since, vpc16688:existsSync(marker16688()), platforms, hostPauses:gates.map(({reason,until_at})=>({reason,until_at})), lanes15mSample:lanes, batches, recentShopSample: {
+console.log(JSON.stringify({ now,since, vpc16688:existsSync(marker16688()), platforms, hostPauses:gates.map(({reason,until_at})=>({reason,until_at})), lanes15mSample:lanes, priceLeaders15m, batches, recentShopSample: {
   size: durations.length, p50Ms: percentile(0.5), p95Ms: percentile(0.95), failures,
 } }, null, 2));

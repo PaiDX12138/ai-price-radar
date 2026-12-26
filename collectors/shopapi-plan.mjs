@@ -9,7 +9,7 @@ export function recordPlan(id, result, now = Date.now()) {
   plans.delete(id);
   if (!result.ok || result.withdrawDisplay) return;
   if (result.collectionComplete && result.pageIndex?.size) {
-    plans.set(id,{base:result.resolvedBase,fullAt:now,pages:result.pageIndex,
+    plans.set(id,{base:result.resolvedBase,fullAt:now,pages:result.pageIndex,infoCount:result.infoCount,
       maxAge:result.countSource==="info" ? FULL_PERIOD : 12*60000});
   } else if (result.aggregateMismatch) {
     plans.set(id,{base:result.resolvedBase,skipUntil:now+30*60000});
@@ -25,6 +25,7 @@ export function readPlan(id, targets, now = Date.now()) {
   if (!plan?.pages || !targets?.size || now-plan.fullAt>=plan.maxAge) return null;
   const pages = new Set([...targets].map(key=>plan.pages.get(key)));
   if (pages.has(undefined)) return null;
+  const hints={base:plan.base,fullAt:plan.fullAt,total:plan.pages.size,infoCount:plan.infoCount};
   // Nominations are ordered Plus winner, other winners, then backups. Pin
   // the first page and rotate alternatives rather than reverting to a full
   // inventory on every visit to a multi-product store.
@@ -34,9 +35,9 @@ export function readPlan(id, targets, now = Date.now()) {
     plan.offset=offset+1;
     const chosen=[first,rest[offset%rest.length]];
     const subset=new Set([...targets].filter(id=>chosen.includes(plan.pages.get(id))));
-    return {base:plan.base,targets:subset,pages:chosen,fullAt:plan.fullAt,total:plan.pages.size};
+    return {...hints,targets:subset,pages:chosen};
   }
-  return {base:plan.base,targets,pages:[...pages],fullAt:plan.fullAt,total:plan.pages.size};
+  return {...hints,targets,pages:[...pages]};
 }
 
 // A targeted read is NOT a partial inventory failure. Omitted rows keep their

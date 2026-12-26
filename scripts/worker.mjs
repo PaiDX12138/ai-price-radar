@@ -27,7 +27,7 @@ import { loadEnvLocal } from "./load-env-local.mjs";
 import { collectByKind } from "../collectors/dispatch.mjs";
 import { sync16688 } from "../collectors/registry16688.mjs";
 import { transport16688 } from "../collectors/network-16688.mjs";
-import { hotShops, boundedMs, closedState, failureKind, refreshInterval, runShopRead } from "../collectors/shop-refresh.mjs";
+import { hotShops, leaderIntervals, boundedMs, closedState, failureKind, refreshInterval, runShopRead } from "../collectors/shop-refresh.mjs";
 import {
   appendCrawlRun,
   CATALOG_PATH,
@@ -362,17 +362,23 @@ function publishWave(done, failures, stats, removed) {
   return wave.promise.then(result => ({...result,overlay:done.length}));
 }
 
-let hot = new Map(), targets = new Map();
+let hot = new Map(), targets = new Map(), leaders = new Map();
 function rankHot(view) {
   targets=new Map();
-  hot=hotShops(view?.offers ?? [],Date.now(),view?.sources,targets);
+  leaders=new Map();
+  hot=hotShops(view?.offers ?? [],Date.now(),view?.sources,targets,leaders);
 }
 function currentSnapshot() {
   return resident ? latest : loadCatalogSnapshot();
 }
 function published(snapshot, publicView) {
   if (resident) latest = snapshot;
+  const prior=leaders;
   rankHot(publicView);
+  if(resident)try{
+    appendCrawlRun({type:"price_intervals",finishedAt:new Date().toISOString(),
+      groups:leaderIntervals(prior,leaders,Date.now())});
+  }catch(error){console.warn("[worker] interval metrics",error.message)}
 }
 
 async function prewarmAfterCollect() {
@@ -758,8 +764,11 @@ export async function runTick(db, pool, opts = {}) {
     opts.pipeline.fast = success===claimed.length && !partial &&
       Date.now()-started < claimed.length*1600 && batchSuccess.reduce((n,x)=>n+x.offers.length,0)<1600;
   }
-  await flushing;
   async function finish() {
+    // Don't leave the linked host idle waiting for the 12s write window
+    // when a progress flush is already in flight. The lane's single tail
+    // still serializes the final delta behind that flush, including retries.
+    await flushing;
     await publish();
     appendCrawlRun({
       id: runId + "-batch", type: "worker_batch", runId, lane:opts.lane, ...publication,

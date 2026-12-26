@@ -64,7 +64,7 @@ done
 stream(){ nice -n 10 node --max-old-space-size=192 --max-semi-space-size=4 "$B/scripts/stream-catalog.mjs" "$@"; }
 regress(){
   stream "$1" --audit
-  nice -n 10 node --max-old-space-size=416 --max-semi-space-size=4 "$B/scripts/test-catalog-comparison.mjs" --snapshot "$1" --report "$BACK/$2.json" > "$BACK/$2.log"
+  small "$B/scripts/test-catalog-partitions.mjs" "$1" "$BACK/$2.json" > "$BACK/$2.log"
   tail -n 1 "$BACK/$2.log"
   grep -q '^PASS groups=127 ' "$BACK/$2.log" || die '回归未通过'
 }

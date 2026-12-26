@@ -1,8 +1,23 @@
+// Only call this for an explicit application-level refusal from a shop API.
+// A missing link can point to a renamed shop; it is NOT a closure signal.
+export function withdrawalState(message) {
+  const msg=String(message || "").trim();
+  if (/^(?:该)?(?:商家|商户|店铺)已(?:注销|被关闭交易|关闭交易|关闭)(?:$|[，,。！!])/.test(msg)) return "closed";
+  if (/^(?:(?:该)?(?:商家|商户|店铺))?(?:已打烊|暂停营业|打烊\d+天|暂时休息一段时间)(?:$|[，,。！!])/.test(msg)) return "dayang";
+  return null;
+}
+
 // Diagnostic labels only. A DNS failure, HTTP 404 or empty shop is not proof
 // of item removal. Do not feed these labels back into stock or lifecycle.
 export function shopEvidence(s, counts, now=Date.now()) {
   if (!s.enabled || ["disabled","unsupported"].includes(s.status)) return "disabled";
   const msg=String(s.last_error || "");
+  if (s.status==="resting" || s.last_collect_ok===0) {
+    if (/店铺链接不存在/.test(msg)) return "shop_link_missing";
+    if (/(?:商家|商户|店铺)已注销/.test(msg)) return "shop_deregistered";
+    if (/(?:商家|商户|店铺)已被?关闭交易/.test(msg)) return "shop_closed";
+    if (/店铺已打烊|暂时休息一段时间|打烊\d+天/.test(msg)) return "shop_resting";
+  }
   if (s.status==="resting") {
     if (/封禁|banned/i.test(msg)) return "shop_banned";
     if (/打样|打烊|暂停营业|dayang/i.test(msg)) return "shop_resting";
