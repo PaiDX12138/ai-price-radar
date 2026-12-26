@@ -225,7 +225,13 @@ function trialBrand(t, shelf) {
 }
 
 function trialReasons(f, audited) {
-  const {t, shelf, account, recharge, share, own, seat} = f;
+  const {shelf, account, recharge, share, own, seat} = f;
+  // A mail access add-on is not the API product. Require independent
+  // account delivery evidence; never erase a second, standalone API signal.
+  const t = account && /成品(?:号|账号|帐号)|[账帐][-— ·]{0,6}密|账号密码/.test(f.t) &&
+    !/(?:仅|只|单独)(?:发|提供|含|给|交付|带)?邮箱/.test(f.t)
+    ? f.t.replace(/邮箱\s*api(?=\s*(?:$|丨|质保|保\d))/g,"邮箱")
+    : f.t;
   const reasons = [];
   // A short guarantee and an unspecified term are both valid in this unit.
   // Never infer a month or exclusive access from those signals.

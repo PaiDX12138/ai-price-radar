@@ -37,7 +37,17 @@ du -h "$CAT/latest.json" "$CAT/public.json"
 OLD=$(git rev-parse HEAD)
 NEW=$(git rev-parse --verify "$NEW^{commit}")
 git merge-base --is-ancestor "$OLD" "$NEW" || die '无法快进'
-[[ "$OLD" == "22e1826cdd02d2da5906fecca377198ce2f336cb" ]] || die '仅支持从 V5.4 快进，不重复发布'
+[[ "$OLD" != "$NEW" ]] || die '目标已上线，不重复发布'
+policy_only=0
+case "$OLD" in
+  22e1826cdd02d2da5906fecca377198ce2f336cb) ;;
+  855ed90bd5838dd8bcc69196d43bb16c952c974c)
+    git diff --quiet "$OLD" "$NEW" -- . ':(exclude)collectors/catalog-policy.mjs' \
+      ':(exclude)scripts/test-classify-plus-boundaries.mjs' ':(exclude)scripts/deploy-catalog-v55.sh' ||
+      die '变更超过分类补丁范围，停止复用旧构建'
+    policy_only=1 ;;
+  *) die '仅支持从 V5.4 或 V5.5 快进，不重复发布' ;;
+esac
 git diff --cached --quiet || die '有已暂存的修改'
 git diff --quiet "$OLD" "$NEW" -- pnpm-lock.yaml package.json public next.config.ts collectors/persist.mjs scripts/reclassify-offers-once.mjs || die '依赖、静态资源或快照协议变化，需重新检查'
 [[ -f "$CAT/.shop16688-aliyun-vpc" ]] || die '缺少原 VPC 标记，未改动线上服务'
@@ -144,6 +154,11 @@ const db=openShopsDb(resolveShopsDbPath(),{readonly:true});
 await db.backup(process.argv[2]);
 db.close();
 DB
+if (( policy_only )); then
+  echo '========== 3. 分类补丁：复用 V5.5 Web 构建和已安装依赖 =========='
+  ln -sT "$APP/node_modules" "$B/node_modules"
+  NEXT_ID=$(cat "$LIVE/.next/BUILD_ID")
+else
 echo '========== 3. 低内存构建；旧网站继续运行 =========='
 (
  cd "$B"
@@ -156,6 +171,7 @@ test -s "$B/.next/BUILD_ID"
 test -d "$B/.next/server"
 test -n "$(find "$B/.next/static" -name '*.css' -size +0c -print -quit)"
 NEXT_ID=$(cat "$B/.next/BUILD_ID")
+fi
 
 echo '========== 4. 分析漏采证据、流式重分类及全量核验 =========='
 small(){ nice -n 10 node --max-old-space-size=192 --max-semi-space-size=4 "$@"; }
@@ -176,8 +192,10 @@ git diff --quiet HEAD -- . ":(exclude)public/brands/shops/hosts/manifest.json" "
 echo '========== 5. 切换 Web 和分类快照 =========='
 switching=1
 pm2 stop "$WEB"
-mv -T "$LIVE/.next" "$BACK/previous-next"
-mv -T "$B/.next" "$LIVE/.next"
+if (( !policy_only )); then
+  mv -T "$LIVE/.next" "$BACK/previous-next"
+  mv -T "$B/.next" "$LIVE/.next"
+fi
 for n in latest public; do mv -fT "$STAGE/$n.json" "$CAT/$n.json"; done
 pm2 restart "$WEB"
 

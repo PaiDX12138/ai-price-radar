@@ -9,6 +9,16 @@ import { classifyTitle, seedProducts } from "../collectors/classify.mjs";
 import { reclassifyOffers, reclassifyOffersInFreshProcess } from "../collectors/persist.mjs";
 
 const mirrorCategory = "镜像站（国内使用G5.6，不用翻墙）";
+const mailExtra = "Pix / Upi PLUS成品号 提供账----密----2FA----邮箱API";
+const delivered = classifyTitle(mailExtra,{price:20.56});
+assert.equal(delivered.productSlug,"chatgpt-plus");
+assert.equal(delivered.comparison.status,"eligible");
+assert.ok(!delivered.comparison.monthlyExclusive);
+for(const title of [mailExtra+"接口",mailExtra+"额度",mailExtra+"，API",mailExtra+"，反代专用",
+  "GPT Plus 成品号 仅提供邮箱API","GPT Plus 邮箱API","OpenAI Plus 1月半价资格（需自备卡）"]){
+  const r=classifyTitle(title,{price:20.56});
+  assert.ok(r.productSlug!=="chatgpt-plus"||r.comparison?.status!=="eligible",title);
+}
 const cases = [
   ["GPlus套餐半年卡（招代理）", { category: "官网G-PLUS" }, null],
   ["Codex Team | plus额度 | 已接马", {}, "chatgpt-team"],
