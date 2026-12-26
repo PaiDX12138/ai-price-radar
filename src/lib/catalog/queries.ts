@@ -1,4 +1,4 @@
-import { canSetPrice, isStandardOffer, exclusionTest, isOfferLive, isOfferVisible, OFFER_VISIBLE_MS } from "@/lib/catalog/format";
+import { canSetPrice, hasStock, isStandardOffer, exclusionTest, isOfferLive, isOfferVisible, OFFER_STALE_MS, OFFER_VISIBLE_MS } from "@/lib/catalog/format";
 import { demoOffers, demoProducts, demoSources, platformTabs } from "@/data/demo/catalog";
 import { loadPersistedCatalogEntry } from "@/lib/catalog/store";
 import type {
@@ -88,7 +88,11 @@ function holdPriceOutliers(bundle: CatalogBundle) {
   const samples = new Map<string, Map<string, number>>();
   const candidates: Offer[] = [];
   for (const o of bundle.offers) {
-    if (!canSetPrice(o, o.productSlug, sources.get(o.sourceId))) continue;
+    // Use the wider history only as an anomaly baseline, never as a live price.
+    const source = sources.get(o.sourceId);
+    if (!source || source.collectStatus === "failed" || o.lifecycle === "pending" ||
+        Date.parse(o.lastSeenAt || o.capturedAt) > Date.now() ||
+        !isStandardOffer(o, o.productSlug) || !hasStock(o)) continue;
     candidates.push(o);
     const shops = samples.get(o.productSlug) ?? new Map<string, number>();
     shops.set(o.sourceId, Math.min(shops.get(o.sourceId) ?? Infinity, o.price));
@@ -172,7 +176,9 @@ function resolveCatalog(): CatalogBundle {
         ({ id, name, platform, collectorKind, host, listedAt, collectStatus })),
       products,
       offers: entry.snapshot.offers.filter((offer) => isOfferVisible(offer, now)).map((offer) => {
-        expires = Math.min(expires, Date.parse(offer.lastSeenAt || offer.capturedAt) + OFFER_VISIBLE_MS + 1);
+        const seen = Date.parse(offer.lastSeenAt || offer.capturedAt);
+        const liveUntil = seen + OFFER_STALE_MS;
+        expires = Math.min(expires, seen > now ? seen : liveUntil > now ? liveUntil : seen + OFFER_VISIBLE_MS + 1);
         const normalized = normalizeOfferSlug(offer.productSlug);
         const unmatched = offer.productSlug === "other-unclassified" || !slugs.has(normalized);
         const productSlug = unmatched ? "other-product" : normalized;
@@ -227,7 +233,7 @@ function indexOf(catalog: CatalogBundle) {
 
 export function catalogIndex() {
   const catalog = resolveCatalog();
-  return { ...indexOf(catalog), version: `${catalog.generatedAt ?? "demo"}:${catalog.offers.length}:${+catalog.degraded}` };
+  return { ...indexOf(catalog), version: `${catalog.generatedAt ?? "demo"}:${catalog.offers.length}:${+catalog.degraded}:${cached?.expires ?? 0}` };
 }
 
 /** True when reading in-repo demo catalog (no persisted snapshot). */

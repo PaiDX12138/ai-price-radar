@@ -3,6 +3,17 @@
   "note": "16688 shops imported from mirror merchants",
   "sources": [
     {
+      "id": "16688-s226314",
+      "platform": "shop16688",
+      "collectorKind": "shop16688",
+      "baseUrl": "https://www.16688.com.cn",
+      "shopNo": "S226314",
+      "aliases": ["SS11"],
+      "name": "水水ai小铺",
+      "sourceUrl": "https://www.16688.com.cn/shop/S226314",
+      "enabled": true
+    },
+    {
       "id": "16688-s921993",
       "platform": "shop16688",
       "collectorKind": "shop16688",

@@ -95,7 +95,7 @@ try {
   const cwd = process.cwd();
   const realNow = Date.now;
   process.chdir(dir);
-  Date.now = () => Date.parse(at) + 30 * 60 * 1000;
+  Date.now = () => Date.parse(at) + 5 * 60 * 1000;
   try {
     const ui = await import(pathToFileURL(join(dir, "queries.mjs")).href);
     const ids = slug => new Set(ui.getOffersForProduct(slug).map(o => o.id));
@@ -116,6 +116,9 @@ try {
     assert.equal(free.lowestPrice, 2.5, "delisted/sold-out Free offers must not set the live minimum");
     assert.equal(free.channelCount, 1);
     assert.equal(free.inStockCount, 1);
+    Date.now = () => Date.parse(at) + 30 * 60 * 1000;
+    assert.equal(summary("chatgpt-plus").lowestPrice, null);
+    assert.equal(summary("chatgpt-free-account").lowestPrice, null);
     assert.equal(free.warrantyLowestPrice, null, "first-login warranty is not a subscription warranty");
   } finally { Date.now = realNow; process.chdir(cwd); }
   console.log("PASS ChatGPT Free integration: screenshot, scoped migration, idempotence, fresh worker, original fields, real UI minima/channel/stock counts");

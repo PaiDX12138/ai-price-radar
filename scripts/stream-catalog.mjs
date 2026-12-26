@@ -61,21 +61,44 @@ async function scan(path, row) {
 
 assert.ok(input && output, 'usage: node scripts/stream-catalog.mjs INPUT NEW_OUTPUT | INPUT --verify API_JSON | INPUT --audit');
 let seen16688=0;
+const freshBySource = new Map();
+const now=Date.now();
+const cutoff=process.argv.find(a=>a.startsWith("--since="))?.slice(8);
+const since=cutoff ? Date.parse(cutoff) : 0;
+assert.ok(Number.isFinite(since));
 const {data,count}=await scan(input,output==='--audit'?o=>{
-  assert.ok(o.comparison?.version===4 && o.comparison.slug===o.productSlug && units.has(o.productSlug)
+  assert.ok(o.comparison?.version===5 && o.comparison.slug===o.productSlug && units.has(o.productSlug)
     && o.comparison.unit===units.get(o.productSlug) && !!o.warranty===(o.comparison.warranty.kind==='long')
     && (o.comparison.status==='eligible')===!o.comparison.reasons.length);
-  if(o.collectorKind==='shop16688'||o.sourceId?.startsWith('16688-')) seen16688++;
+  const linked = o.collectorKind==='shop16688'||o.sourceId?.startsWith('16688-');
+  if(linked) seen16688++;
+  const age=now-Date.parse(o.lastSeenAt||o.capturedAt);
+  if (age>=0 && age<900000 && now-age>=since && !["delisted","pending"].includes(o.lifecycle)) {
+    const row=freshBySource.get(o.sourceId) ?? {rows:0,linked};
+    row.rows++;
+    freshBySource.set(o.sourceId,row);
+  }
 }:null);
 if (output==='--audit') {
   assert.equal(data.classificationVersion,version);
   assert.deepEqual(data.products,products);
-  console.log('AUDIT_OK',{count,seen16688,time:data.generatedAt});
+  let fresh=0,fresh16688=0,freshLiandong=0;
+  for (const s of data.sources) {
+    const row=freshBySource.get(s.id);
+    if (!row || s.collectStatus==="failed") continue;
+    fresh+=row.rows;
+    if(row.linked) fresh16688+=row.rows;
+    if(s.platform==="liandong") freshLiandong+=row.rows;
+  }
+  console.log('AUDIT_OK',JSON.stringify({count,seen16688,fresh,fresh16688,freshLiandong,time:data.generatedAt}));
+  if (process.argv.includes("--require-fresh")) {
+    assert.ok(fresh16688>0 && freshLiandong>0,"No fresh 16688 or linked-shop publication");
+  }
   if(process.argv.includes('--require-16688')) assert.ok(seen16688>0,'No public 16688 offers');
 } else if (output==='--verify') {
   const {readFileSync}=await import('node:fs');
   const m=JSON.parse(readFileSync(process.argv[4],'utf8'));
-  assert.ok(m.ok && m.isDemo===false && !m.degraded && m.comparisonVersion===4 && m.productCount===127);
+  assert.ok(m.ok && m.isDemo===false && !m.degraded && m.comparisonVersion===5 && m.productCount===127);
   assert.equal(m.offerCount,count);
   assert.equal(m.generatedAt,data.generatedAt);
   assert.equal(data.classificationVersion,version);
@@ -93,7 +116,7 @@ try {
     const next=reclassifyOffer({...old,url});
     const {productSlug,warranty,comparison}=next;
     assert.ok(next.id===old.id && units.has(productSlug) && comparison.slug===productSlug &&
-      comparison.version===4 && comparison.unit===units.get(productSlug) &&
+      comparison.version===5 && comparison.unit===units.get(productSlug) &&
       warranty===(comparison.warranty.kind==='long') && (comparison.status==='eligible')===!comparison.reasons.length);
     if(old.productSlug!==productSlug || old.warranty!==warranty) changed++;
     if(productSlug!=='other-product') classified++;

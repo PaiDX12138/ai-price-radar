@@ -121,24 +121,24 @@ export function resolveOfferStockLabel(offer: {
 /** 报价超过这个时长没在成功采集里出现，就算数据较旧 */
 // Slow, rate-limited shop rotations can exceed two hours. Freshness is not
 // evidence of a stock change: retain last-good stock within the public window.
-export const OFFER_STALE_MS = 2 * 60 * 60 * 1000;
+export const OFFER_STALE_MS = 15 * 60 * 1000;
 export const OFFER_VISIBLE_MS = 24 * 60 * 60 * 1000;
 
-/** 店铺最近一轮采集失败，或超过两小时未更新；只提示时效，不改库存。 */
+/** 店铺最近一轮采集失败，或15 分钟未核验；保留历史报价，不作为现货。 */
 export function isOfferStale(
   offer: { lastSeenAt?: string | null; capturedAt: string; source?: { collectStatus?: string } },
   nowMs: number = Date.now(),
 ): boolean {
   if (offer.source?.collectStatus === "failed") return true;
   const seen = Date.parse(offer.lastSeenAt || offer.capturedAt);
-  return Number.isFinite(seen) && nowMs - seen > OFFER_STALE_MS;
+  return !Number.isFinite(seen) || seen > nowMs || nowMs - seen >= OFFER_STALE_MS;
 }
 
-/** Last-good stock stays usable within the public window; missing/delisted goods do not. */
+/** Never renew a quote on an attempted verification or snapshot publication. */
 export function isOfferLive(offer: { lifecycle?: string; lastSeenAt?: string | null; lastVerifiedAt?: string | null; capturedAt: string }, nowMs = Date.now()): boolean {
   if (offer.lifecycle === "pending" || offer.lifecycle === "delisted") return false;
   const seen = Date.parse(offer.lastSeenAt || offer.capturedAt);
-  return Number.isFinite(seen) && nowMs - seen <= OFFER_VISIBLE_MS;
+  return Number.isFinite(seen) && seen <= nowMs && nowMs - seen < OFFER_STALE_MS;
 }
 
 /** Default public list omits delisted and >24h unconfirmed quotes; persistence retains history. */
@@ -160,16 +160,20 @@ export function isStandardOffer(o: Offer, slug: string, demo = false) {
   if (demo && !o.comparison) return true;
   if (!demo && !/^https?:\/\/[^/\s]+/i.test(o.url ?? "")) return false;
   const c = o.comparison;
-  return c?.version === 4 && c.slug === slug && c.status === "eligible" &&
+  return c?.version === 5 && c.slug === slug && c.status === "eligible" &&
     (slug !== "chatgpt-plus" || (c.unit === "试用成品" && c.delivery === "account" && c.access !== "shared")) &&
     Boolean(c.unit) && c.unit !== "仅展示" && c.reasons?.length === 0 &&
     Boolean(c.warranty) && (c.warranty.kind === "long") === o.warranty &&
     (!o.warranty || (c.warranty.days ?? 0) >= 15);
 }
 
+export function hasStock(o: Offer) {
+  return (o.status === "in_stock" || o.status === "low_stock") &&
+    (o.stockCount == null || o.stockCount > 0);
+}
+
 /** Shared by catalog, filtered detail, and public API. Stock totals remain independent. */
 export function canSetPrice(o: Offer, slug: string, source: Source | undefined, demo = false) {
-  return isStandardOffer(o, slug, demo) && (o.status === "in_stock" || o.status === "low_stock") &&
-    (o.stockCount == null || o.stockCount > 0) &&
+  return isStandardOffer(o, slug, demo) && hasStock(o) &&
     (demo || (!!source && source.collectStatus !== "failed" && isOfferLive(o)));
 }

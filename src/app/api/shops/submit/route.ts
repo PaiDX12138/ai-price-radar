@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { kickImmediateShopCollect } from "../../../../../collectors/kick-collect.mjs";
+import { join } from "node:path";
 import {
   fetchDetailPageTitle,
   friendlyHomepageFailure,
@@ -78,7 +78,7 @@ export async function POST(req: Request) {
     }
 
     try {
-      const db = openShopsDb();
+      const db = openShopsDb(process.env.SHOPS_DB_PATH || join(process.cwd(),"data","shops.sqlite"));
       const prior = findSuccessfulProbeByInputUrl(db, normalizedUrl, {
         detectedKind: DETAIL_VERIFY_KIND,
       });
@@ -133,7 +133,7 @@ export async function POST(req: Request) {
     }
 
     try {
-      const db = openShopsDb();
+      const db = openShopsDb(process.env.SHOPS_DB_PATH || join(process.cwd(),"data","shops.sqlite"));
       appendShopProbeRun(db, {
         shopId: null,
         inputUrl: normalizedUrl,
@@ -165,17 +165,18 @@ export async function POST(req: Request) {
         ok: false,
         ...friendly,
       },
-      422,
+      friendly.code === "upstream_unavailable" ? 503 : 422,
     );
   }
 
   try {
-    const db = openShopsDb();
-    const upsert = upsertShopFromProbe(probed, {
+    const db = openShopsDb(process.env.SHOPS_DB_PATH || join(process.cwd(),"data","shops.sqlite"));
+    const upsert = db.transaction(() => upsertShopFromProbe(probed, {
       db,
       submittedBy: "user",
       inputUrl: normalizedUrl,
-    });
+    })).immediate();
+    if (upsert.action === "disabled") return json({ ok:false, code:"shop_disabled", title:"该店铺已停用", detail:"请联系管理员核查" },409);
     if (upsert.action === "rejected") {
       return json(
         {
@@ -205,24 +206,18 @@ export async function POST(req: Request) {
       });
     }
 
-    let collectKicked = false;
-    if (upsert.action === "inserted") {
-      collectKicked = kickImmediateShopCollect(upsert.id).kicked;
-    }
-
+    // The persistent worker is the only catalog writer, even for new submissions.
     return json({
       ok: true,
       code: upsert.action === "inserted" ? "shop_inserted" : "shop_updated",
       title: upsert.action === "inserted" ? "已收录" : "已更新",
       detail:
         upsert.action === "inserted"
-          ? collectKicked
-            ? `「${shopName}」已加入，正在同步商品`
-            : `「${shopName}」已加入采集队列`
+          ? `「${shopName}」已加入采集队列`
           : `「${shopName}」信息已刷新`,
       shopId: upsert.id,
       shopName,
-      collectKicked,
+      collectKicked: false,
     });
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);

@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { nextOpeningCheck, refreshInterval, runShopRead } from "../collectors/shop-refresh.mjs";
+import { hotShops, nextOpeningCheck, refreshInterval, runShopRead } from "../collectors/shop-refresh.mjs";
 import { reconcileOffers } from "../collectors/offer-lifecycle.mjs";
 
 const minute = 60_000;
@@ -16,6 +16,16 @@ assert.equal(refreshInterval([{ status: "in_stock" }], []), 30 * minute);
 const missing = (rows, mins, complete = true) => reconcileOffers(rows, [], {
   complete, at: new Date(mins * minute).toISOString(),
 });
+assert.equal(missing([old],1,false)[0].lifecycle,"pending");
+const ranking = [1,2,3,4,5,6].map(price=>({...old,price,sourceId:"s"+price,productSlug:"sku",
+  capturedAt:new Date().toISOString(),comparison:{slug:"sku",version:5,status:"eligible"}}));
+ranking[0].lifecycle="pending";
+ranking[5].warranty=true;
+const hot=hotShops(ranking);
+assert.equal(hot.get("s2"),4*minute);
+assert.equal(hot.get("s3"),9*minute);
+assert.equal(hot.get("s6"),4*minute);
+assert.equal(hot.has("s1")||hot.has("s5"),false);
 let rows = missing([old], 0);
 assert.equal(rows[0].lifecycle, "pending");
 assert.equal(missing(rows, 35, false)[0].completeMisses, 1);
@@ -61,7 +71,7 @@ try {
     mkdirSync(dirname(join(dir, path)), { recursive: true });
     cpSync(join(root, path), join(dir, path));
   }
-  Object.assign(process.env, { NEXT_PUBLIC_SITE_URL: "", PREWARM_BASE_URL: "", COLLECTOR_PAGE_DELAY_MS: "0",
+  Object.assign(process.env, { NEXT_PUBLIC_SITE_URL: "", PREWARM_BASE_URL: "", COLLECTOR_PAGE_DELAY_MS: "0", COLLECTOR_LIANDONG_HOST_GAP_MS:"0",
     COLLECTOR_SHOP_DELAY_MS: "0", WORKER_CLAIM_LIMIT: "64" });
   const load = path => import(pathToFileURL(join(dir, path)).href);
   const { runTick } = await load("scripts/worker.mjs");
@@ -154,6 +164,45 @@ try {
   assert.equal(listings.find(o=>o.price===30).comparison.status,"eligible");
   assert.equal(listings.find(o=>o.price===2).productSlug,"sms-openai");
   assert.equal(listings.find(o=>o.price===1).status,"out_of_stock");
+  const {probeShopUrl, upsertShopFromProbe,detectShopFromUrl}=await load("collectors/probe-shop-url.mjs");
+  for (const url of ["16688.com.cn/#/shop/SS11","https://www.16688.com.cn/shop/SS11/?utm_source=test","16688.com.cn/?shop_no=SS11"])
+    assert.equal(detectShopFromUrl(url).shopNo,"SS11");
+  for (const url of ["16688.com.cn/shop/%zz","16688.com.cn/shop/a%2Fb","16688.com.cn/goods/SS11"])
+    assert.equal(detectShopFromUrl(url).ok,false);
+  const probe=await probeShopUrl("https://www.16688.com.cn/shop/SS11",{fetchImpl:async url=>{
+    assert.ok(url.endsWith("/shop/detail"));
+    return Response.json({code:1,data:{shop_no:a.shopNo,name:a.name}});
+  }});
+  assert.equal(probe.id,a.id);
+  assert.equal(upsertShopFromProbe(probe,{db}).action,"skipped");
+  assert.equal(upsertShopFromProbe({...probe,id:b.id,shopNo:b.shopNo},{db}).action,"disabled");
+  assert.equal(getShop(db,b.id).enabled,0);
+  const { collectShop16688 } = await load("collectors/shop16688.mjs");
+  const closed=await collectShop16688(a,{fetchImpl:async()=>Response.json({code:0,msg:"该商户已关闭交易"})});
+  assert.ok(closed.withdrawDisplay && closed.displayState==="closed");
+  const { collectShopApi } = await load("collectors/shopApi.mjs");
+  for (const short of [false,true]) {
+    const ids=[];
+    const result=await collectShopApi({id:"fast",shopToken:"fixture",baseUrl:"https://wzyp.cn"},{fetchImpl:async (u,opts)=>{
+      if(u.endsWith("/info")) return Response.json({code:1,data:{custom_status:1}});
+      if(u.endsWith("/categoryList")) return Response.json({code:1,data:[1,2].map(id=>({id,goods_count:1}))});
+      const {category_id:id}=JSON.parse(opts.body); ids.push(id);
+      const list=(id?[id]:short?[1]:[1,2]).map(n=>({goods_key:"a"+n,price:5,name:"Cursor",extend:{stock_count:4}}));
+      return Response.json({code:1,data:{total:list.length,list}});
+    }});
+    assert.deepEqual(ids,short?[0,1,2]:[0]);
+    assert.equal(result.collectionComplete,true);
+    assert.equal(result.offers.length,2);
+  }
+  const {claimDueShops}=await load("collectors/shops-db.mjs");
+  const {enqueue}=await load("scripts/refresh-shops.mjs");
+  for(let i=1;i<=6;i++) insert("s"+i,"liandong");
+  const due=claimDueShops(db,{owner:"priority",balance:true,lane:"liandong",hot,limit:4});
+  assert.deepEqual(due.map(r=>r.id),["s2","s6","s3","s1"]);
+  const before=getShop(db,"waiting0").next_collect_at;
+  enqueue(db);
+  assert.equal(getShop(db,"waiting0").next_collect_at,before);
+  assert.equal(getShop(db,"s1").lease_owner,"priority");
   console.log("shop refresh OK: idempotent 16688 sync, disabled preservation, worker, public snapshot");
 } finally {
   globalThis.fetch = fetchBefore;

@@ -92,7 +92,7 @@ for (const [name, url] of [
 const cwd = process.cwd();
 const realNow = Date.now;
 process.chdir(dir);
-Date.now = () => Date.parse(at) + 30 * 60 * 1000;
+Date.now = () => Date.parse(at) + 5 * 60 * 1000;
 try {
   const ui = await import(pathToFileURL(join(dir, "queries.mjs")).href);
   assert.deepEqual(new Set(ui.getOffersForProduct("claude-pro-month").map(({ id }) => id)), new Set(["pro-warranty"]));
@@ -116,6 +116,8 @@ try {
   const multi = summary("multi-model-mirror", "other");
   assert.equal(multi.lowestPrice, null);
   assert.equal(multi.channelCount, 5);
+  Date.now = () => Date.parse(at) + 30 * 60 * 1000;
+  assert.ok(ui.listProductSummaries("all").every(p => p.lowestPrice === null));
 } finally { Date.now = realNow; process.chdir(cwd); }
 console.log("PASS Claude integration: screenshot offers, scoped migration, no extra backups, idempotence, fresh worker, original fields preserved, real UI minima/channel/stock counts");
 } finally {

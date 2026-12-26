@@ -119,7 +119,7 @@ const service = /优惠码(?:有效性)?(?:检测|查询)|检测(?:服务|工具
 const discount = /半价|优惠号|折扣号|试用|体验|学生(?:优惠|认证|权益)|首月优惠|新客|新用户|免费领取|(?<!\d)0元购|(?<!\d)0刀/;
 const negative = /(?:非|不是|并非|不走|不支持|无)(?:官方|官网|官充|正价|正规|真实付费)/;
 const qualifier = /资格账?号|须有资格|需有资格|仅续费|续费专用|需新号|限定账号|指定账号|须账号为free|半成品|未激活|未开通|仅限|限新|新用户专|需要绑卡|需绑卡|自备卡|自行绑卡|优惠码|兑换资格|待激活|有条件|仅限新号/;
-const risky = /退款流|押金|补差|定金|订金|尾款|短租|出租|租赁|临期|速刷|日抛|限时号|随机天|盲盒|测试商品|不要拍|别拍|勿拍|联系卖家改价|改价链接|购买须知|教学|攻略|检测服务|号池|仅反代|反代专用|中转站|镜像站|api(?:key|额度|余额|卡密)|代退款|返现后|预售/;
+const risky = /退款流|押金|补差|定金|订金|尾款|短租|出租|租赁|临期|速刷|日抛|限时号|随机天|盲盒|测试商品|不要拍|别拍|勿拍|联系卖家改价|改价链接|购买须知|教学|攻略|检测服务|号池|仅反代|反代专用|中转站|镜像站|api(?:key|额度|余额|卡密)|代退款|返现后|预售|(?<!无需)(?:预订|预定|预购)|没货登记|到货通知|缺货登记/;
 const multiple = /席位[×x*][2-9]|(?:[二三四五六七八九十两]|[2-9]\d*)人份|(?:[2-9]|\d{2,})(?:个号|个账号|个邮箱|个帐号|个账户|个席位|席位|个装|件套|份装|枚卡密|次接码|个一组|个一起|个起|封邮件|个打包)|批量起售|起拍|起购|起售|搭售|套餐任选|多规格|多档可选|全家桶/;
 
 export function analyzeListing(title, category) {
@@ -144,6 +144,19 @@ export function analyzeListing(title, category) {
 // Resolve delivery *after* the legacy tier recognizers; don't let a brand match win by itself.
 export function refineProduct(candidate, f) {
   const { t, account, shelf } = f;
+  // Guard explicit service-only listings before applying account or tier rules.
+  if (/^(?:chatgpt|claude|grok|kiro|cursor|gemini)-/.test(candidate ?? "") &&
+      /^(?:仅售|只卖|仅提供|只提供)(?:教程|脚本|源码|工具|安装包|代绑服务)/.test(t.trim())) {
+    return serviceSlug[candidate.split("-")[0]] ?? null;
+  }
+  if (/^kiropro\+(?:账号|帐号|成品)/.test(t) && !f.own) return "kiro-other-account";
+  if (/plus/.test(t) && !foreignPlus.test(t) && !/gemini|grok|claude|cursor|kiro|源码|教程|脚本|工具链|卡密对应/.test(t)) {
+    if (!account && /(?:codex)?(?:json|josn)格式|仅反代|反代专用/.test(t)) return "chatgpt-mirror";
+    if (!account && /原号.{0,8}(?:自助|自动)?秒充/.test(t) && trialBrand(t,shelf)) return "chatgpt-plus-flex-recharge";
+    if (!candidate && /gplus/.test(t) && /卡充月卡/.test(t) && /codex/.test(t) && !/团队|team|pro\d/.test(t)) return "chatgpt-plus-flex-recharge";
+    if (/(?:json|josn)卡密/.test(t) && !account) return "chatgpt-mirror";
+    if (!(candidate === "chatgpt-plus-recharge" && f.official) && /卡密/.test(t) && /菲律宾|[充冲]自己|[充冲]本人/.test(t) && !account) return "chatgpt-plus-flex-recharge";
+  }
   // A code sold separately is not the same thing as an already verified account.
   if (!account && /(?:codex|openai|gpt)/.test(t) && /接码.{0,12}(?:配套|服务|单次|自动|次码)|接码.{0,24}配套使用|(?:单独|单次|短效)接码/.test(t)
       && !/已接码|未接码.{0,4}成品|邮箱接码|代充|充值/.test(t)) return "sms-openai";
@@ -198,10 +211,11 @@ function plusDelivery(candidate, f) {
 
 function trialBrand(t, shelf) {
   if (foreignPlus.test(t) || /(?:grok|gemini|claude|googleai|cursor|kiro|perplexity|supergro|groplus|xai|telegram|psn|appleone|icloud\+|youtube)/.test(t)) return false;
-  if (/chatgpt|gpt|openai|codex|(?:^|[^a-z])g(?:p)?[·._ -]*plus/.test(t)) return true;
+  if (/chatgpt|gpt|openai|codex|(?:^|[^a-z])g(?:p|家|[.· -]*tp)?[·._ -]*plus/.test(t)) return true;
   if (/grok|gemini|claude|cursor|kiro|googleai|supergro/.test(shelf)) return false;
   return /gpt|codex|openai|g[.· -]*plus/.test(shelf) ||
     /(?:已|未|没|需|要)接码|未接phone|已过手机验证|未绑手机|未做验证|(?:已绑|没绑)📱/.test(t) ||
+    /(?:ic|icloud)邮箱/.test(t) && /2fa/.test(t) && /独享/.test(t) && /成品/.test(t) ||
     /pix(?!el)|upi|ideal/.test(t) && /首登|2fa|老号|成品号/.test(t);
 }
 
@@ -211,7 +225,7 @@ function trialReasons(f, audited) {
   // A short guarantee and an unspecified term are both valid in this unit.
   // Never infer a month or exclusive access from those signals.
   if (!/plus/.test(t) || (!audited && !trialBrand(t,shelf)) || foreignPlus.test(t)) reasons.push("试用平台证据不足");
-  if (/自助激活|含号与激活方式|需自行激活|自行开通|(?:小时|分钟)(?:号|卡|租)|自动续费代开/.test(t)) reasons.push("非即用成品");
+  if (/剩余\d+[-~至到]\d+天|体验版.{0,4}\d+分钟|自助激活|含号与激活方式|需自行激活|自行开通|(?:小时|分钟)(?:号|卡|租)|自动续费代开/.test(t)) reasons.push("非即用成品");
   if (!account || recharge || share || own || seat || /(?:非|不含|没有|不带|无)(?:plus|成品|账密)|(?:仅|只)(?:限|能|供|支持|可)?(?:网页|web|rt|json|凭证|反代)|网页(?:专用|号)|纯网页|仅发|只发|接码服务|配套使用|cpa格式|反代专用|邮箱令牌|中转|镜像|代注册|买教程|招代理|拼车|半成品|(?:临期|剩余?|仅剩)\d*天|仅链接|仅资格|资格号|未开通|待激活|需绑卡|优惠码|兑换码|套餐升级|(?:^|[^a-z])pro(?:[^a-z]|$)|team|business|(?:^|[^a-z])go(?:[^a-z]|$)|[充冲]值|卡密|cdk|激活链接|(?:^|[^a-z])api(?:[^a-z]|$)/.test(t))
     reasons.push("非完整试用成品或交付受限");
   return reasons;
@@ -232,6 +246,7 @@ export function comparisonFor(slug, f, audited = false) {
   if ((account && own) || (off && official) || (neg && /正价|官方直充/.test(t))) reasons.push("交付或付款声明冲突");
   const trial = unit === "试用成品";
   if (trial) reasons.push(...trialReasons(f, audited));
+  if (/缺货(?:问|请|联系|登记)|无货(?:勿|请|预)|暂时无货|仅供展示|到货再发|库存占位|下单后排队|预留款/.test(t)) reasons.push("非现货");
   if (risky.test(trial ? t.replace(/日抛/g,"") : t) || multiple.test(t) || service || /教程|脚本|安装包|非会员|非订阅/.test(t)) reasons.push("非标准交付或组合商品");
   if (qualifier.test(t) || (!trial && (off || neg || /非代充|非直充|非自号|不可充值|不支持充值/.test(f.raw))) || /不含会员/.test(f.raw)) reasons.push("购买条件或特殊渠道");
   if (/限时使用|使用时长|只保登录|反代专用|仅供|仅支持|需另付|不含订阅|转售|售后补拍|订单补款/.test(t)) reasons.push("使用受限");
@@ -262,7 +277,7 @@ export function comparisonFor(slug, f, audited = false) {
   }
   const evidence = [sellerAccount, self, charge, shared, service, discount, negative, qualifier, risky, multiple]
     .map(rule => t.match(rule)?.[0]).filter(Boolean);
-  return { version: 4, slug, unit, delivery, access, payment, term, warranty, audited, evidence,
+  return { version: 5, slug, unit, delivery, access, payment, term, warranty, audited, evidence,
     ...(trial && !reasons.length && term === 30 && access === "personal" && !off && !neg && /月卡|月付|包月|月费|(?:1|一)个?月|(?:30|三十)天/.test(t) &&
       !/概率|临期|首月优惠|可能|不保整月|周抛|剩余|日抛/.test(t) ? {monthlyExclusive:true} : {}),
     status: reasons.length ? "excluded" : "eligible", reasons };

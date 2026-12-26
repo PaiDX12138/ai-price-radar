@@ -25,7 +25,7 @@ export function refreshInterval(offers, previous, partial = false) {
     if (o.lifecycle === "delisted") continue;
     if (o.lifecycle === "pending") { missing = true; continue; }
     const old = before.get(o.id);
-    if (old && (old.status !== o.status || old.stockCount !== o.stockCount)) return 8 * minute;
+    if (old && (old.price !== o.price || old.status !== o.status || old.stockCount !== o.stockCount)) return 8 * minute;
     if (o.status === "low_stock") low = true;
     if (o.status !== "out_of_stock") available = true;
   }
@@ -35,7 +35,7 @@ export function refreshInterval(offers, previous, partial = false) {
 
 export function failureKind(message) {
   const text = String(message || "");
-  if (/\b(401|403|429)\b|访问频率|频率过快|禁止访问|验证码|forbidden|too many requests/i.test(text)) return "restricted";
+  if (/\b(401|403|429|567)\b|访问频率|频率过快|禁止访问|验证码|forbidden|too many requests/i.test(text)) return "restricted";
   if (/timeout|timed out|aborted|超时/i.test(text)) return "timeout";
   if (/ECONNRESET|ETIMEDOUT|EAI_AGAIN|fetch failed|socket hang up|HTTP 50[0234]\b/i.test(text)) return "transient";
   return "other";
@@ -78,13 +78,13 @@ export async function runShopRead(read, {
       try {
         requests++;
         const res = await transport(url, { ...init, signal });
-        if ([401, 403, 429, 500, 502, 503, 504].includes(res.status)) {
+        if ([401, 403, 429, 567, 500, 502, 503, 504].includes(res.status)) {
           const header = res.headers?.get("retry-after");
           if (header) {
             const delay = /^\d+$/.test(header) ? Number(header) * 1000 : Date.parse(header) - Date.now();
             if (Number.isFinite(delay)) retryAfterMs = Math.max(retryAfterMs, Math.min(delay, 7 * day));
           }
-          if ([401, 403, 429].includes(res.status) || retryAfterMs) denial = "HTTP " + res.status;
+          if ([401, 403, 429, 567].includes(res.status) || retryAfterMs) denial = "HTTP " + res.status;
           await res.body?.cancel().catch(() => {});
           throw new Error("HTTP " + res.status);
         }
@@ -116,4 +116,30 @@ export async function runShopRead(read, {
     controller.abort();
   }
   return { ...result, retries, requests, retryAfterMs, restricted: failureKind(denial) === "restricted", durationMs: Date.now() - start };
+}
+
+// Price leaders, warranty leaders and backups are per product, not a global
+// cheapest-N list. Historic quotes can nominate a recheck, never set a price.
+export function hotShops(offers, now = Date.now()) {
+  const groups = new Map();
+  for (const o of offers) {
+    const age = now - Date.parse(o.lastSeenAt || o.capturedAt);
+    const c = o.comparison;
+    if (!(age >= 0 && age < 86400000) || c?.version !== 5 || c.slug !== o.productSlug ||
+        c.status !== "eligible" || !(o.price > 0) || !["in_stock","low_stock"].includes(o.status) ||
+        (o.stockCount != null && o.stockCount <= 0) || ["pending","delisted"].includes(o.lifecycle)) continue;
+    const keys = [o.productSlug + (o.warranty ? ":long" : ":short")];
+    if (c.monthlyExclusive) keys.push(o.productSlug + ":monthly");
+    for (const key of keys) {
+      if (!groups.has(key)) groups.set(key,new Map());
+      const g = groups.get(key);
+      g.set(o.sourceId,Math.min(g.get(o.sourceId) ?? Infinity,o.price));
+    }
+  }
+  const hot = new Map();
+  for (const [key,g] of groups) {
+    const top = [...g].sort((a,b)=>a[1]-b[1] || a[0].localeCompare(b[0])).slice(0,key.startsWith("chatgpt-plus:") ? 8 : 3);
+    top.forEach(([id],i)=>hot.set(id,Math.min(hot.get(id) ?? Infinity, (i===0 ? 4 : 9)*minute)));
+  }
+  return hot;
 }

@@ -69,7 +69,7 @@ for (const [name, url] of [
 const cwd = process.cwd();
 const realNow = Date.now;
 process.chdir(dir);
-Date.now = () => Date.parse(at) + 30 * 60 * 1000;
+Date.now = () => Date.parse(at) + 5 * 60 * 1000;
 try {
   const ui = await import(pathToFileURL(join(dir, "queries.mjs")).href);
   assert.deepEqual(ui.getOffersForProduct("chatgpt-plus").map((offer) => offer.id), ["account"]);
@@ -81,5 +81,7 @@ try {
   const sms = ui.listProductSummaries("sms").find((summary) => summary.slug === "sms-openai");
   assert.equal(sms.lowestPrice, null, "delisted phone must not be resurrected");
   assert.equal(sms.channelCount, 1);
+  Date.now = () => Date.parse(at) + 30 * 60 * 1000;
+  assert.ok(ui.listProductSummaries("all").every(p => p.lowestPrice === null));
 } finally { Date.now = realNow; process.chdir(cwd); }
 console.log("PASS SMS classification: dry-run, no extra backups, idempotent migration, original fields/lifecycle preserved, real UI prices/channel/stock counts isolated from subscriptions");

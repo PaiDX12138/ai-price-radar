@@ -151,7 +151,7 @@ export function identityRisk(slug, f, unit, audited) {
     telegram:/telegram|飞机|tg/, duolingo:/duolingo|多邻国/, perplexity:/perplexity/}[brand];
   // A shelf may disambiguate a concrete plan but must never supply a tier,
   // term, delivery, or override an explicit competing brand.
-  const tiers = {chatgpt:/pro(?:100|200|500|5x|20x)|(?:100|200|500)美金|go(?:月|卡|代充)/,
+  const tiers = {chatgpt:/pro(?:100|200|500|5x|20x)|(?:100|200|500)美金|go(?:月|卡|代充)|plus.{0,12}(?:充自己|自号充值)/,
     claude:/max(?:5|20)x|pro月卡/, grok:/premium|super|ultra/, gemini:/ultra(?:5|20)x/,
     cursor:/pro(?:plus|\+)|ultra/,kiro:/pro(?:max|plus|\+)|power/};
   const competitors = [gpt, grok, gemini, /claude|anthropic/, /kiro/, /cursor/, /perplexity/, /duolingo|多邻国/, /telegram/];

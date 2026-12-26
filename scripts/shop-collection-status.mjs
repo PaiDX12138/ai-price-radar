@@ -10,16 +10,21 @@ loadEnvLocal();
 
 const now = new Date().toISOString();
 const db = new Database(resolveShopsDbPath(), { readonly: true, fileMustExist: true });
+const sinceArg=process.argv.find(a=>a.startsWith("--since="))?.slice(8);
+const since=sinceArg ? new Date(sinceArg).toISOString() : new Date(Date.parse(now)-900000).toISOString();
 let platforms;
 try {
   platforms = db.prepare(`SELECT platform, COUNT(*) AS enabled,
+    SUM(CASE WHEN last_collect_at >= @since THEN 1 ELSE 0 END) AS attemptedSince,
+    SUM(CASE WHEN last_collect_ok=1 AND last_collect_at >= @recent AND status='active' THEN 1 ELSE 0 END) AS successful15m,
+    SUM(CASE WHEN last_collect_ok=0 AND (last_error LIKE '%HTTP 567%' OR last_error LIKE '%HTTP 403%' OR last_error LIKE '%HTTP 429%') THEN 1 ELSE 0 END) AS restricted,
     SUM(CASE WHEN status='resting' THEN 1 ELSE 0 END) AS resting,
     SUM(CASE WHEN lease_until >= @now THEN 1 ELSE 0 END) AS leased,
     SUM(CASE WHEN COALESCE(next_collect_at, '') <= @now AND COALESCE(lease_until, '') < @now THEN 1 ELSE 0 END) AS due,
     SUM(CASE WHEN fail_count > 0 THEN 1 ELSE 0 END) AS failing,
     SUM(CASE WHEN status != 'resting' AND (last_collect_at IS NULL OR last_collect_at < @cutoff) THEN 1 ELSE 0 END) AS notChecked2h
     FROM shops WHERE enabled=1 AND status!='unsupported' GROUP BY platform ORDER BY enabled DESC`)
-    .all({ now, cutoff: new Date(Date.parse(now) - 7200000).toISOString() });
+    .all({ now,since,recent:new Date(Date.parse(now)-900000).toISOString(), cutoff: new Date(Date.parse(now) - 7200000).toISOString() });
 } finally {
   db.close();
 }
@@ -55,6 +60,6 @@ if (existsSync(log)) {
 }
 durations.sort((a, b) => a - b);
 const percentile = p => durations[Math.ceil(durations.length * p) - 1] ?? null;
-console.log(JSON.stringify({ now, platforms, batches, recentShopSample: {
+console.log(JSON.stringify({ now,since, platforms, batches, recentShopSample: {
   size: durations.length, p50Ms: percentile(0.5), p95Ms: percentile(0.95), failures,
 } }, null, 2));

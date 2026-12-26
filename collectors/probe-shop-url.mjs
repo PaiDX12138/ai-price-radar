@@ -15,7 +15,7 @@ import {
   openShopsDb,
   scheduleShopCollectNow,
   updateShopProbeHealth,
-  upsertShop,
+  getShop,
 } from "./shops-db.mjs";
 import { kindToPlatform } from "./util.mjs";
 
@@ -64,6 +64,14 @@ export function normalizeShopUrl(rawUrl) {
     if (TRACKING_PARAMS.has(key.toLowerCase()) || key.toLowerCase().startsWith("utm_")) {
       u.searchParams.delete(key);
     }
+  }
+  if (/^(?:www\.)?16688\.com\.cn$/i.test(u.hostname)) {
+    if (u.username || u.password || u.port) return null;
+    const path = u.pathname === "/" && /^#\/shop\//i.test(u.hash) ? u.hash.slice(1).split("?")[0] : u.pathname;
+    let no = path.match(/^\/shop\/([^/]+)\/*$/i)?.[1];
+    try { no = no ? decodeURIComponent(no) : /^\/(?:shop\/?)?$/i.test(path) ? u.searchParams.get("shop_no") : null; }
+    catch { return null; }
+    return no && /^[\w-]{1,64}$/.test(no) ? "https://www.16688.com.cn/shop/" + no : null;
   }
   u.hash = "";
   // drop trailing slash except root
@@ -125,7 +133,9 @@ export function detectShopFromUrl(url, hostKindMap) {
   const host = u.host.toLowerCase();
   const hostBare = stripWww(host);
   const shopMatch = u.pathname.match(/\/shop\/([^/?#]+)/i);
-  const shopId = shopMatch ? decodeURIComponent(shopMatch[1]) : null;
+  let shopId;
+  try { shopId = shopMatch ? decodeURIComponent(shopMatch[1]) : null; }
+  catch { return { ok:false, error:"invalid url" }; }
 
   // 16688
   if (hostBare === "16688.com.cn" || host === "www.16688.com.cn") {
@@ -295,7 +305,7 @@ export async function probeDetectedShop(detected, opts = {}) {
           shopNo: detected.shopNo,
           name: detected.id,
         },
-        { fetchImpl, shopDelayMs: 0 },
+        { fetchImpl, shopDelayMs: 0, probeOnly: true, timeoutMs },
       );
       if (!result.ok) {
         return {
@@ -307,17 +317,17 @@ export async function probeDetectedShop(detected, opts = {}) {
           detected,
         };
       }
+      const shopNo = result.meta.shopNo;
       return {
         ok: true,
         collectorKind: kind,
         platform: detected.platform,
-        credentials: detected.credentials,
-        name: result.meta?.shopName || detected.id,
+        credentials: { shopNo },
+        name: result.meta.shopName,
         baseUrl: detected.baseUrl,
-        shopUrl: detected.shopUrl,
-        shopNo: detected.shopNo,
-        id: detected.id,
-        offerCount: result.offers?.length || 0,
+        shopUrl: detected.baseUrl + "/shop/" + shopNo,
+        shopNo,
+        id: "16688-" + shopNo.toLowerCase(),
         detected,
       };
     }
@@ -436,28 +446,24 @@ export function upsertShopFromProbe(probeResult, opts = {}) {
     lastError: null,
   };
 
-  const existing = insertShop(db, shop);
-  // insertShop skips if exists — still refresh health via upsertShop
-  if (existing.action === "skipped" || existing.action === "updated") {
-    upsertShop(db, {
-      id: shop.id,
-      name: shop.name,
-      baseUrl: shop.baseUrl,
-      shopUrl: shop.shopUrl,
-      shopToken: shop.shopToken,
-      shopNo: shop.shopNo,
-      lastProbeAt: now,
-      lastProbeOk: true,
-      lastError: null,
-      status: "active",
-      enabled: true,
-    });
+  // Preserve operator decisions, leases and failure backoff on duplicate submissions.
+  if (shop.collectorKind === "shop16688") {
+    const prior = db.prepare("SELECT id FROM shops WHERE collector_kind='shop16688' AND (shop_no IN (?,?) OR id=?) ORDER BY shop_no=? DESC LIMIT 1")
+      .get(shop.shopNo, probeResult.detected?.shopNo ?? shop.shopNo, shop.id, shop.shopNo);
+    if (prior) shop.id = prior.id;
   }
-  // 新店：立刻排进采集队列（去掉入库时的随机 stagger）
+  const existing = insertShop(db, shop);
+  const row = getShop(db, shop.id);
+  if (!row.enabled || ["unsupported","disabled"].includes(row.status)) return {action:"disabled", id:shop.id};
   if (existing.action === "inserted") {
     scheduleShopCollectNow(db, shop.id, { nowIso: now });
+    updateShopProbeHealth(db, shop.id, { ok: true, at: now });
+  } else {
+    db.prepare("UPDATE shops SET last_probe_at=?, last_probe_ok=1 WHERE id=?").run(now,shop.id);
+    if (shop.collectorKind === "shop16688" && row.collector_kind === shop.collectorKind) {
+      db.prepare("UPDATE shops SET shop_no=?, shop_url=?, base_url=? WHERE id=?").run(shop.shopNo,shop.shopUrl,shop.baseUrl,shop.id);
+    }
   }
-  updateShopProbeHealth(db, shop.id, { ok: true, at: now });
   appendShopProbeRun(db, {
     shopId: shop.id,
     inputUrl,
@@ -712,7 +718,11 @@ export function friendlyHomepageFailure(probe) {
   const err = String(probe?.error || "");
   const hints = Array.isArray(probe?.expectedHints) ? probe.expectedHints : [];
 
-  if (err === "invalid url" || /invalid url/i.test(err)) {
+  if (/HTTP (?:401|403|429|567)|non-json|timeout|aborted|fetch failed/i.test(err)) {
+    return { code:"upstream_unavailable", title:"店铺平台暂时无法核验",
+      detail:"平台限流、访问受限或连接超时，不代表店铺不存在。请稍后再试。", fieldHint:"平台暂时无法访问" };
+  }
+  if (err === "invalid url"  || /invalid url/i.test(err)) {
     return {
       code: "invalid_url",
       title: "链接无效",
@@ -759,4 +769,3 @@ export function friendlyHomepageFailure(probe) {
     fieldHint: "未通过检查",
   };
 }
-

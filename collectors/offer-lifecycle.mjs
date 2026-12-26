@@ -11,7 +11,8 @@ export function reconcileOffers(previous, incoming, { complete = false, at = new
       continue;
     }
     if (!complete || old.lifecycle === "delisted") {
-      next.set(key(old), old);
+      next.set(key(old), old.lifecycle === "delisted" || old.lifecycle === "pending" ? old :
+        { ...old, lifecycle:"pending", lifecycleReason:"partial_list_unconfirmed" });
       continue;
     }
     const since = old.missingSince || at;

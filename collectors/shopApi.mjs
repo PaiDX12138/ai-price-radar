@@ -361,7 +361,13 @@ export async function collectShopApi(source, options = {}) {
     const seen = new Set();
 
     let collectionComplete = true;
-    for (const categoryId of categoryIds) {
+    // Linked shops expose category 0 as the paginated all-products view.
+    // Accept the fast path only if it accounts for every advertised good.
+    const advertised = Math.max(Number(categories.find(c=>Number(c.id)===0)?.goods_count)||0,
+      selected.reduce((sum,c)=>sum+Number(c.goods_count),0));
+    const aggregate = selected.length > 1 && advertised <= pageSize*maxPages &&
+      /(^|\.)(wzyp\.cn|ldxp\.cn)$/i.test(hostOf(base));
+    for (const categoryId of aggregate ? [0,...categoryIds] : categoryIds) {
       let ended = false;
       let received = 0;
       let expected = numberOrNull(categories.find(c => Number(c.id) === categoryId)?.goods_count) ?? 0;
@@ -432,11 +438,20 @@ export async function collectShopApi(source, options = {}) {
           });
         }
 
-        if (items.length < pageSize) { ended = true; break; }
+        if (items.length < pageSize || (expected > 0 && received >= expected && Number(listPayload.data.total) === expected)) { ended = true; break; }
       }
       if (!ended || received < expected) collectionComplete = false;
+      if (aggregate && categoryId === 0) {
+        if (collectionComplete && seen.size === advertised && offers.every(o=>o.goodsKey)) break;
+        // Some shops expose an incomplete "all" shelf. Do not mix pages from
+        // the two scans or treat missing rows from this shortcut as delisted.
+        seen.clear();
+        offers.length = 0;
+        collectionComplete = true;
+      }
     }
 
+    if (seen.size < advertised) collectionComplete = false;
     return {
       ok: true,
       collectionComplete,

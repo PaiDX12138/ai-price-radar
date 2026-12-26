@@ -120,7 +120,7 @@ export function classificationStats(offers) {
     offersComparable: offers.filter(o => o.comparison?.status === "eligible").length };
 }
 
-export async function writeCatalogSnapshot(snapshot, { previous, changedIds } = {}) {
+export async function writeCatalogSnapshot(snapshot, { previous, changedIds, onPublished } = {}) {
   if (!snapshot || typeof snapshot.generatedAt !== "string" || !snapshot.generatedAt) {
     throw new Error("writeCatalogSnapshot requires snapshot.generatedAt");
   }
@@ -192,6 +192,7 @@ export async function writeCatalogSnapshot(snapshot, { previous, changedIds } = 
       if (existsSync(tmp)) unlinkSync(tmp);
     }
   }
+  onPublished?.(normalized, publicView);
   return PUBLIC_SNAPSHOT_PATH;
 }
 

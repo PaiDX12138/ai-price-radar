@@ -61,7 +61,7 @@ export function OfferCard({ offer, preferences, busy, onMark }: OfferCardProps) 
   const blocks = preferences.blockCounts[offer.sourceId] ?? 0;
   const starLabel = favorite ? "取消收藏商品" : "收藏商品";
   const blockLabel = blocked ? "取消拉黑店铺" : "拉黑店铺";
-  const live = isOfferLive(offer);
+  const live = isOfferLive(offer) && offer.source.collectStatus !== "failed";
   const stale = isOfferStale(offer);
   const stockHint = offer.lifecycleReason === "unknown_stock"
     ? "店铺未提供可核实的库存，暂不参与最低价"
@@ -69,7 +69,7 @@ export function OfferCard({ offer, preferences, busy, onMark }: OfferCardProps) 
       ? "商品未在最新完整列表中确认，暂不参与最低价"
       : offer.source.collectStatus === "failed"
         ? "最近一次采集失败，显示的是上次成功采到的数据"
-        : stale ? "超过 2 小时未更新，价格和库存沿用上次成功采集，不代表实时库存" : undefined;
+        : stale ? "15 分钟内未核验，仅显示历史报价，不参与最低价" : undefined;
   const badge = live ? statusBadge(offer.status) : { label: "待核验", className: "" };
   const inStock = live && offer.status !== "out_of_stock";
   const passedKyc = offerPassedKyc(offer);
@@ -110,7 +110,7 @@ export function OfferCard({ offer, preferences, busy, onMark }: OfferCardProps) 
   const platformId = resolveSourcePlatform(offer.source.platform, offer.source.host);
   const platformLabel = SOURCE_PLATFORM_LABEL[platformId];
   const listedAgo = formatListedAgo(offer.source.listedAt);
-  const updatedAgo = formatListedAgo(offer.capturedAt);
+  const updatedAgo = formatListedAgo(offer.lastSeenAt || offer.capturedAt);
   const priceColor = !inStock
     ? undefined
     : offer.warranty
@@ -327,8 +327,8 @@ export function OfferCard({ offer, preferences, busy, onMark }: OfferCardProps) 
         </div>
         <div className="flex items-center gap-2">
           <span className="min-w-0 flex-1 truncate text-xs tabular-nums text-[var(--apr-amber)]"
-            data-tooltip={`上次更新 · ${formatRelativeTime(offer.capturedAt)}`}>
-            <span className="max-[24rem]:sr-only">上次更新 · </span>{formatCardTime(offer.capturedAt)}
+            data-tooltip={`上次更新 · ${formatRelativeTime(offer.lastSeenAt || offer.capturedAt)}`}>
+            <span className="max-[24rem]:sr-only">上次更新 · </span>{formatCardTime(offer.lastSeenAt || offer.capturedAt)}
             {updatedAgo ? ` · ${updatedAgo}` : null}
           </span>
           <span className="h-3.5 w-px shrink-0 bg-border" aria-hidden />

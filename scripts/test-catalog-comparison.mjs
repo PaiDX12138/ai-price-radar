@@ -162,10 +162,22 @@ const membership = [
   ["sms-google","email-code","GitHub注册专用 Gmail邮箱｜1次验证码 CDK自助兑换"],
   ["gmail-account","email-code","谷歌临时邮箱G专用"],
   ["icloud-email","chatgpt-free-account","GFree-iCloud邮箱账号【已注册】【未绑手机号】【网页生图】"],
+  ["chatgpt-plus","chatgpt-plus-flex-recharge","OpenAI Plus 菲律宾卡密（质保30天不掉订阅）"],
+  ["chatgpt-plus","chatgpt-plus-flex-recharge","G Plus月卡 卡密，冲自己账号（无质保），One.IDKey积分渠道 自动发货"],
+  ["chatgpt-plus","chatgpt-mirror","Plus josn 卡密印尼老哥1号牌"],
+  ["kiro-pro","kiro-other-account","Kiro Pro +账号"],
   ["telegram-premium","telegram-stars","Telegram 星星代充 / 300颗⭐"],
   ["muse-ai-account","muse-ai-invite","Muse AI邀请码 免费领10亿token"],
   ["dreamina-account","dreamina-credits","正版seedance 图片0.3/张、视频0.5/s，120算力额度卡"],
 ];
+for (const title of ["ChatGPT Plus 月卡独享成品号（没货预定）","Claude Pro 月卡代充 到货再发","G家 Plus 独享号｜PIX运气体验版（30分钟）","剩余20-28天订阅 plus成品号 质保15天老号 可网页可codex 帐密2FA"]) {
+  assert.equal(classifyTitle(title).comparison.status,"excluded",title);
+}
+assert.equal(classifyTitle("G.TP Plus 月卡｜菲区正规（原号40秒自助秒充·一卡一单质保）").productSlug,"chatgpt-plus-flex-recharge");
+assert.equal(classifyTitle("【自营】plus独享成品号 | 双质保 | 账号+密码+2FA｜ic邮箱").comparison.status,"eligible");
+const ownPlus=classifyTitle("OpenAI Plus 月卡 官方正价充自己号 自助卡密【带官方账单·质保30天】");
+assert.equal(ownPlus.productSlug,"chatgpt-plus-recharge");
+assert.equal(ownPlus.comparison.status,"eligible");
 const misplaced = membership.map(([productSlug,,sourceTitle],i) => ({
   ...rows[0], id:"moved-"+i, productSlug, sourceTitle, price:0.01, status:"out_of_stock", stockCount:0,
 }));
@@ -178,6 +190,8 @@ for (const [i,[old,expected,title]] of membership.entries()) {
 }
 for (const [i,o] of offers.slice(0,rows.length).entries()) assert.equal(o.comparison.status, i < good.length ? "eligible" : "excluded");
 for (const [i, change] of [
+  {comparison:{...offers[0].comparison,version:4}},
+  {lastSeenAt:new Date(Date.parse(now)-900000).toISOString()}, {lastSeenAt:new Date(Date.parse(now)+1000).toISOString()},
   {price:0}, {price:-1}, {url:""}, {comparison:{...offers[0].comparison,version:3}}, {stockCount:0}, {status:"out_of_stock"}, {lifecycle:"pending"},
   {lifecycle:"delisted"}, {sourceId:"failed"}, {comparison:undefined}, {comparison:{...offers[0].comparison,version:1}}, {comparison:{...offers[0].comparison, version:2}}, {comparison:offers[2].comparison},
   {capturedAt:"2000-01-01T00:00:00Z"}, {warranty:false},
@@ -203,7 +217,7 @@ if (at >= 0) {
   assert.equal(snapshot.classificationVersion, classificationVersion());
   assert.deepEqual(snapshot.products, products);
   for (const o of snapshot.offers) {
-    assert.equal(o.comparison.version, 4);
+    assert.equal(o.comparison.version, 5);
     assert.equal(o.comparison.slug, o.productSlug);
     assert.equal(o.comparison.unit, priceUnits.get(o.productSlug));
     assert.equal(o.warranty, o.comparison.warranty.kind === "long");
@@ -284,6 +298,9 @@ try {
     assert.equal(catalogData("lowest",{slug:free.productSlug}).price,0.02);
     assert.equal(catalogData("offer",{offerId:"free-outlier"}).comparable,false);
     assert.equal(counted, good.length+6+peers.length);
+    Date.now = () => Date.parse(snapshot.generatedAt)+901000;
+    assert.ok(ui.listProductSummaries("all").every(p=>p.lowestPrice===null && p.warrantyLowestPrice===null));
+    assert.throws(()=>catalogData("lowest",{slug}), e=>e.status===404);
   }
   const reportArg = process.argv.indexOf("--report");
   if (reportArg >= 0) writeFileSync(resolve(cwd, process.argv[reportArg+1]), JSON.stringify(report,null,2), {flag:"wx"});

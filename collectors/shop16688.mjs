@@ -57,6 +57,8 @@ async function postJson(url, body, opts = {}) {
   try {
     const res = await fetchImpl(url, {
       method: "POST",
+      cache: "no-store",
+      redirect: "error",
       signal: ctrl.signal,
       headers: {
         accept: "application/json, text/plain, */*",
@@ -72,9 +74,9 @@ async function postJson(url, body, opts = {}) {
     try {
       json = JSON.parse(text);
     } catch {
-      throw new Error(`16688 non-json HTTP ${res.status}: ${text.slice(0, 160)}`);
+      throw new Error(`16688 non-json HTTP ${res.status}`);
     }
-    if (!res.ok) throw new Error(`16688 HTTP ${res.status}: ${text.slice(0, 160)}`);
+    if (!res.ok) throw new Error(`16688 HTTP ${res.status}`);
     return json;
   } finally {
     clearTimeout(timer);
@@ -83,14 +85,14 @@ async function postJson(url, body, opts = {}) {
 
 /**
  * @param {{ id: string, baseUrl?: string, shopNo?: string, shopToken?: string, name?: string }} source
- * @param {{ fetchImpl?: typeof fetch, shopDelayMs?: number }} [options]
+ * @param {{ fetchImpl?: typeof fetch, shopDelayMs?: number, probeOnly?: boolean, timeoutMs?: number }} [options]
  */
 export async function collectShop16688(source, options = {}) {
   const base = String(source.baseUrl || DEFAULT_BASE).replace(/\/$/, "");
   const publicUrl = String(source.shopUrl || source.sourceUrl || "");
   const fromPath = publicUrl.match(/^https:\/\/(?:www\.)?16688\.com\.cn\/shop\/([a-z0-9_-]+)(?:[/?#]|$)/i);
   const shopNo = String(source.shopNo || fromPath?.[1] || source.shopToken || "").trim();
-  if (!shopNo) {
+  if (!/^[a-z0-9_-]{1,64}$/i.test(shopNo)) {
     return { ok: false, sourceId: source.id, error: "missing shopNo", offers: [] };
   }
 
@@ -105,21 +107,22 @@ export async function collectShop16688(source, options = {}) {
     const shopPayload = await postJson(
       `${base}/shopApi/shop/detail`,
       { shop_no: shopNo },
-      { fetchImpl: options.fetchImpl, referer },
+      { fetchImpl: options.fetchImpl, referer, timeoutMs: options.timeoutMs },
     );
     if (Number(shopPayload?.code) !== 1) {
       const error = cleanText(shopPayload?.msg || "shop detail failed");
       const banned = /封禁/.test(error);
+      const closed = /已关闭交易|店铺已关闭|暂停营业/.test(error);
       return {
         ok: false,
         sourceId: source.id,
         error,
         offers: [],
-        ...(banned
+        ...(banned || closed
           ? {
               withdrawDisplay: true,
               withdrawReason: error,
-              displayState: "banned",
+              displayState: banned ? "banned" : "closed",
             }
           : {}),
       };
@@ -129,16 +132,24 @@ export async function collectShop16688(source, options = {}) {
       cleanText(shopPayload?.data?.name || source.name || shopNo),
     );
 
+    // A public vanity URL (SS11) can point at a numeric shop (S226314).
+    const canonical = String(shopPayload.data?.shop_no || shopNo).trim();
+    if (!/^[a-z0-9_-]{1,64}$/i.test(canonical) || !shopPayload.data?.name) throw Error("Incomplete shop detail");
+    if (options.probeOnly) return { ok:true, sourceId:source.id, offers:[],
+      meta:{ shopName, shopNo:canonical, baseUrl:base } };
     const goodsPayload = await postJson(
       `${base}/shopApi/goods/list`,
-      { shop_no: shopNo },
-      { fetchImpl: options.fetchImpl, referer },
+      { shop_no: canonical },
+      { fetchImpl: options.fetchImpl, referer, timeoutMs: options.timeoutMs },
     );
     if (Number(goodsPayload?.code) !== 1) {
+      const message = cleanText(goodsPayload?.msg || "goods list failed");
       return {
         ok: false,
         sourceId: source.id,
-        error: cleanText(goodsPayload?.msg || "goods list failed"),
+        error: message,
+        ...(/已关闭交易|店铺已关闭|暂停营业/.test(message)
+          ? {withdrawDisplay:true,withdrawReason:message,displayState:"closed"} : {}),
         offers: [],
         meta: { shopName },
       };
