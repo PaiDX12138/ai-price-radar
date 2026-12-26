@@ -16,7 +16,7 @@ export function nextOpeningCheck(iso, hash) {
 }
 
 export function refreshInterval(offers, previous, partial = false) {
-  if (partial) return 10 * minute;
+  if (partial) return 15 * minute;
   const before = new Map(previous.map(o => [o.id, o]));
   let low = false;
   let available = false;
@@ -25,11 +25,11 @@ export function refreshInterval(offers, previous, partial = false) {
     if (o.lifecycle === "delisted") continue;
     if (o.lifecycle === "pending") { missing = true; continue; }
     const old = before.get(o.id);
-    if (old && (old.price !== o.price || old.status !== o.status || old.stockCount !== o.stockCount)) return 8 * minute;
+    if (old && (old.price !== o.price || old.status !== o.status || old.stockCount !== o.stockCount)) return 15 * minute;
     if (o.status === "low_stock") low = true;
     if (o.status !== "out_of_stock") available = true;
   }
-  if (low || missing) return 10 * minute;
+  if (low || missing) return 15 * minute;
   return (available ? 30 : 15) * minute;
 }
 
@@ -141,6 +141,10 @@ export function hotShops(offers, now = Date.now(), sources = [], targets) {
 // source/bucket, not the whole public feed. This is NOT a public price filter.
 export function priceCandidates(now) {
   const groups = new Map();
+  // A cheaper expired listing may warrant a recheck but cannot displace
+  // an active price winner, even if both listings belong to one shop.
+  const compare = (a,b) => Number(a.age >= 60*minute) - Number(b.age >= 60*minute)
+    || a.price - b.price || a.age - b.age;
   function add(o) {
     const age = now - Date.parse(o.lastSeenAt || o.capturedAt);
     const c = o.comparison;
@@ -153,8 +157,8 @@ export function priceCandidates(now) {
       if (!groups.has(key)) groups.set(key,new Map());
       const g = groups.get(key);
       const old = g.get(o.sourceId);
-      if (!old || old.price > o.price || (old.price === o.price && old.age > age))
-        g.set(o.sourceId,{price:o.price,age,id:o.id});
+      const candidate = {price:o.price,age,id:o.id};
+      if (!old || compare(candidate,old)<0) g.set(o.sourceId,candidate);
     }
   }
   function rank(sources,targets) {
@@ -163,11 +167,11 @@ export function priceCandidates(now) {
     for (const [key,g] of groups) {
       const plus = key.startsWith("chatgpt-plus:");
       const top = [...g].filter(([id])=>!failed.has(id))
-        .sort((a,b)=>a[1].price-b[1].price || a[0].localeCompare(b[0])).slice(0,plus ? 8 : 3);
+        .sort((a,b)=>compare(a[1],b[1]) || a[0].localeCompare(b[0])).slice(0,plus ? 8 : 3);
       if (!top.length) continue;
       leaders.push({id:top[0][0],key,age:top[0][1].age});
       top.forEach(([id,offer],i)=>{
-        hot.set(id,Math.min(hot.get(id) ?? Infinity,(i ? 9 : plus ? 3 : 4)*minute));
+        hot.set(id,Math.min(hot.get(id) ?? Infinity,(i ? 5 : plus ? 3 : 4)*minute));
         if (targets && offer.id) nominations.push({id,offerId:offer.id,rank:i ? 2 : plus ? 0 : 1});
       });
     }

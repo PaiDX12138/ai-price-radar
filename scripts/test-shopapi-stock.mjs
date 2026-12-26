@@ -73,7 +73,11 @@ try {
   const format = await import(pathToFileURL(join(dir, "format.mjs")).href);
   const offer = publicSnapshot.offers[0];
   assert.equal(format.isOfferLive(offer, atMs + 899999), true);
-  assert.equal(format.isOfferLive(offer, atMs + 900000), false);
+  assert.equal(format.isOfferStale(offer, atMs + 899999), false);
+  assert.equal(format.isOfferStale(offer, atMs + 900000), true);
+  assert.equal(format.isOfferLive(offer, atMs + 900000), true);
+  assert.equal(format.isOfferLive(offer, atMs + hour - 1), true);
+  assert.equal(format.isOfferLive(offer, atMs + hour), false);
   assert.equal(format.isOfferVisible(offer, atMs + 3 * hour), true);
   assert.equal(format.isOfferLive(offer, atMs + 3 * hour), false);
   assert.equal(format.isOfferStale(offer, atMs + 3 * hour), true, "show update warning separately");
@@ -127,7 +131,7 @@ try {
   assert.equal(detailResult.offers[0].lifecycle, "pending", "goodsInfo listing status without stock cannot prove availability");
   assert.equal(detailResult.offers[0].lastSeenAt, at, "a detail check without stock must not refresh the stock observation");
   assert.equal(detailResult.offers[0].capturedAt, at);
-  console.log("PASS ShopApi stock: list -> raw -> public/latest -> search/summary; 38/40 history; 15m price / 24h visibility cutoff; explicit empty/low/delisted; failed/pending/detail-without-stock do not forge confirmation");
+  console.log("PASS ShopApi stock: list -> raw -> public/latest -> search/summary; 38/40 history; 15m reminder / 60m price / 24h visibility cutoff; explicit empty/low/delisted; failed/pending/detail-without-stock do not forge confirmation");
 } finally {
   const inside = relative(tempRoot, resolve(dir));
   if (inside && !isAbsolute(inside) && !inside.startsWith("..") && basename(dir).startsWith("radar-shopapi-stock-")) rmSync(dir, { recursive: true, force: true });

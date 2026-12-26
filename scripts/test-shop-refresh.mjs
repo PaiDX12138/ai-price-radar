@@ -10,10 +10,11 @@ const minute = 60_000;
 assert.equal(nextOpeningCheck("2026-12-14T15:59:59Z", 0), "2026-12-14T16:00:00.000Z");
 assert.equal(nextOpeningCheck("2026-12-14T16:00:00Z", 0), "2026-12-15T16:00:00.000Z");
 const old = { id: "a", stockCount: 3, status: "low_stock" };
-assert.equal(refreshInterval([old], []), 10 * minute);
-assert.equal(refreshInterval([{ ...old, stockCount: 1 }], [old]), 8 * minute);
+assert.equal(refreshInterval([old], []), 15 * minute);
+assert.equal(refreshInterval([{ ...old, stockCount: 1 }], [old]), 15 * minute);
 assert.equal(refreshInterval([{ status: "out_of_stock" }], []), 15 * minute);
 assert.equal(refreshInterval([{ status: "in_stock" }], []), 30 * minute);
+assert.equal(refreshInterval([], [], true), 15 * minute);
 const missing = (rows, mins, complete = true) => reconcileOffers(rows, [], {
   complete, at: new Date(mins * minute).toISOString(),
 });
@@ -24,7 +25,7 @@ ranking[0].lifecycle="pending";
 ranking[5].warranty=true;
 const hot=hotShops(ranking);
 assert.equal(hot.get("s2"),4*minute);
-assert.equal(hot.get("s3"),9*minute);
+assert.equal(hot.get("s3"),5*minute);
 assert.equal(hot.get("s6"),4*minute);
 assert.equal(hot.has("s1")||hot.has("s5"),false);
 let rows = missing([old], 0);

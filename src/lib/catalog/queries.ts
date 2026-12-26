@@ -1,4 +1,4 @@
-import { canSetPrice, hasStock, isStandardOffer, exclusionTest, isOfferLive, isOfferVisible, OFFER_STALE_MS, OFFER_VISIBLE_MS } from "@/lib/catalog/format";
+import { canSetPrice, hasStock, isStandardOffer, exclusionTest, isOfferLive, isOfferVisible, OFFER_REMINDER_MS, OFFER_PRICE_MAX_AGE_MS, OFFER_VISIBLE_MS, isOfferStale, cheapest, comparePrice } from "@/lib/catalog/format";
 import { demoOffers, demoProducts, demoSources, platformTabs } from "@/data/demo/catalog";
 import { loadPersistedCatalogEntry } from "@/lib/catalog/store";
 import type {
@@ -177,8 +177,10 @@ function resolveCatalog(): CatalogBundle {
       products,
       offers: entry.snapshot.offers.filter((offer) => isOfferVisible(offer, now)).map((offer) => {
         const seen = Date.parse(offer.lastSeenAt || offer.capturedAt);
-        const liveUntil = seen + OFFER_STALE_MS;
-        expires = Math.min(expires, seen > now ? seen : liveUntil > now ? liveUntil : seen + OFFER_VISIBLE_MS + 1);
+        const reminder = seen + OFFER_REMINDER_MS;
+        const liveUntil = seen + OFFER_PRICE_MAX_AGE_MS;
+        expires = Math.min(expires, seen > now ? seen : reminder > now ? reminder
+          : liveUntil > now ? liveUntil : seen + OFFER_VISIBLE_MS + 1);
         const normalized = normalizeOfferSlug(offer.productSlug);
         const unmatched = offer.productSlug === "other-unclassified" || !slugs.has(normalized);
         const productSlug = unmatched ? "other-product" : normalized;
@@ -684,7 +686,7 @@ export function getOffersForProduct(slug: string): OfferWithSource[] {
       if (byStock !== 0) return byStock;
       const byEligibility = Number(canSetPrice(b, slug, b.source, catalog.isDemo)) -
         Number(canSetPrice(a, slug, a.source, catalog.isDemo));
-      return byEligibility || a.price - b.price;
+      return byEligibility || comparePrice(a,b);
     });
 }
 
@@ -726,8 +728,7 @@ export function summarizeProduct(
   const warrantyPriced = priced.filter((offer) => offer.warranty);
   const nonWarrantyPriced = priced.filter((offer) => !offer.warranty);
 
-  const cheapest = (rows: Offer[]) => rows.reduce<Offer | null>(
-    (best, row) => !best || row.price < best.price ? row : best, null);
+  const needsUpdate = (o: Offer | null) => !catalog.isDemo && !!o && isOfferStale(o);
   const lowest = cheapest(priced);
   const warrantyLowest = cheapest(warrantyPriced);
   const nonWarrantyLowest = cheapest(nonWarrantyPriced);
@@ -744,6 +745,9 @@ export function summarizeProduct(
   return {
     ...product,
     lowestPrice: lowest?.price ?? null,
+    lowestNeedsUpdate: needsUpdate(lowest),
+    nonWarrantyNeedsUpdate: needsUpdate(nonWarrantyLowest),
+    warrantyNeedsUpdate: needsUpdate(warrantyLowest),
     monthlyExclusiveLowestPrice: cheapest(priced.filter(o=>o.comparison?.monthlyExclusive))?.price ?? null,
     nonWarrantyLowestPrice: nonWarrantyLowest?.price ?? null,
     warrantyLowestPrice: warrantyLowest?.price ?? null,

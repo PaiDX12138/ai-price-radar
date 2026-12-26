@@ -117,6 +117,11 @@ try {
     assert.equal(free.channelCount, 1);
     assert.equal(free.inStockCount, 1);
     Date.now = () => Date.parse(at) + 30 * 60 * 1000;
+    assert.equal(summary("chatgpt-plus").lowestPrice, 17.15);
+    assert.equal(summary("chatgpt-plus").lowestNeedsUpdate, true);
+    assert.equal(summary("chatgpt-free-account").lowestPrice, 2.5);
+    assert.equal(summary("chatgpt-free-account").nonWarrantyNeedsUpdate, true);
+    Date.now = () => Date.parse(at) + 60 * 60 * 1000;
     assert.equal(summary("chatgpt-plus").lowestPrice, null);
     assert.equal(summary("chatgpt-free-account").lowestPrice, null);
     assert.equal(free.warrantyLowestPrice, null, "first-login warranty is not a subscription warranty");

@@ -15,7 +15,7 @@ import {
   SourcePlatformLogo,
   resolveSourcePlatform,
 } from "@/components/catalog/source-platform-logo";
-import { formatCny } from "@/lib/catalog/format";
+import { formatCny, OFFER_REMINDER_HINT } from "@/lib/catalog/format";
 import type { ProductSummary } from "@/lib/catalog/types";
 import { cn } from "@/lib/utils";
 
@@ -116,12 +116,14 @@ export function ProductCard({ product, q, exclude }: ProductCardProps) {
             <PriceBlock
               label={product.slug === "chatgpt-plus" ? "试用成品最低" : "非长保最低"}
               value={product.slug === "chatgpt-plus" ? product.lowestPrice : product.nonWarrantyLowestPrice}
+              reminder={product.slug === "chatgpt-plus" ? product.lowestNeedsUpdate : product.nonWarrantyNeedsUpdate}
               tone="ink"
               availability={product.slug === "chatgpt-plus" && product.lowestPrice != null ? "in_stock" : product.nonWarrantyAvailability}
             />
             <PriceBlock
               label="长保最低"
               value={product.warrantyLowestPrice}
+              reminder={product.warrantyNeedsUpdate}
               tone="amber"
               availability={product.warrantyAvailability}
             />
@@ -207,11 +209,13 @@ function PriceBlock({
   label,
   value,
   tone,
+  reminder,
   availability,
 }: {
   label: string;
   value: number | null;
   tone: "ink" | "amber";
+  reminder: boolean;
   availability: ProductSummary["warrantyAvailability"];
 }) {
   const soft =
@@ -222,13 +226,14 @@ function PriceBlock({
     tone === "amber" ? "text-[var(--apr-amber)]" : "text-[var(--apr-ink)]";
   const hasPrice = value !== null && Number.isFinite(value);
   const showInStock = availability === "in_stock" && hasPrice;
-  const stockLabel = showInStock ? "有货" : availability === "out_of_stock" ? "无货"
+  const stockLabel = showInStock ? (reminder ? "待更新" : "有货") : availability === "out_of_stock" ? "无货"
     : availability === "unconfirmed" ? "待核验" : "暂无可比";
 
   return (
     <div className={cn("relative min-w-0 rounded-lg border px-2.5 py-2 pr-12 max-sm:grid max-sm:grid-cols-[1fr_auto] max-sm:items-center max-sm:gap-x-0.5 max-sm:px-1.5", soft)}>
       <Badge
-        variant={showInStock ? "success" : "secondary"}
+        variant={showInStock ? (reminder ? "warning" : "success") : "secondary"}
+        data-tooltip={reminder ? OFFER_REMINDER_HINT : undefined}
         className={cn(
           "absolute right-1.5 top-1.5 h-5 px-1.5 text-[10px] font-medium max-sm:static max-sm:col-start-2 max-sm:row-start-1 max-sm:px-1",
           !showInStock && "text-muted-foreground"

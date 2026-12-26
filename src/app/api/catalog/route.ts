@@ -1,3 +1,4 @@
+import { OFFER_PRICE_MAX_AGE_MS, OFFER_REMINDER_MS } from "@/lib/catalog/format";
 import { connection, NextResponse } from "next/server";
 import { guarded } from "@/lib/public-api/gateway";
 import { getCatalogMeta, listProducts } from "@/lib/catalog";
@@ -57,7 +58,8 @@ function summary() {
       ok: true,
       isDemo: false,
       comparisonVersion: 5,
-      priceMaxAgeSeconds: 900,
+      priceMaxAgeSeconds: OFFER_PRICE_MAX_AGE_MS / 1000,
+      priceReminderSeconds: OFFER_REMINDER_MS / 1000,
       degraded: entry.degraded,
       generatedAt: entry.snapshot.generatedAt,
       mode: entry.snapshot.mode,

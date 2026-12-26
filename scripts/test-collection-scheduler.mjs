@@ -29,13 +29,30 @@ assert.equal(collectionLane({collector_kind:"shop16688"}),"shop16688");
 assert.equal(collectionLane({collector_kind:"kami"}),"independent");
 assert.equal(collectionLane({platform:"qxvx"}),"qxvx");
 const contenders = [1,2,3,4,5,6].map(id=>({id}));
-const schedule = new Map([[1,3*m],[2,4*m],[3,4*m],[4,9*m],[5,9*m]]);
+const schedule = new Map([[1,3*m],[2,4*m],[3,4*m],[4,5*m],[5,5*m]]);
 assert.deepEqual([0,1,2,3].map(i=>orderDue(contenders,schedule,i)[0].id),[1,1,4,6]);
 const start = Date.now(), iso = dt=>new Date(start+dt).toISOString();
 const offers = [1,2,3].map(i=>({sourceId:"p"+i,price:i,productSlug:"chatgpt-plus",
   comparison:{slug:"chatgpt-plus",version:5,status:"eligible"},status:"in_stock",lastSeenAt:iso(-20*m)}));
 const fallback = hotShops(offers,start,[{id:"p1",collectStatus:"failed"}]);
-assert.deepEqual([...fallback],[["p2",3*m],["p3",9*m]]);
+assert.deepEqual([...fallback],[["p2",3*m],["p3",5*m]]);
+// Same-shop stale listings must not hide an active price. A 15m reminder
+// still qualifies, a 60m quote can only fill a backup spot if a live one exists.
+const targets = new Map();
+const ranked = hotShops([
+  {...offers[0],id:"expired",lastSeenAt:iso(-60*m)},
+  {...offers[0],id:"same-shop",price:5},
+  {...offers[1],id:"active",lastSeenAt:iso(-15*m)},
+  {...offers[2],id:"old",lastSeenAt:iso(-60*m)},
+],start,[],targets);
+assert.equal(ranked.get("p2"),3*m);
+assert.equal(ranked.get("p3"),5*m);
+assert.deepEqual([...targets.get("p1")],["same-shop"]);
+const due = [{id:1,last_collect_at:iso(-260000)},{id:4,last_collect_at:iso(-13*m)},{id:6,last_collect_at:iso(-150*m)}];
+assert.equal(orderDue(due,schedule,6,start)[0].id,1);
+due[1].last_collect_at=iso(-14*m);
+assert.equal(orderDue(due,schedule,6,start)[0].id,4);
+assert.equal(orderDue(due,schedule,7,start)[0].id,6);
 const db=openShopsDb(":memory:");
 try {
   const create = db.prepare(`INSERT INTO shops(id,name,platform,collector_kind,base_url,listed_at,updated_at,
@@ -87,11 +104,12 @@ try {
       return a.slice(1).map((at,i)=>at-a[i]);
     }).sort((a,b)=>a-b);
     const lag=gaps(leaders), core=gaps(plus);
+    const backups=gaps(linked.filter(id=>hot.get(id)===5*m));
     const ordinary=[...times.keys()].filter(id=>!hot.has(id)).length;
     const p95=a=>Math.round(a[Math.ceil(.95*a.length)-1]/1000);
     console.log("SIMULATION",JSON.stringify({rows:offers.length,linked:linked.length,leaders:leaders.length,
-      plus:plus.length,ordinary,leaderP95Seconds:p95(lag),plusP95Seconds:p95(core),maxSeconds:Math.max(...lag)/1000}));
-    assert.ok(ordinary>=175 && Math.max(...lag)<15*m && p95(core)<360);
+      plus:plus.length,ordinary,leaderP95Seconds:p95(lag),plusP95Seconds:p95(core),backupP95Seconds:p95(backups),maxSeconds:Math.max(...lag)/1000}));
+    assert.ok(ordinary>=175 && Math.max(...lag)<15*m && p95(core)<=300);
   }
 } finally {closeShopsDb();}
 console.log("PASS V5.2 gates, isolation, weighted rotation, promotion, leases");

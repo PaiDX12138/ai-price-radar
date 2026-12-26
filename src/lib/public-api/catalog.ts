@@ -9,7 +9,7 @@ import {
   summarizeProduct,
 } from "@/lib/catalog/queries";
 import type { Offer, ProductSummary, Source } from "@/lib/catalog/types";
-import { canSetPrice, isOfferLive, isOfferStale } from "@/lib/catalog/format";
+import { canSetPrice, isOfferLive, isOfferStale, comparePrice } from "@/lib/catalog/format";
 import { getOfficialLowestQuoteBySlug } from "@/lib/official/queries";
 import { contains, found, numberOrder, publicUrl, type Params } from "./schema";
 
@@ -187,7 +187,7 @@ export function catalogData(key: string, p: Params) {
       ? numberOrder(a.stockCount, b.stockCount, "price_desc")
       : p.sort === "updated_desc"
         ? desc(a.capturedAt, b.capturedAt)
-        : (!p.sort ? rank(a) - rank(b) : 0) || numberOrder(a.price, b.price, p.sort),
+        : !p.sort ? rank(a) - rank(b) || comparePrice(a,b) : numberOrder(a.price, b.price, p.sort),
   );
   if (key === "lowest") return offer(found(filtered[0]));
   // Only hydrate public links and tags for the requested page.

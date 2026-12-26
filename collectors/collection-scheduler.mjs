@@ -38,7 +38,7 @@ export function orderDue(rows, hot, phase = 0, now = Date.now()) {
   const core = queues[0].findIndex(x=>hot.get(x.r.id)===3*minute);
   if (core>0) queues[0].unshift(...queues[0].splice(core,1));
   // Under sustained pressure alternate the backup slot with old stores.
-  // Do not borrow it from an alternative already approaching the 15m cutoff.
+  // Do not borrow it from an alternative already approaching the 15m update reminder.
   const since = item=>Date.parse(item?.r.last_collect_at || item?.r.next_collect_at || "");
   if (queues[2].some(x=>now-since(x)>=120*minute)) {
     queues[2].sort((a,b)=>(since(a)||0)-(since(b)||0));
@@ -47,9 +47,12 @@ export function orderDue(rows, hot, phase = 0, now = Date.now()) {
   const order = [[0,1,2],[0,1,2],[1,0,2],[2,0,1]];
   while (out.length < rows.length) {
     const slot=(phase+out.length)%8;
-    const borrow=slot===6 && now-since(queues[2][pos[2]])>=120*minute &&
-      now-since(queues[1][pos[1]])<12*minute;
-    const tier = order[borrow ? 3 : slot%4].find(i=>pos[i]<queues[i].length);
+    // Once per eight slots a waiting head price close to 5m can borrow
+    // the second backup slot. Keep both ordinary slots and a 14m guard.
+    const backupAge = now-since(queues[1][pos[1]]);
+    const urgent = slot===6 && now-since(queues[0][pos[0]])>=260000 && backupAge<14*minute;
+    const borrow = slot===6 && now-since(queues[2][pos[2]])>=120*minute && backupAge<12*minute;
+    const tier = order[urgent ? 0 : borrow ? 3 : slot%4].find(i=>pos[i]<queues[i].length);
     out.push(queues[tier][pos[tier]++].r);
   }
   return out;

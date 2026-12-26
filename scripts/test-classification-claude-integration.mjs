@@ -117,6 +117,9 @@ try {
   assert.equal(multi.lowestPrice, null);
   assert.equal(multi.channelCount, 5);
   Date.now = () => Date.parse(at) + 30 * 60 * 1000;
+  assert.equal(summary("claude-pro-month","claude").warrantyLowestPrice,134);
+  assert.equal(summary("claude-pro-month","claude").warrantyNeedsUpdate,true);
+  Date.now = () => Date.parse(at) + 60 * 60 * 1000;
   assert.ok(ui.listProductSummaries("all").every(p => p.lowestPrice === null));
 } finally { Date.now = realNow; process.chdir(cwd); }
 console.log("PASS Claude integration: screenshot offers, scoped migration, no extra backups, idempotence, fresh worker, original fields preserved, real UI minima/channel/stock counts");

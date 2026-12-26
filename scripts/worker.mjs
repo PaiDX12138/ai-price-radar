@@ -14,7 +14,7 @@
  *   PROXY_API_URL=...   or   PROXY_URL=http://user:pass@host:port
  */
 import { scheduleYunmao } from "../collectors/yunmao-recovery.mjs";
-import { classificationChanges, FULL_PERIOD, mergeObservation, readPlan, recordPlan, runSlices } from "../collectors/shopapi-plan.mjs";
+import { classificationChanges, mergeObservation, readPlan, recordPlan, runSlices } from "../collectors/shopapi-plan.mjs";
 import { collectionLane, createHostPolicy, hostGates, shopHost } from "../collectors/collection-scheduler.mjs";
 import { verifyMissingShopApiOffers } from "../collectors/offer-lifecycle.mjs";
 import { maintainShopHistory } from "../collectors/collection-retention.mjs";
@@ -619,7 +619,6 @@ export async function runTick(db, pool, opts = {}) {
     const targeted = result.ok && result.refreshMode==="targeted";
     const incomplete = result.ok && !withdraw && !targeted && result.collectionComplete === false;
     const inventory = targeted ? mergeObservation(old,offers) : offers;
-    const fullDue = targeted ? Math.max(30000,plan.fullAt+FULL_PERIOD-Date.now()) : Infinity;
     const retryAfterMs = Math.max(result.retryAfterMs || 0, restricted ? 30 * 60000 : 0);
     const host = result.responseHost || shopHost(source);
     const pause = result.deferredMs ? 0 : hostPause(host,result,source.id);
@@ -632,7 +631,7 @@ export async function runTick(db, pool, opts = {}) {
       ok: result.ok, error: result.error, owner: WORKER_OWNER, at: finishedAt,
       displayState: result.displayState || (withdraw ? "closed" : null),
       withdrawReason: result.withdrawReason, retryAfterMs,
-      successIntervalMs: Math.min(fullDue,hot.get(source.id) ?? Infinity, refreshInterval(offers, old, incomplete)),
+      successIntervalMs: Math.min(hot.get(source.id) ?? Infinity, refreshInterval(offers, old, incomplete)),
     });
     if (completed.action !== "completed") {
       defer(source, "lost-lease");

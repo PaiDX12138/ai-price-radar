@@ -82,6 +82,9 @@ try {
   assert.equal(sms.lowestPrice, null, "delisted phone must not be resurrected");
   assert.equal(sms.channelCount, 1);
   Date.now = () => Date.parse(at) + 30 * 60 * 1000;
+  assert.equal(ui.listProductSummaries("chatgpt").find(p=>p.slug==="chatgpt-plus").lowestPrice,18);
+  assert.equal(ui.listProductSummaries("sms").find(p=>p.slug==="sms-openai").lowestPrice,null);
+  Date.now = () => Date.parse(at) + 60 * 60 * 1000;
   assert.ok(ui.listProductSummaries("all").every(p => p.lowestPrice === null));
 } finally { Date.now = realNow; process.chdir(cwd); }
 console.log("PASS SMS classification: dry-run, no extra backups, idempotent migration, original fields/lifecycle preserved, real UI prices/channel/stock counts isolated from subscriptions");

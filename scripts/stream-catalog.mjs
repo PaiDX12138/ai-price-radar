@@ -101,6 +101,7 @@ if (output==='--audit') {
   const leaderAges=leaders.map(r=>r.age).sort((a,b)=>a-b);
   const hotCoverage={shops:hot.size,buckets:leaders.length,
     within5m:leaders.filter(r=>r.age<300000).length,within15m:leaders.filter(r=>r.age<900000).length,
+    within60m:leaders.filter(r=>r.age<3600000).length,
     p95Seconds:Math.round(leaderAges[Math.ceil(leaderAges.length*.95)-1]/1000)||null,
     plusSeconds:Object.fromEntries(leaders.filter(r=>r.key.startsWith("chatgpt-plus:")).map(r=>[r.key,Math.round(r.age/1000)]))};
   console.log('AUDIT_OK',JSON.stringify({count,hotCoverage,seen16688,fresh,fresh16688,fresh16688Shops,freshS226314,freshLiandong,freshYunmao,freshYunmaoShops,time:data.generatedAt}));

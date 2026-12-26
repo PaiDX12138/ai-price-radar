@@ -98,7 +98,7 @@ await runSlices(["A","B","C"],async (id,pause)=>{
 });
 assert.equal(order.join(""),"ABABABCCC");
 const lagged=Array.from({length:8},(_,i)=>({id:i,last_collect_at:new Date(now-(i<3?10:150)*60000).toISOString()}));
-const ordered=orderDue(lagged,new Map([[0,180000],[1,240000],[2,540000]]),4,now);
+const ordered=orderDue(lagged,new Map([[0,180000],[1,240000],[2,300000]]),4,now);
 assert.deepEqual(ordered.slice(0,4).map(o=>o.id),[0,1,3,4]);
 
 const db=openShopsDb(":memory:");

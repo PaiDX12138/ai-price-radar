@@ -18,6 +18,7 @@ import {
   formatListedAgo,
   formatRelativeTime,
   isOfferStale,
+  OFFER_REMINDER_HINT,
   isOfferLive,
   resolveOfferStockLabel,
   statusBadge,
@@ -69,7 +70,8 @@ export function OfferCard({ offer, preferences, busy, onMark }: OfferCardProps) 
       ? "商品未在最新完整列表中确认，暂不参与最低价"
       : offer.source.collectStatus === "failed"
         ? "最近一次采集失败，显示的是上次成功采到的数据"
-        : stale ? "15 分钟内未核验，仅显示历史报价，不参与最低价" : undefined;
+        : !live ? "报价已满 60 分钟或时间无效，仅展示历史记录，不参与最低价"
+        : stale ? OFFER_REMINDER_HINT : undefined;
   const badge = live ? statusBadge(offer.status) : { label: "待核验", className: "" };
   const inStock = live && offer.status !== "out_of_stock";
   const passedKyc = offerPassedKyc(offer);
@@ -326,6 +328,11 @@ export function OfferCard({ offer, preferences, busy, onMark }: OfferCardProps) 
           </div>
         </div>
         <div className="flex items-center gap-2">
+          {live && stale && (
+            <Badge variant="warning" className="h-5 shrink-0 px-1.5 text-[11px]" data-tooltip={OFFER_REMINDER_HINT}>
+              待更新
+            </Badge>
+          )}
           <span className="min-w-0 flex-1 truncate text-xs tabular-nums text-[var(--apr-amber)]"
             data-tooltip={`上次更新 · ${formatRelativeTime(offer.lastSeenAt || offer.capturedAt)}`}>
             <span className="max-[24rem]:sr-only">上次更新 · </span>{formatCardTime(offer.lastSeenAt || offer.capturedAt)}

@@ -191,7 +191,7 @@ for (const [i,[old,expected,title]] of membership.entries()) {
 for (const [i,o] of offers.slice(0,rows.length).entries()) assert.equal(o.comparison.status, i < good.length ? "eligible" : "excluded");
 for (const [i, change] of [
   {comparison:{...offers[0].comparison,version:4}},
-  {lastSeenAt:new Date(Date.parse(now)-900000).toISOString()}, {lastSeenAt:new Date(Date.parse(now)+1000).toISOString()},
+  {lastSeenAt:new Date(Date.parse(now)-3600000).toISOString()}, {lastSeenAt:new Date(Date.parse(now)+7200000).toISOString()},
   {price:0}, {price:-1}, {url:""}, {comparison:{...offers[0].comparison,version:3}}, {stockCount:0}, {status:"out_of_stock"}, {lifecycle:"pending"},
   {lifecycle:"delisted"}, {sourceId:"failed"}, {comparison:undefined}, {comparison:{...offers[0].comparison,version:1}}, {comparison:{...offers[0].comparison, version:2}}, {comparison:offers[2].comparison},
   {capturedAt:"2000-01-01T00:00:00Z"}, {warranty:false},
@@ -298,7 +298,18 @@ try {
     assert.equal(catalogData("lowest",{slug:free.productSlug}).price,0.02);
     assert.equal(catalogData("offer",{offerId:"free-outlier"}).comparable,false);
     assert.equal(counted, good.length+6+peers.length);
-    Date.now = () => Date.parse(snapshot.generatedAt)+901000;
+    const start = Date.parse(snapshot.generatedAt);
+    for (const [age,reminder] of [[899999,false],[900000,true],[3599999,true]]) {
+      Date.now = () => start + age;
+      const top = catalogData("lowest",{slug});
+      assert.equal(top.price,100);
+      assert.equal(top.comparable,true);
+      assert.equal(top.stale,reminder);
+      assert.equal(catalogData("stats",{slug}).count,7);
+      assert.equal(ui.listProductSummaries("all").find(p=>p.slug===slug).lowestNeedsUpdate,reminder);
+      assert.equal(ui.filterProductSummaries("chatgpt",{}).find(p=>p.slug===slug).lowestPrice,100);
+    }
+    Date.now = () => start+3600000;
     assert.ok(ui.listProductSummaries("all").every(p=>p.lowestPrice===null && p.warrantyLowestPrice===null));
     assert.throws(()=>catalogData("lowest",{slug}), e=>e.status===404);
   }

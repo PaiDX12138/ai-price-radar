@@ -119,26 +119,27 @@ export function resolveOfferStockLabel(offer: {
   return fromLabel;
 }
 /** 报价超过这个时长没在成功采集里出现，就算数据较旧 */
-// Slow, rate-limited shop rotations can exceed two hours. Freshness is not
-// evidence of a stock change: retain last-good stock within the public window.
-export const OFFER_STALE_MS = 15 * 60 * 1000;
+// A reminder does not disqualify an otherwise comparable price.
+export const OFFER_REMINDER_MS = 15 * 60 * 1000;
+export const OFFER_PRICE_MAX_AGE_MS = 60 * 60 * 1000;
+export const OFFER_REMINDER_HINT = "距上次采集已满 15 分钟，请核对库存和价格。满 60 分钟后不再参与比价。";
 export const OFFER_VISIBLE_MS = 24 * 60 * 60 * 1000;
 
-/** 店铺最近一轮采集失败，或15 分钟未核验；保留历史报价，不作为现货。 */
+/** API stale 是更新提醒；能否参与比价由 canSetPrice 判定。 */
 export function isOfferStale(
   offer: { lastSeenAt?: string | null; capturedAt: string; source?: { collectStatus?: string } },
   nowMs: number = Date.now(),
 ): boolean {
   if (offer.source?.collectStatus === "failed") return true;
   const seen = Date.parse(offer.lastSeenAt || offer.capturedAt);
-  return !Number.isFinite(seen) || seen > nowMs || nowMs - seen >= OFFER_STALE_MS;
+  return !Number.isFinite(seen) || seen > nowMs || nowMs - seen >= OFFER_REMINDER_MS;
 }
 
 /** Never renew a quote on an attempted verification or snapshot publication. */
 export function isOfferLive(offer: { lifecycle?: string; lastSeenAt?: string | null; lastVerifiedAt?: string | null; capturedAt: string }, nowMs = Date.now()): boolean {
   if (offer.lifecycle === "pending" || offer.lifecycle === "delisted") return false;
   const seen = Date.parse(offer.lastSeenAt || offer.capturedAt);
-  return Number.isFinite(seen) && seen <= nowMs && nowMs - seen < OFFER_STALE_MS;
+  return Number.isFinite(seen) && seen <= nowMs && nowMs - seen < OFFER_PRICE_MAX_AGE_MS;
 }
 
 /** Default public list omits delisted and >24h unconfirmed quotes; persistence retains history. */
@@ -165,6 +166,15 @@ export function isStandardOffer(o: Offer, slug: string, demo = false) {
     Boolean(c.unit) && c.unit !== "仅展示" && c.reasons?.length === 0 &&
     Boolean(c.warranty) && (c.warranty.kind === "long") === o.warranty &&
     (!o.warranty || (c.warranty.days ?? 0) >= 15);
+}
+
+// Break price ties by actual observation time across the board, detail and API.
+export function comparePrice(a: Offer, b: Offer) {
+  return a.price - b.price || Date.parse(b.lastSeenAt || b.capturedAt) - Date.parse(a.lastSeenAt || a.capturedAt);
+}
+
+export function cheapest(rows: Offer[]) {
+  return rows.reduce<Offer | null>((best, row) => !best || comparePrice(row, best) < 0 ? row : best, null);
 }
 
 export function hasStock(o: Offer) {

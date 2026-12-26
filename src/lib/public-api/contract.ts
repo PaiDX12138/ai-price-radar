@@ -76,7 +76,7 @@ const offer = {
   warranty: f("是否明确质保至少15天", false),
   tags: f("商品标签", ["月付"]),
   url: f("公开购买链接", "https://shop.example.com/p/1", true),
-  stale: f("超过 2 小时或最近采集失败", false),
+  stale: f("满 15 分钟或采集失败时提醒；满 60 分钟退出比价，实际资格见 comparable", false),
   updatedAt,
 };
 const plan = {
