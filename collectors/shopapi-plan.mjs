@@ -1,13 +1,16 @@
 // Keep only short-lived item -> page hints, never credentials or response bodies.
 // A restart, changed base, stale plan or missing target always requires a real scan.
-export const FULL_PERIOD = 12 * 60000;
+// Full reconciliation at the next hot visit after 20 min. An info count
+// change, missing target or a changed host overrides this window immediately.
+export const FULL_PERIOD = 20 * 60000;
 const plans = new Map();
 export function recordPlan(id, result, now = Date.now()) {
-  if (result.refreshMode === "targeted") return;
+  if (result.refreshMode === "targeted" && result.ok && !result.withdrawDisplay) return;
   plans.delete(id);
   if (!result.ok || result.withdrawDisplay) return;
   if (result.collectionComplete && result.pageIndex?.size) {
-    plans.set(id,{base:result.resolvedBase,fullAt:now,pages:result.pageIndex});
+    plans.set(id,{base:result.resolvedBase,fullAt:now,pages:result.pageIndex,
+      maxAge:result.countSource==="info" ? FULL_PERIOD : 12*60000});
   } else if (result.aggregateMismatch) {
     plans.set(id,{base:result.resolvedBase,skipUntil:now+30*60000});
   }
@@ -16,8 +19,10 @@ export function recordPlan(id, result, now = Date.now()) {
 
 export function readPlan(id, targets, now = Date.now()) {
   const plan=plans.get(id);
+  // Bounded LRU: cold full scans must not evict frequently used large shops.
+  if (plan && targets?.size) { plans.delete(id); plans.set(id,plan); }
   if (plan?.skipUntil>now) return {base:plan.base,skip:true};
-  if (!plan?.pages || !targets?.size || now-plan.fullAt>=FULL_PERIOD) return null;
+  if (!plan?.pages || !targets?.size || now-plan.fullAt>=plan.maxAge) return null;
   const pages = new Set([...targets].map(key=>plan.pages.get(key)));
   if (pages.has(undefined)) return null;
   // Nominations are ordered Plus winner, other winners, then backups. Pin
@@ -29,9 +34,9 @@ export function readPlan(id, targets, now = Date.now()) {
     plan.offset=offset+1;
     const chosen=[first,rest[offset%rest.length]];
     const subset=new Set([...targets].filter(id=>chosen.includes(plan.pages.get(id))));
-    return {base:plan.base,targets:subset,pages:chosen,fullAt:plan.fullAt};
+    return {base:plan.base,targets:subset,pages:chosen,fullAt:plan.fullAt,total:plan.pages.size};
   }
-  return {base:plan.base,targets,pages:[...pages],fullAt:plan.fullAt};
+  return {base:plan.base,targets,pages:[...pages],fullAt:plan.fullAt,total:plan.pages.size};
 }
 
 // A targeted read is NOT a partial inventory failure. Omitted rows keep their

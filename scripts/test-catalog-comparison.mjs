@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 // Run with no flags for fixtures. --snapshot <file> also replays all live minima at generatedAt.
 import assert from "node:assert/strict";
-import { readFileSync, writeFileSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { scan } from "../collectors/catalog-scan.mjs";
+import { copyFileSync, readFileSync, writeFileSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { join, resolve, relative, isAbsolute } from "node:path";
 import { tmpdir } from "node:os";
 import { pathToFileURL } from "node:url";
@@ -88,6 +89,17 @@ const regressions = [
   ["ChatGPT Plus 官方充值 30天保订阅", "chatgpt-plus-recharge", false],
   ["Claude Pro 代充 需过KYC 月卡", "claude-pro-month", false],
   ["MiniMax H3 - 100次", null, false],
+  ["Gmail 登录扫码解决 99%成功率", null, false],
+  ["谷歌邮箱 Gmail 最新注册方法", null, false],
+  ["谷歌邮箱 Gmail 改区方法 官方通道", null, false],
+  ["Gmail 个人邮箱带2FA，制造反重力普号优选 不包反重力服务", "gmail-account", true],
+  ["GPT Plus 成品号 一个月 个人独享 桌面已绑 可反代", "chatgpt-plus", true],
+  ["PLUS 老号双质保15天 可反代 网页 桌面已绑 自动发货", "chatgpt-plus", true],
+  ["四合一AI云托管席位 美国Mac mini云机房 Codex 月卡 自备IP 质保30天", "chatgpt-codex-service", false],
+  ["pro 5x 一个月直充 质保30天订阅 非克劳德", null, false],
+  ["grk Ultra 代充 200美元档月卡 自动充值 含Bot/Cursor/X", "grok-bundle", false],
+  ["grk Premium 代充 30美元档月卡 自动充值 含Bot/Cursor/X", "grok-bundle", false],
+  ["Gemini Ultra 20x 成品号 月卡 会员不满1个月", "gemini-unspecified", false],
   ["Claude卡充 Pro/5X/20X 代充", "claude-service", false],
   ["Claude 一次性全球验证", "sms-claude", true],
   ["Claude/Google/TG英菲实卡接马 CDK 1次", "sms-generic", false],
@@ -211,26 +223,34 @@ offers.push({...offers[0], ...free, id:"free-outlier", sourceId:"peer-5", price:
 peers.push({...source,id:"peer-6"}, {...source,id:"peer-7"});
 for (const shop of peers.slice(6)) offers.push({...offers[0], ...free, id:shop.id, sourceId:shop.id, price:2});
 const at = process.argv.indexOf("--snapshot");
-const snapshot = at < 0 ? { generatedAt: now, mode: "live", sources: [source, ...peers, {...source,id:"failed",collectStatus:"failed"}],
-  products, offers } : JSON.parse(readFileSync(process.argv[at+1], "utf8"));
-if (at >= 0) {
-  assert.equal(snapshot.classificationVersion, classificationVersion());
-  assert.deepEqual(snapshot.products, products);
-  for (const o of snapshot.offers) {
-    assert.equal(o.comparison.version, 5);
-    assert.equal(o.comparison.slug, o.productSlug);
-    assert.equal(o.comparison.unit, priceUnits.get(o.productSlug));
-    assert.equal(o.warranty, o.comparison.warranty.kind === "long");
-    assert.equal(o.comparison.status === "eligible", !o.comparison.reasons.length);
-  }
+// Keep only the independent membership oracle in memory. Let the actual
+// catalog store load the full copy, even for large production snapshots.
+async function readOracle(path) {
+  const index=[];
+  const {data}=await scan(path,o=>{
+    assert.equal(o.comparison.version,5);
+    assert.equal(o.comparison.slug,o.productSlug);
+    assert.equal(o.comparison.unit,priceUnits.get(o.productSlug));
+    assert.equal(o.warranty,o.comparison.warranty.kind==="long");
+    assert.equal(o.comparison.status==="eligible",!o.comparison.reasons.length);
+    index.push({id:o.id,productSlug:o.productSlug,sourceId:o.sourceId,lifecycle:o.lifecycle,
+      lastSeenAt:o.lastSeenAt,capturedAt:o.capturedAt});
+  });
+  assert.equal(data.classificationVersion,classificationVersion());
+  assert.deepEqual(data.products,products);
+  return {...data,offers:index};
 }
+const snapshot = at < 0 ? { generatedAt: now, mode: "live", sources: [source, ...peers, {...source,id:"failed",collectStatus:"failed"}],
+  products, offers } : await readOracle(process.argv[at+1]);
 
 // Load the real TypeScript query, format and public API modules against an isolated snapshot.
 const root = resolve(tmpdir()), dir = mkdtempSync(join(root, "radar-compare-"));
 const cwd = process.cwd(), clock = Date.now;
 try {
   mkdirSync(join(dir, "data/catalog"), { recursive: true });
-  writeFileSync(join(dir,"data/catalog/public.json"), JSON.stringify(snapshot));
+  const testFile=join(dir,"data/catalog/public.json");
+  if(at>=0)copyFileSync(process.argv[at+1],testFile);
+  else writeFileSync(testFile,JSON.stringify(snapshot));
   for (const [name,file] of Object.entries({ store:"lib/catalog/store", format:"lib/catalog/format",
     queries:"lib/catalog/queries", demo:"data/demo/catalog", schema:"lib/public-api/schema",
     contract:"lib/public-api/contract", api:"lib/public-api/catalog" })) {

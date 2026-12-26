@@ -4,8 +4,7 @@ export function reconcileOffers(previous, incoming, { complete = false, at = new
   const next = new Map(incoming.map((offer) => [key(offer), { ...offer, lifecycle: offer.lifecycle || "active" }]));
   for (const old of previous) {
     const current = next.get(key(old));
-    const verification = current?.lifecycleReason === "detail_unconfirmed";
-    if (current && !verification) {
+    if (current) {
       // Late batches cannot revert a more recent observation.
       if (Date.parse(current.capturedAt) < Date.parse(old.capturedAt)) next.set(key(old), old);
       continue;
@@ -19,7 +18,7 @@ export function reconcileOffers(previous, incoming, { complete = false, at = new
     const misses = (old.completeMisses || 0) + 1;
     const confirmed = misses >= 2 && Date.parse(at) - Date.parse(since) >= 30 * 60_000;
     next.set(key(old), {
-      ...old, ...(verification ? { lastVerifiedAt: current.lastVerifiedAt } : {}),
+      ...old,
       lifecycle: confirmed ? "delisted" : "pending",
       lifecycleReason: confirmed ? "repeated_complete_absence" : "missing_from_complete_list",
       missingSince: since, completeMisses: misses,
@@ -53,10 +52,22 @@ export async function verifyMissingShopApiOffers(previous, result, { fetchImpl =
       });
       if (response.ok) {
         const body = await response.json();
-        if (body.code === 0 && /商品(?:未上架|已下架|不存在|已删除)/.test(String(body.msg || ""))) { lifecycle = "delisted"; reason = String(body.msg); }
-      }
-    } catch { /* Timeout, authentication and WAF failures are inconclusive. */ }
-    result.offers.push({ ...old, lastSeenAt: old.lastSeenAt || old.capturedAt, lifecycle, lifecycleReason: reason, lastVerifiedAt: at, ...(lifecycle === "delisted" ? { delistedAt: at } : {}) });
+        if (body.code === 0 && /商品(?:未上架|已下架|不存在|已删除)/.test(String(body.msg || ""))) {
+          lifecycle = "delisted"; reason = "explicit_item_removed";
+        } else if (body.code === 1 && body.data?.goods_key === goodsKey) {
+          reason = "detail_present_list_missing";
+        }
+      } else reason = "detail_http_error";
+    } catch { reason = "detail_request_failed"; }
+    // Never renew the quote or convert a failed request into a confirmed
+    // absence. A valid detail contradicting the list resets the absence streak.
+    const row = { ...old, lastSeenAt: old.lastSeenAt || old.capturedAt, lifecycle,
+      lifecycleReason: reason, lastVerifiedAt: at, ...(lifecycle === "delisted" ? { delistedAt: at } : {}) };
+    if (reason==="detail_present_list_missing") {
+      delete row.missingSince;
+      delete row.completeMisses;
+    }
+    result.offers.push(row);
     await new Promise((resolve) => setTimeout(resolve, 300));
   }
 }

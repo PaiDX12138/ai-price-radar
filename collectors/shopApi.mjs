@@ -399,6 +399,11 @@ export async function collectShopApi(source, options = {}) {
 
     const adaptive = options.adaptive && new URL(base).host === "wzyp.cn";
     const plan = options.plan?.base===base ? options.plan : null;
+    // Shop/info is still mandatory on every visit: a resting store may
+    // continue serving perfectly valid-looking stock. card_count is for
+    // goods_type=card, unlike goods_count (may include other inventories).
+    const cardCount = adaptive && /^(?:0|[1-9]\d{0,4})$/.test(String(shopInfo.card_count))
+      ? Number(shopInfo.card_count) : null;
     const info = {
       name:storeName,link:sourceUrl,nickname:shopInfo.nickname || null,host:new URL(base).host,
       customStatus:display.customStatus,customStatusMsg:display.customStatusMsg,displayState:"open",
@@ -423,13 +428,13 @@ export async function collectShopApi(source, options = {}) {
     }
     // 500 is verified on the linked public shelf. Do not assume every store
     // honors that size. Count unique keys, reject truncation and total drift.
-    async function scanAll(expected, target) {
+    async function scanAll(expected, target, firstPage) {
       const pageKeys=new Set(), pageIndex=new Map();
       const pages=target?.pages || null;
       let total = expected;
       for(let i=0;i<(pages?.length ?? 20);i++) {
         const page=pages ? pages[i] : i+1;
-        const {payload,observedAt}=await list(0,page,500);
+        const {payload,observedAt}=page===1 && firstPage ? firstPage : await list(0,page,500);
         const items=payload?.data?.list;
         const count=numberOrNull(payload?.data?.total);
         if (payload?.code!==1 || !Array.isArray(items) || !items.length || items.length>500 ||
@@ -451,10 +456,32 @@ export async function collectShopApi(source, options = {}) {
         pageIndex:pages ? undefined : pageIndex,
       };
     }
-    if (adaptive && plan?.pages) {
-      const patch=await scanAll(null,plan);
-      if (patch) return patch;
+    if (adaptive && plan?.pages && (cardCount==null || cardCount===plan.total)) {
+      const patch=await scanAll(cardCount,plan);
+      if (patch) {
+        if (cardCount===patch.offers.length && plan.pages.length===1 && plan.pages[0]===1) {
+          // A one-page hot shop is a complete inventory when the info and
+          // goods counts agree. Don't carry over removed products forever.
+          return {...patch,collectionComplete:true,refreshMode:"aggregate",countSource:"info",
+            pageIndex:new Map(patch.offers.map(o=>[o.id,1]))};
+        }
+        return patch;
+      }
       reset(); // moved goods or inconsistent pages: a fresh, complete pass
+    }
+
+    // Two independent counts + unique keys + complete pagination. Never
+    // mark a missing item from a targeted read or an unconfirmed empty page.
+    const direct = !plan?.skip && cardCount>0 && cardCount<=10000;
+    // The merchant's count can include hidden goods. Reuse the first
+    // aggregate response when checking the public category count instead
+    // of falling all the way back to potentially dozens of category pages.
+    const firstPage=direct ? await list(0,1,500) : null;
+    const publicCount=numberOrNull(firstPage?.payload?.data?.total);
+    if (direct && publicCount===cardCount) {
+      const full=await scanAll(cardCount,null,firstPage);
+      if (full) return {...full, countSource:"info"};
+      reset();
     }
 
     if (pageDelayMs>0) await delay(pageDelayMs);
@@ -478,10 +505,11 @@ export async function collectShopApi(source, options = {}) {
     // Accept the fast path only if it accounts for every advertised good.
     const advertised = Math.max(Number(categories.find(c=>Number(c.id)===0)?.goods_count)||0,
       selected.reduce((sum,c)=>sum+Number(c.goods_count),0));
-    let aggregateMismatch = false;
-    if (adaptive && advertised>0 && advertised<=10000 && !plan?.skip) {
-      const full=await scanAll(advertised);
-      if (full) return full;
+    let aggregateMismatch = direct;
+    if ((!direct || publicCount!==cardCount && publicCount===advertised) &&
+        adaptive && advertised>0 && advertised<=10000 && !plan?.skip) {
+      const full=await scanAll(advertised,null,firstPage);
+      if (full) return {...full,countSource:"categories"};
       reset();
       aggregateMismatch=true;
     }
@@ -517,7 +545,8 @@ export async function collectShopApi(source, options = {}) {
       }
     }
 
-    if (seen.size < advertised) collectionComplete = false;
+    if (seen.size < advertised || (cardCount>0 && !seen.size)) collectionComplete = false;
+    if (!seen.size && !advertised && cardCount!==0 && !categories.length) collectionComplete=false;
     return {
       ok: true,
       collectionComplete,aggregateMismatch,pageReads,slices,refreshMode:"categories",

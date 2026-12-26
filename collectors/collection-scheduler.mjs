@@ -40,7 +40,10 @@ export function orderDue(rows, hot, phase = 0, now = Date.now()) {
   // Under sustained pressure alternate the backup slot with old stores.
   // Do not borrow it from an alternative already approaching the 15m update reminder.
   const since = item=>Date.parse(item?.r.last_collect_at || item?.r.next_collect_at || "");
-  if (queues[2].some(x=>now-since(x)>=120*minute)) {
+  // Ordinary offers disappear from price comparisons at 60 minutes.
+  // Prefer actual observation age before expiry, not the last retry deadline.
+  const aging = 55*minute;
+  if (queues[2].some(x=>now-since(x)>=aging)) {
     queues[2].sort((a,b)=>(since(a)||0)-(since(b)||0));
   }
   const out = [], pos = [0,0,0];
@@ -51,7 +54,7 @@ export function orderDue(rows, hot, phase = 0, now = Date.now()) {
     // the second backup slot. Keep both ordinary slots and a 14m guard.
     const backupAge = now-since(queues[1][pos[1]]);
     const urgent = slot===6 && now-since(queues[0][pos[0]])>=260000 && backupAge<14*minute;
-    const borrow = slot===6 && now-since(queues[2][pos[2]])>=120*minute && backupAge<12*minute;
+    const borrow = slot===6 && now-since(queues[2][pos[2]])>=aging && backupAge<12*minute;
     const tier = order[urgent ? 0 : borrow ? 3 : slot%4].find(i=>pos[i]<queues[i].length);
     out.push(queues[tier][pos[tier]++].r);
   }

@@ -60,7 +60,7 @@ export async function runShopRead(read, {
   let retries = 0;
   let requests = 0;
   let denial = "";
-  let responseHost = "", httpStatus = 0, deferredMs = 0;
+  let responseHost = "", httpStatus = 0, deferredMs = 0, transportCode;
   let retryAfterMs = 0;
   let timer;
   const deadline = new Promise((_, reject) => {
@@ -101,6 +101,9 @@ export async function runShopRead(read, {
         }
         return res;
       } catch (error) {
+        const code = error.cause?.code || error.code;
+        if (timeout.aborted) transportCode="ETIMEDOUT";
+        else if (typeof code==="string" && /^[A-Z0-9_]{3,55}$/.test(code)) transportCode=code;
         const kind = timeout.aborted ? "timeout" : failureKind(error.message);
         if (!retry || denial || retries || (signal.aborted && !timeout.aborted) ||
             !["timeout", "transient"].includes(kind) ||
@@ -126,7 +129,9 @@ export async function runShopRead(read, {
     clearTimeout(timer);
     controller.abort();
   }
-  return { ...result, retries, requests, retryAfterMs, responseHost, httpStatus, deferredMs, restricted: failureKind(denial) === "restricted", durationMs: Date.now() - start };
+  return { ...result, retries, requests, retryAfterMs, responseHost, httpStatus, deferredMs,
+    transportCode:result.ok ? undefined : transportCode,
+    restricted: failureKind(denial) === "restricted", durationMs: Date.now() - start };
 }
 
 // Price leaders, warranty leaders and backups are per product, not a global

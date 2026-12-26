@@ -34,6 +34,16 @@ pnpm dev:all                # 开发：网站 + worker 同开
 仍可分开跑：`pnpm dev` / `pnpm start` + 另一个终端 `pnpm worker`。  
 单次排障（必须先停止常驻 Worker，避免多个进程抢写快照）：`pnpm worker -- --once`（或 `WORKER_CLAIM_LIMIT=2 pnpm worker -- --once`）。
 
+### V5.5 线上采集、缺失证据与对账
+
+- 从 V5.4 发布：目标提交的 `scripts/deploy-catalog-v55.sh <完整提交 SHA>`。独立构建、备份两个快照和店铺库、流式重分类、全表比价回归，验收后再切换采集代码，不重置全量队列。实际在用分类清单仍为 127 类。严禁将商家清单、快照、令牌、探测输出及备份提交 Git。
+- 联动保留营业状态探测和主机间隔。仅已验证的 wzyp.cn 使用 info.card_count 与聚合页 total、有效商品数、唯一商品键校验。若首页包含隐藏商品，则改用分类数和聚合页交叉验证并复用首页；校验不通过时回退。一个完整聚合页已覆盖全店时不重复请求分类；多页热点读只更新看到的商品。使用首页计数完整核验的店，最多 20 分钟后下一次热点调度强制全查；其余维持 12 分钟。限流、封禁、超时及休店不会跳过。
+- 55 分钟以上的普通积压可提前获得一个尚未紧急的备选位置。联动有积压且上一批成功时，批次间额外等待从 1 秒降到 100 ms；不降低主机请求间隔。按单通道、每次至少 2 个请求、默认 1.5 秒间隔，30 分钟最多完成约 600 店次，尚未扣除热点重查、异常和分页。请用真实吞吐判断容量，不应把热榜新鲜度等同于全店 SLA。
+- `scripts/shop-collection-status.mjs` 的 countVerified 为按首页计数核对的批次内店次；hotShopIntervals 统计最近 15 分钟内连续成功观察到的热门店铺间隔，不能推断未读取商品也更新；distinctPublishingShops 是取得非空成功结果的不同店数，实际发布以快照为准。
+- 只读 `node --max-old-space-size=192 scripts/shop-coverage.mjs [私有报告的新路径]`：流式检查 latest.json 并与店铺库对照。explicit 是商家明确下架或禁用，absent 是多次完整清单缺失推定，pending 是详情失败、库存未知或暂不确定。过期、无展示行、失败或休店均不能推定商品已下架。仅汇总可对外分享；详细报告包含店名和 ID。
+- 参考站的公开榜单并非全店名单。根据公开商品页反查商家身份，仅凭相同店名不合并。独立站需人工审核 HTTPS 主机、适配器及对应的公开商品路径，清单由运营人员在服务器 /root/ 下保管。仅服务器运行 `node scripts/import-verified-shops.mjs /root/quote-v55-approved.json` 预检；加 `--apply` 才会新增，已有和停用店不修改，排队后由唯一 Worker 采集。无需更改 config 或提交数据。
+- 回归：`pnpm test:catalog`、`node scripts/test-coverage-v55.mjs`、`node scripts/test-offer-lifecycle.mjs`、`node scripts/test-engine-v53.mjs`。大快照回归独立流式建索引，避免在进程里重复保留两份完整报价。
+
 ### V5.4 卡网比价时效
 
 从 6a4eba6 或 02223be 快进时使用目标提交中的 `scripts/deploy-catalog-v54.sh <完整 SHA>`，同时更新 Web 和 Worker。无需重写历史快照。检查 `/api/catalog` 的 priceReminderSeconds=900、priceMaxAgeSeconds=3600；商品 API 的 stale 是提醒（也包括采集失败），comparable 才表示当前可参与比价。快照 meta.stale 是独立的全站数据指标。

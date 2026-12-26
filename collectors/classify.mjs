@@ -1,4 +1,4 @@
-import { specialistGroups } from "./catalog-membership.mjs";
+import { enforceDelivery, specialistGroups } from "./catalog-membership.mjs";
 import { ACCOUNT_VARIANTS, analyzeListing, comparisonFor, priceUnits, refineProduct, warrantyInfo } from "./catalog-policy.mjs";
 import { auditedClassification } from "./classification-evidence.mjs";
 
@@ -4886,9 +4886,10 @@ export function classifyTitle(title, opts = {}) {
   const normalized = normalizeAliases(title);
   const candidate = classifyCandidate(normalized, {...opts, originalTitle:title});
   const facts = analyzeListing(candidate.variant ?? normalized, opts.category);
-  const productSlug = candidate.audited ? candidate.productSlug : refineProduct(candidate.productSlug, facts);
+  const proposed = candidate.audited ? candidate.productSlug : refineProduct(candidate.productSlug, facts);
+  const productSlug = enforceDelivery(proposed, facts.raw);
   return { productSlug, warranty: facts.warranty.kind === "long",
-    comparison: comparisonFor(productSlug || "other-product", facts, candidate.audited) };
+    comparison: comparisonFor(productSlug || "other-product", facts, candidate.audited && proposed === productSlug) };
 }
 
 /** 礼品卡 / 虚拟卡 / Apple ID / Telegram——须先于 AI 订阅与邮箱 */

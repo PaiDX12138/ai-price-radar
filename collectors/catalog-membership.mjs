@@ -28,6 +28,42 @@ export const specialistGroups = [
   summary: name + "；交付条件或规格不同，独立展示，不参与其他档位的最低价。"}));
 
 const mailbox = /^(?:gmail-account|outlook-account|icloud-email|education-email|email-account)$/;
+
+// Last word on membership, including audited aliases. Only override when the
+// advertised deliverable contradicts the proposed category. Never infer a
+// replacement paid tier from a denied brand or optional feature.
+const deniedBrand = /(?:并非|不是|非|不含|不包含|不提供|不带|无)(chatgpt|gpt|openai|claude|anthropic|cursor|gemini|grok|kiro)(?!官方|官网|正规|原生|直充|代充|渠道|共享|拼车|成品|团队|学生|账号|帐号|邮箱|注册|封号|使用|专用|api|pro|plus|max|ultra|team)/g;
+const brands = {gpt:"chatgpt",openai:"chatgpt",anthropic:"claude"};
+export function enforceDelivery(slug, raw) {
+  const platform = slug?.split("-")[0];
+  const t = raw.replace(/\s+/g,"");
+  if (/^(?:chatgpt|claude|cursor|grok|gemini|kiro)-/.test(slug)) {
+    for (const [,brand] of t.matchAll(deniedBrand)) {
+      if ((brands[brand] ?? brand) === platform) return null;
+    }
+    if (/云托管席位|云机房|云电脑租赁|macmini云|云主机租用|云服务器租赁/.test(t) &&
+        /托管|自备(?:静态)?(?:ip|代理)|租用|云电脑|云服务器/.test(t)) {
+      if (/codex|chatgpt/.test(t)) return "chatgpt-codex-service";
+      if (/claude/.test(t)) return "claude-remote";
+      return null;
+    }
+    if (/(?:grok|grk)(?:ultra|premium|plus|super|heavy)/.test(t) &&
+        /(?:附带|含|包含|赠送|包括|内含).{0,22}cursor/.test(t) &&
+        !/(?:不含|不包含|不支持|不赠送).{0,15}cursor/.test(t)) return "grok-bundle";
+    if (/^gemini-ultra-.*-account$/.test(slug) && partialMonth.test(t)) return "gemini-unspecified";
+  }
+  if (mailbox.test(slug) || slug==="gemini-free-account") {
+    const guide = t.replace(/(?:附送|附带|自带|赠送|附赠|送)(?:改区|注册|使用|登录)?(?:教程|方法|指南)/g,"")
+      .replace(/(?:自行|自己|需自己|自助)解决扫码/g,"");
+    if (/(?:注册|改区|转区|二次验证|解封|解锁|登录|登陆|找回|换绑)(?:解决)?(?:方法|教程|教学|攻略|指南)|解决方法|问题解决(?:方案)?|扫(?:描二?维?)?码(?:问题)?(?:解决|处理|代过)|解决(?:谷歌|gmail|登录|登陆)*扫码|登录问题处理|代过扫码/.test(guide) &&
+        !/(?:附送|附带|赠送|自带).{0,8}扫码/.test(guide)) return null;
+    if (/(?:gmail|谷歌邮箱|谷歌号)/.test(t) && /(?:不包|不提供|不含|不支持)(?:反重力|antigravity|gemini)|(?:用于|适合|可用于|制造|注册)(?:反重力|antigravity|gemini)(?:普号|白号|专用|优选)/.test(t) &&
+        !/已过反重力|已开通|已验证|gemini(?:pro|plus|ultra)|已绑反重力/.test(t)) return "gmail-account";
+  }
+  return slug;
+}
+
+export const partialMonth = /(?:不满|不足|不到|少于|小于)(?:整月|一个月|一月|1个月|1月|30天|三十天)|(?:仅剩|剩余|剩下)(?:[1-9]|[12]\d)天/;
 const freeAccount = /g(?:pt|pp)?[._-]*free|(?:未接码|已接码|接手机码|未绑手机|带rt|at号|生图|可冲plus|codex|2fa|一号一住宅|普通号|普号)/;
 const mailDelivery = /邮箱接码|接码邮箱|邮箱.{0,7}(?:次码|次验证码)|验证码.{0,6}邮箱|邮箱.{0,5}验证码|临时邮箱|邮箱短效|单邮箱|邮箱.{0,6}接码登录|gmail.{0,12}专用接码/;
 const phoneDelivery = /手机(?:号)?(?:短效)?验证|手机短信|实卡接码|短信接码/;

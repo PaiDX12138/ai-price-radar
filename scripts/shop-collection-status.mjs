@@ -46,6 +46,9 @@ const batches = [];
 const lanes = Object.create(null);
 const failures = { timeout: 0, restricted: 0, transient: 0, other: 0 };
 const durations = [];
+// Logs are walked newest first. Report real repeated successes, not a
+// snapshot's age or scheduled delay. A shop interval isn't an item SLA.
+const lastSuccess=new Map(), intervals=new Map(), checked=new Map();
 if (existsSync(log)) {
   const fd = openSync(log, "r");
   try {
@@ -65,6 +68,18 @@ if (existsSync(log)) {
         const sample = lanes[name] ??= {attempts:0,leaders:0,success:0,failed:0,slow:0,
           aggregate:0,targeted:0,categories:0,gateway502:0,requests:0,durations:[],
           responseMs:{info:0,categories:0,goods:0,other:0}};
+        if(row.countSource==="info") sample.countVerified=(sample.countVerified??0)+1;
+        if(row.status==="success" && row.offerCount>0){
+          if(!checked.has(name))checked.set(name,new Set());
+          checked.get(name).add(row.sourceId);
+          const last=lastSuccess.get(row.sourceId);
+          const at=Date.parse(row.finishedAt);
+          if(last && last.time>at && last.target && last.target<=300000 && row.targetMs && row.targetMs<=300000){
+            if(!intervals.has(name)) intervals.set(name,[]);
+            intervals.get(name).push(Math.round((last.time-at)/1000));
+          }
+          lastSuccess.set(row.sourceId,{time:at,target:row.targetMs});
+        }
         if (["aggregate","targeted","categories"].includes(row.refreshMode)) sample[row.refreshMode]++;
         if (row.httpStatus===502) sample.gateway502++;
         sample.requests+=row.requests || 0;
@@ -83,7 +98,10 @@ if (existsSync(log)) {
     closeSync(fd);
   }
 }
-for (const lane of Object.values(lanes)) {
+for (const [name,lane] of Object.entries(lanes)) {
+  lane.distinctPublishingShops=checked.get(name)?.size??0;
+  const gaps=(intervals.get(name)??[]).sort((a,b)=>a-b);
+  lane.hotShopIntervals={samples:gaps.length,within5m:gaps.filter(x=>x<=300).length,p95Seconds:gaps[Math.ceil(gaps.length*.95)-1]??null};
   const d=lane.durations.sort((a,b)=>a-b);
   lane.avgMs=Math.round(d.reduce((n,x)=>n+x,0)/d.length);
   lane.avgRequests=+(lane.requests/d.length).toFixed(2);

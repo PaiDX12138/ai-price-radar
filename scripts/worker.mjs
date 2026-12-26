@@ -628,7 +628,8 @@ export async function runTick(db, pool, opts = {}) {
       console.warn("[worker] host cooldown",lane,reason,pause);
     }
     const completed = completeShopCollect(db, source.id, {
-      ok: result.ok, error: result.error, owner: WORKER_OWNER, at: finishedAt,
+      ok: result.ok, error: result.transportCode ? result.transportCode + ": " + result.error : result.error,
+      owner: WORKER_OWNER, at: finishedAt,
       displayState: result.displayState || (withdraw ? "closed" : null),
       withdrawReason: result.withdrawReason, retryAfterMs,
       successIntervalMs: Math.min(hot.get(source.id) ?? Infinity, refreshInterval(offers, old, incomplete)),
@@ -666,7 +667,8 @@ export async function runTick(db, pool, opts = {}) {
       id: runId + "-" + source.id, runId, sourceId: source.id, kind: source.collectorKind,
       status: withdraw ? "withdrawn" : incomplete ? "partial" : result.ok ? "success" : "failed",
       lane, targetMs:hot.get(source.id) || null, refreshMode:result.refreshMode, pageReads:result.pageReads,
-      slices:result.slices, timings, httpStatus:result.httpStatus,
+      slices:result.slices, timings, httpStatus:result.httpStatus, transportCode:result.transportCode,
+      countSource:result.countSource,
       offerCount: offers.length, requests: result.requests, retries: result.retries, durationMs: result.durationMs,
       message: withdraw ? result.displayState || "closed" : result.ok ? "collected" : failureKind(result.error),
       nextCollectAt: completed.nextCollectAt, finishedAt,
@@ -836,7 +838,9 @@ async function main() {
         let delay = Math.min(TICK_MS, 15000);
         try {
           const batch = await runTick(db,pool,{lane,pipeline});
-          if (batch.claimed && batch.backlog) delay = 1000;
+          // Linked requests are already paced by throttleHost. Don't pay an
+          // additional fixed sleep after the last response in every wave.
+          if (batch.claimed && batch.backlog) delay = lane==="liandong" && batch.success ? 100 : 1000;
         } catch (error) {
           console.error("[worker] lane tick",lane,error.message);
         }
