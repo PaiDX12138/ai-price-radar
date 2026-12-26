@@ -11,6 +11,7 @@ import {
 import {
   appendShopProbeRun,
   findSuccessfulProbeByInputUrl,
+  getShop,
   openShopsDb,
 } from "../../../../../collectors/shops-db.mjs";
 
@@ -194,13 +195,17 @@ export async function POST(req: Request) {
     const shopName =
       String((probed as { name?: string }).name || "").trim() || upsert.id;
     if (upsert.action === "skipped") {
+      const row = getShop(db, upsert.id) as { last_collect_ok: number | null; status: string } | undefined;
+      const waiting = row?.last_collect_ok !== 1 || row?.status === "resting";
       return json({
         ok: true,
         code: "shop_duplicate",
         duplicate: true,
-        title: "已经收录过",
-        detail: `「${shopName}」已在采集列表里，无需重复提交`,
-        fieldHint: "店铺已存在",
+        title: waiting ? "已登记，商品待同步" : "已经收录过",
+        detail: waiting
+          ? `「${shopName}」已登记。店铺首页核验通过不代表商品已同步，系统将按排期复查。`
+          : `「${shopName}」已在采集列表里，无需重复提交`,
+        fieldHint: waiting ? "无需重复提交" : "店铺已存在",
         shopId: upsert.id,
         shopName,
       });

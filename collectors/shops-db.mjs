@@ -818,7 +818,7 @@ export function claimDueShops(db, opts) {
       // stream of cheap listings must not starve discovery or failed retries.
       const priority = r => {
         if (!r.last_collect_at && r.submitted_by === "user") return -Infinity;
-        if (!r.last_collect_at && ["16688-s226314","16688-s921993","16688-s805198"].includes(r.id)) return -1;
+        if (r.last_collect_ok !== 1 && ["16688-s226314","16688-s921993","16688-s805198"].includes(r.id)) return -1;
         const interval = opts.hot.get(r.id);
         return interval ? Date.parse(r.last_collect_at || r.next_collect_at || nowIso) + interval : Infinity;
       };
@@ -963,7 +963,7 @@ export function deferShopsOnChannel(db, opts) {
   const placeholders = platforms.map(() => "?").join(",");
   // Don't cancel other workers' leases. New shops may have no assigned channel yet.
   const count = Math.max(1, Math.trunc(Number(opts.channelCount) || 1));
-  const candidates = db.prepare(`SELECT id, channel_index FROM shops
+  const candidates = db.prepare(`SELECT id, channel_index, base_url FROM shops
     WHERE enabled=1 AND status NOT IN ('resting','unsupported') AND platform IN (${placeholders})
     AND (next_collect_at IS NULL OR next_collect_at < ?)
     AND (lease_until IS NULL OR lease_until < ?)`);
@@ -971,6 +971,10 @@ export function deferShopsOnChannel(db, opts) {
   return db.transaction(() => {
     let changes = 0;
     for (const row of candidates.all(...platforms, next, nowIso)) {
+      if (opts.host) {
+        try { if (new URL(row.base_url).host !== opts.host) continue; }
+        catch { continue; }
+      }
       if ((row.channel_index ?? hashShopId(row.id)) % count !== channelIndex) continue;
       changes += postpone.run(next, next, nowIso, row.id).changes;
     }

@@ -196,6 +196,7 @@ export async function postJson(url, body, opts = {}) {
       signal: controller.signal,
     });
     const text = await res.text();
+    if ([502,503,504].includes(res.status)) throw new Error("HTTP " + res.status);
     let json;
     try {
       json = JSON.parse(text);

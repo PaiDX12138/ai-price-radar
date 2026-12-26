@@ -6,6 +6,7 @@ import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { loadEnvLocal } from "./load-env-local.mjs";
 import { resolveShopsDbPath } from "../collectors/shops-db.mjs";
+import { marker16688 } from "../collectors/network-16688.mjs";
 loadEnvLocal();
 
 const now = new Date().toISOString();
@@ -16,6 +17,8 @@ let platforms;
 try {
   platforms = db.prepare(`SELECT platform, COUNT(*) AS enabled,
     SUM(CASE WHEN last_collect_at >= @since THEN 1 ELSE 0 END) AS attemptedSince,
+    SUM(CASE WHEN last_collect_ok=0 AND last_error LIKE '%HTTP 502%' THEN 1 ELSE 0 END) AS gateway502,
+    SUM(CASE WHEN last_collect_ok=0 AND last_error LIKE '%fetch failed%' THEN 1 ELSE 0 END) AS networkFailed,
     SUM(CASE WHEN last_collect_ok=1 AND last_collect_at >= @recent AND status='active' THEN 1 ELSE 0 END) AS successful15m,
     SUM(CASE WHEN last_collect_ok=0 AND (last_error LIKE '%HTTP 567%' OR last_error LIKE '%HTTP 403%' OR last_error LIKE '%HTTP 429%') THEN 1 ELSE 0 END) AS restricted,
     SUM(CASE WHEN status='resting' THEN 1 ELSE 0 END) AS resting,
@@ -60,6 +63,6 @@ if (existsSync(log)) {
 }
 durations.sort((a, b) => a - b);
 const percentile = p => durations[Math.ceil(durations.length * p) - 1] ?? null;
-console.log(JSON.stringify({ now,since, platforms, batches, recentShopSample: {
+console.log(JSON.stringify({ now,since, vpc16688:existsSync(marker16688()), platforms, batches, recentShopSample: {
   size: durations.length, p50Ms: percentile(0.5), p95Ms: percentile(0.95), failures,
 } }, null, 2));

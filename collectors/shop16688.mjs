@@ -5,6 +5,7 @@
  * 详情深链：{base}/goods/{goods_no}
  */
 import { classifyCatalogTitle } from "./classify.mjs";
+import { networkError, transport16688 } from "./network-16688.mjs";
 import { sanitizeShopDisplayName } from "./sanitize-shop-name.mjs";
 import { BROWSER_UA, cleanText, compact, delay, numberOrNull } from "./util.mjs";
 
@@ -49,7 +50,7 @@ function statusFrom16688(item) {
  * @param {{ fetchImpl?: typeof fetch, timeoutMs?: number, referer?: string }} [opts]
  */
 async function postJson(url, body, opts = {}) {
-  const fetchImpl = opts.fetchImpl || globalThis.fetch;
+  const fetchImpl = opts.fetchImpl || transport16688();
   if (!fetchImpl) throw new Error("fetch is unavailable");
   const timeoutMs = opts.timeoutMs ?? Number(process.env.COLLECTOR_TIMEOUT_MS || 20000);
   const ctrl = new AbortController();
@@ -88,7 +89,8 @@ async function postJson(url, body, opts = {}) {
  * @param {{ fetchImpl?: typeof fetch, shopDelayMs?: number, probeOnly?: boolean, timeoutMs?: number }} [options]
  */
 export async function collectShop16688(source, options = {}) {
-  const base = String(source.baseUrl || DEFAULT_BASE).replace(/\/$/, "");
+  const base = String(source.baseUrl || DEFAULT_BASE).replace(/\/$/, "")
+    .replace(/^https?:\/\/(?:www\.)?16688\.com\.cn$/i,DEFAULT_BASE);
   const publicUrl = String(source.shopUrl || source.sourceUrl || "");
   const fromPath = publicUrl.match(/^https:\/\/(?:www\.)?16688\.com\.cn\/shop\/([a-z0-9_-]+)(?:[/?#]|$)/i);
   const shopNo = String(source.shopNo || fromPath?.[1] || source.shopToken || "").trim();
@@ -221,7 +223,7 @@ export async function collectShop16688(source, options = {}) {
     return {
       ok: false,
       sourceId: source.id,
-      error: err instanceof Error ? err.message : String(err),
+      error: networkError(err),
       offers: [],
     };
   }

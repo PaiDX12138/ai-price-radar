@@ -6,6 +6,12 @@ WORKER=quote-worker
 PORT=3112
 BASE="http://127.0.0.1:$PORT"
 NEW=${1:?请提供目标提交 SHA}
+VPC=0
+case "${2:-}" in
+  --vpc-16688) VPC=1 ;;
+  "") ;;
+  *) echo "未知发布选项"; exit 1 ;;
+esac
 DOMAIN=radar.ftuashcahs.xyz
 exec 9>/root/quote-mobile-update.lock
 flock -n 9 || { echo '已有更新任务，停止'; exit 1; }
@@ -38,6 +44,10 @@ du -h "$CAT/latest.json" "$CAT/public.json"
 OLD=$(git rev-parse HEAD)
 NEW=$(git rev-parse --verify "$NEW^{commit}")
 git merge-base --is-ancestor "$OLD" "$NEW" || die '无法快进'
+if (( VPC )); then
+  git merge-base --is-ancestor d853818 "$OLD" || die '请先升级到 V5'
+  git diff --quiet "$OLD" "$NEW" -- collectors/classify.mjs collectors/catalog-policy.mjs collectors/persist.mjs collectors/listing-identity.mjs collectors/catalog-membership.mjs scripts/reclassify-offers-once.mjs || die '分类规则变动，请使用全量分类发布'
+fi
 git merge-base --is-ancestor 007f6d9 "$OLD" || die '当前版本过旧'
 git diff --quiet 007f6d9 "$NEW" -- pnpm-lock.yaml package.json public next.config.ts || die '依赖或静态资源变动，不能只换构建'
 [[ "$APP" == /www/wwwroot/radar.ftuashcahs.xyz && "$APP" != "$LIVE" ]] || die 'Web/Worker 目录与本机部署方式不匹配'
@@ -153,6 +163,9 @@ echo '========== 低内存构建；旧网站继续运行 =========='
  export NEXT_TELEMETRY_DISABLED=1 RADAR_BUILD_HEAP_MB=832 RAYON_NUM_THREADS=1 UV_THREADPOOL_SIZE=2
  export NODE_OPTIONS=--max-semi-space-size=8
  pnpm install --prefer-offline --frozen-lockfile --prod=false
+ if (( VPC )); then
+   node --max-old-space-size=192 scripts/recover-16688.mjs --check
+ fi
  nice -n 10 node scripts/build-server.mjs
 )
 test -s "$B/.next/BUILD_ID"
@@ -160,6 +173,10 @@ test -d "$B/.next/server"
 test -n "$(find "$B/.next/static" -name '*.css' -size +0c -print -quit)"
 NEXT_ID=$(cat "$B/.next/BUILD_ID")
 
+if (( VPC )); then
+echo '========== 3. V5.1 网络修复，保留现有快照 =========='
+regress "$BACK/public.json" before-collect
+else
 echo '========== 3. 逐条重分类，保留原采集时间及链接 =========='
 for n in latest public; do
   tmp="$STAGE/$n.json"
@@ -169,6 +186,7 @@ for n in latest public; do
 done
 echo '========== 4. 公开快照全量回归 =========='
 regress "$STAGE/public.json" before-collect
+fi
 for n in latest public; do
   cmp -s "$CAT/$n.json" "$BACK/$n.json" || die '存在并发写入，取消切换'
 done
@@ -180,7 +198,9 @@ switching=1
 pm2 stop "$WEB"
 mv -T "$LIVE/.next" "$BACK/previous-next"
 mv -T "$B/.next" "$LIVE/.next"
-for n in latest public; do mv -fT "$STAGE/$n.json" "$CAT/$n.json"; done
+if (( !VPC )); then
+  for n in latest public; do mv -fT "$STAGE/$n.json" "$CAT/$n.json"; done
+fi
 pm2 restart "$WEB"
 
 echo '========== 6. 回环验收首页、CSS、分类版本及价格页面 =========='
@@ -210,11 +230,19 @@ git merge --ff-only "$NEW"
 committed=1
 rmdir "$STAGE"
 echo 'CATALOG_V5_SWITCH_SUCCESS'
-echo '========== 8. 全量入队，常驻 Worker 按优先级持续重采 =========='
 SINCE=$(date -u +%Y-%m-%dT%H:%M:%S.000Z)
 echo "$SINCE" > "$BACK/since"
+if (( VPC )); then
+echo '========== 8. 验证 16688 正式店号及库存，分批恢复网络失败店铺 =========='
+node --max-old-space-size=192 scripts/recover-16688.mjs --apply | tee "$BACK/refresh.log"
+grep -q '^VPC_16688_ENABLED ' "$BACK/refresh.log"
+requirement=--require-fresh-16688
+else
+echo '========== 8. 全量入队，常驻 Worker 按优先级持续重采 =========='
 nice -n 10 node --max-old-space-size=192 --max-semi-space-size=4 scripts/refresh-shops.mjs --sync-16688 --enqueue | tee "$BACK/refresh.log"
 grep -q '^REFRESH_ENQUEUED ' "$BACK/refresh.log"
+requirement=--require-fresh
+fi
 pm2 restart "$WORKER"
 sleep 4
 pidof_pm "$WORKER" >/dev/null
@@ -225,7 +253,7 @@ echo "检查进度：cd $APP && node scripts/shop-collection-status.mjs --since=
 valid=0
 for i in {1..18}; do
   sleep 10
-  if stream "$CAT/public.json" --audit --require-fresh "--since=$SINCE" > "$BACK/fresh.log" 2>&1; then
+  if stream "$CAT/public.json" --audit "$requirement" "--since=$SINCE" > "$BACK/fresh.log" 2>&1; then
     valid=1; break
   fi
   grep '^AUDIT_OK' "$BACK/fresh.log" || true
@@ -245,7 +273,16 @@ if(!m.ok || m.isDemo!==false || m.degraded || m.comparisonVersion!==5 || m.produ
 }
 JS
 if (( !valid )); then
+  if (( VPC )); then
+    echo "REFRESH_PARTIAL：尚未看到此次发布后的 16688 新报价，勿重复部署。"
+    exit 2
+  fi
   echo "REFRESH_PARTIAL：暂未同时收到 16688 和联动的有效新报价；请检查 health.json 与 Worker 日志，勿重复部署。"
   exit 2
 fi
-echo 'CATALOG_V5_DEPLOY_SUCCESS'
+pidof_pm "$WORKER" >/dev/null
+if (( VPC )); then
+  echo 'CATALOG_V51_DEPLOY_SUCCESS'
+else
+  echo 'CATALOG_V5_DEPLOY_SUCCESS'
+fi

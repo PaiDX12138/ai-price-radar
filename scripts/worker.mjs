@@ -23,6 +23,7 @@ import { spawn } from "node:child_process";
 import { loadEnvLocal } from "./load-env-local.mjs";
 import { collectByKind } from "../collectors/dispatch.mjs";
 import { sync16688 } from "../collectors/registry16688.mjs";
+import { transport16688 } from "../collectors/network-16688.mjs";
 import { hotShops, boundedMs, closedState, failureKind, refreshInterval, runShopRead } from "../collectors/shop-refresh.mjs";
 import {
   appendCrawlRun,
@@ -247,6 +248,7 @@ function groupKey(shop) {
   const kind = String(shop.collectorKind || shop.kind || "").toLowerCase();
   if (isLiandongTarget(shop)) return "liandong";
   if (platform === "shop16688" || kind === "shop16688") return "shop16688";
+  if (platform === "yunmao" && hostOf(shop.baseUrl)==="catfk.com") return "catfk";
   if (platform === "qxvx") return "qxvx";
   if (platform === "yunmao") return "yunmao";
   // Other shopApi hosts share a modest concurrency bucket (same exit IP concerns).
@@ -327,6 +329,19 @@ async function collectOne(source, opts = {}) {
     });
   }
   return collectByKind(source, { fetchImpl: opts.fetchImpl });
+}
+
+// Count exhausted shop attempts, not individual requests. On an outage
+// postpone the rest of this host, without marking unattempted shops failed.
+const consecutive = new Map();
+export function hostPause(key, result) {
+  if (result.ok || result.withdrawDisplay || !/HTTP 50[234]\b|fetch failed|shop timeout/i.test(result.error || "")) {
+    consecutive.delete(key);
+    return 0;
+  }
+  const n = Math.min(5, (consecutive.get(key) ?? 0) + 1);
+  consecutive.set(key,n);
+  return n < 2 ? 0 : Math.min(30, 5 * 2**(n-2))*60000;
 }
 
 let warming = false;
@@ -579,7 +594,7 @@ export async function runTick(db, pool, opts = {}) {
       finishedAt: new Date().toISOString() });
   }
 
-  async function processShop(source, transport) {
+  async function processShop(source, transport, observe) {
     const old = previousByShop.get(source.id) ?? [];
     const result = await runShopRead(async (fetchImpl, remainingMs) => {
       const collected = await collectOne(source, { fetchImpl });
@@ -588,6 +603,7 @@ export async function runTick(db, pool, opts = {}) {
       }
       return collected;
     }, { transport, budgetMs: SHOP_BUDGET_MS });
+    observe?.(result);
     const finishedAt = new Date().toISOString();
     const withdraw = Boolean(result.withdrawDisplay || closedState(result.displayState));
     const restricted = result.restricted || (!result.ok && (isWafError(result.error) || failureKind(result.error) === "restricted"));
@@ -644,9 +660,9 @@ export async function runTick(db, pool, opts = {}) {
     return retryAfterMs;
   }
 
-  async function safeShop(source, transport) {
+  async function safeShop(source, transport, observe) {
     try {
-      return await processShop(source, transport);
+      return await processShop(source, transport, observe);
     } catch (error) {
       console.error("[worker] shop persistence error", source.id, error.message);
       releaseDeferredShop(db, source.id, WORKER_OWNER);
@@ -658,13 +674,25 @@ export async function runTick(db, pool, opts = {}) {
     await mapPool(shops, concurrency, source => safeShop(source));
   }
 
-  async function run16688(shops) {
+  async function runSharedHost(shops,key) {
     let cooldown = 0;
+    const platform = key==="catfk" ? "yunmao" : "shop16688";
+    const transport = key==="catfk" ? undefined : transport16688();
     for (const source of shops) {
       if (cooldown) defer(source,"platform_cooldown",cooldown);
-      else cooldown = await safeShop(source);
+      else {
+        let outage = 0;
+        const delay = await safeShop(source,transport,result => {
+          outage = hostPause(key,result);
+        });
+        cooldown = Math.max(delay || 0,outage);
+      }
     }
-    if (cooldown) deferShopsOnChannel(db,{channelIndex:0,channelCount:1,platforms:["shop16688"],delayMs:cooldown});
+    if (cooldown) {
+      console.warn("[worker] host cooldown",key,cooldown);
+      deferShopsOnChannel(db,{channelIndex:0,channelCount:1,platforms:[platform],
+        host:key==="catfk" ? "catfk.com" : undefined,delayMs:cooldown});
+    }
   }
 
   async function runLiandongGroup(shops) {
@@ -701,8 +729,8 @@ export async function runTick(db, pool, opts = {}) {
   for (const [key, shops] of groups.entries()) {
     if (key === "liandong") {
       groupJobs.push(runLiandongGroup(shops));
-    } else if (key === "shop16688") {
-      groupJobs.push(run16688(shops));
+    } else if (key === "shop16688" || key === "catfk") {
+      groupJobs.push(runSharedHost(shops,key));
     } else {
       const conc = CONCURRENCY[key] || CONCURRENCY.independent;
       groupJobs.push(runIndependentGroup(shops, conc));

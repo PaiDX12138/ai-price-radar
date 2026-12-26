@@ -11,6 +11,14 @@ Cubence公开基础报价与设置6小时，Logo每日检查，接入同一Worke
 
 CrazyRouter报价/媒体矩阵6小时，活跃型号性能1小时、无流量型号6小时，源7日小时原点持续积累15日；独立队列、租约、时段重算和限流退避见 [CrazyRouter采集运行说明](crazyrouter-collection.md)。
 
+## V5.1 阿里云 VPC 网络修复
+
+仅在已实测阿里云 VPC 内网 DNS 可用的服务器上，给 V5 部署脚本传入第二个参数 `--vpc-16688`。脚本先检查 SS11 别名、正式编号与完整库存；通过后才创建共享的 `data/catalog/.shop16688-aliyun-vpc` 标记。Web 与常驻 Worker 均须从应用根目录启动并共用该目录。仅 16688 的两个 HTTPS 接口使用专用解析器；不修改主机 DNS。取消时将该标记改名，后续请求恢复系统解析。
+
+单独验证：`node scripts/recover-16688.mjs --check`。仅在 Worker 暂停且已有数据库备份时使用 `--apply`：只提前 V5 原始错误为 `fetch failed` 的 16688 退避任务，不更改商品时间、失败计数、停用、休店或冷却状态。无需追加全平台重采。重复收录只表示首页核验通过，实际报价以公开快照为准。
+
+查看 `node scripts/shop-collection-status.mjs` 的 vpc16688、gateway502、networkFailed，以及 `node scripts/stream-catalog.mjs data/catalog/public.json --audit --require-fresh-16688` 的 fresh16688、fresh16688Shops、freshS226314。连续两家出现网络失败或网关错误时，对相应平台主机退避 5 至 30 分钟。云猫 catfk.com 独立处理，不切换 DNS；HTTP 502 不能视作已恢复。
+
 ## 开箱用法（一键）
 
 ```bash

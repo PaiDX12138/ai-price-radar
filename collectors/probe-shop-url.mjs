@@ -718,6 +718,10 @@ export function friendlyHomepageFailure(probe) {
   const err = String(probe?.error || "");
   const hints = Array.isArray(probe?.expectedHints) ? probe.expectedHints : [];
 
+  if (/HTTP (?:502|503|504)/i.test(err)) {
+    return { code:"upstream_unavailable", title:"店铺平台网关暂时异常",
+      detail:"平台未返回可核验的店铺资料，请稍后再试。这不代表店铺不存在。",fieldHint:"平台暂不可用" };
+  }
   if (/HTTP (?:401|403|429|567)|non-json|timeout|aborted|fetch failed/i.test(err)) {
     return { code:"upstream_unavailable", title:"店铺平台暂时无法核验",
       detail:"平台限流、访问受限或连接超时，不代表店铺不存在。请稍后再试。", fieldHint:"平台暂时无法访问" };

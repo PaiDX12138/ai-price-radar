@@ -82,15 +82,20 @@ const {data,count}=await scan(input,output==='--audit'?o=>{
 if (output==='--audit') {
   assert.equal(data.classificationVersion,version);
   assert.deepEqual(data.products,products);
-  let fresh=0,fresh16688=0,freshLiandong=0;
+  let fresh=0,fresh16688=0,freshLiandong=0,fresh16688Shops=0,freshS226314=0;
   for (const s of data.sources) {
     const row=freshBySource.get(s.id);
     if (!row || s.collectStatus==="failed") continue;
     fresh+=row.rows;
-    if(row.linked) fresh16688+=row.rows;
+    if(row.linked) {
+      fresh16688+=row.rows;
+      fresh16688Shops++;
+      if (s.id==="16688-s226314" || s.id==="16688-ss11") freshS226314+=row.rows;
+    }
     if(s.platform==="liandong") freshLiandong+=row.rows;
   }
-  console.log('AUDIT_OK',JSON.stringify({count,seen16688,fresh,fresh16688,freshLiandong,time:data.generatedAt}));
+  console.log('AUDIT_OK',JSON.stringify({count,seen16688,fresh,fresh16688,fresh16688Shops,freshS226314,freshLiandong,time:data.generatedAt}));
+  if (process.argv.includes("--require-fresh-16688")) assert.ok(fresh16688>0,"No fresh 16688 publication");
   if (process.argv.includes("--require-fresh")) {
     assert.ok(fresh16688>0 && freshLiandong>0,"No fresh 16688 or linked-shop publication");
   }
