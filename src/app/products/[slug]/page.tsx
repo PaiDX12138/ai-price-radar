@@ -1,3 +1,4 @@
+import { offerWindow } from "@/lib/catalog/offer-window";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
@@ -56,7 +57,8 @@ async function ProductDetail({ params, searchParams }: PageProps) {
   if (!product) notFound();
 
   const viewer = await getViewerPreferences(`product:${slug}`);
-  const offers = getOffersForProduct(slug);
+  const initialWindow = offerWindow(product, viewer, { q: initialQ, exclude: initialExclude });
+  const offers = initialWindow ? [] : getOffersForProduct(slug);
   const sourcePlatforms = listIntegratedSourcePlatforms();
   const demo = isDemoCatalog();
   const platformLabel = PLATFORM_LABEL[product.platform] ?? product.platform;
@@ -115,6 +117,7 @@ async function ProductDetail({ params, searchParams }: PageProps) {
           product={product}
           initialPreferences={viewer}
           offers={offers}
+          initialWindow={initialWindow}
           sourcePlatforms={sourcePlatforms}
           initialQ={initialQ}
         >

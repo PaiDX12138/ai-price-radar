@@ -1,6 +1,6 @@
 import { execFileSync } from "node:child_process";
 import assert from "node:assert/strict";
-import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { hotShops, nextOpeningCheck, refreshInterval, runShopRead } from "../collectors/shop-refresh.mjs";
@@ -68,15 +68,16 @@ try {
   for (const path of ["collectors", "src/lib/transit"]) {
     cpSync(join(root, path), join(dir, path), { recursive: true, filter: file => !/\.[^\\/.]+$/.test(file) || /\.[mc]js$/i.test(file) });
   }
-  for (const path of ["config/catalog-classification-evidence.json", "scripts/reclassify-offers-once.mjs",
+  for (const path of ["config/collectors.json","config/catalog-classification-evidence.json", "scripts/reclassify-offers-once.mjs",
     "scripts/load-env-local.mjs", "scripts/worker.mjs", "scripts/refresh-shops.mjs", "scripts/shop-collection-status.mjs", "config/sources.16688.json"]) {
     mkdirSync(dirname(join(dir, path)), { recursive: true });
     cpSync(join(root, path), join(dir, path));
   }
-  Object.assign(process.env, { NEXT_PUBLIC_SITE_URL: "", PREWARM_BASE_URL: "", COLLECTOR_PAGE_DELAY_MS: "0", COLLECTOR_LIANDONG_HOST_GAP_MS:"0", COLLECTOR_LIANDONG_SHOP_DELAY_MS:"0",
+  Object.assign(process.env, { NEXT_PUBLIC_SITE_URL: "", PREWARM_BASE_URL: "", COLLECTOR_PAGE_DELAY_MS: "0", COLLECTOR_LIANDONG_HOST_GAP_MS:process.argv.includes("--paced")?"1000":"0", COLLECTOR_LIANDONG_SHOP_DELAY_MS:"0",
     COLLECTOR_SHOP_DELAY_MS: "0", WORKER_CLAIM_LIMIT: "64" });
   const load = path => import(pathToFileURL(join(dir, path)).href);
-  const { runTick, startCatalogPublisher } = await load("scripts/worker.mjs");
+  process.chdir(dir);
+  const { runTick, startCatalogPublisher,closeMarketPublisher } = await load("scripts/worker.mjs");
   const { insertShop, openShopsDb, getShop, claimShopById, completeShopCollect } = await load("collectors/shops-db.mjs");
   db = openShopsDb(":memory:");
   const insert = (id, platform = "yunmao") => insertShop(db, {
@@ -266,10 +267,52 @@ try {
   const final=snapshot();
   for (const id of ["liveA","liveB","healthy"]) assert.equal(final.offers.filter(o=>o.sourceId===id).length,1);
   assert.equal(final.stats.sourcesSuccess,2);
+  const {openMarket,writer,meta,inventory}=await load("collectors/catalog-db.mjs");
+  const file=join(dir,"data/catalog/market-v57.sqlite");
+  const market=openMarket(file,true);
+  const sink=writer(market);
+  const {offers:priorRows,sources:priorSources,...header}=final;
+  for(const s of priorSources)sink.source(s);
+  for(const o of priorRows)sink.write(o);
+  meta(market,"header",header);
+  meta(market,"ready",true);
+  market.close();
+  writeFileSync(join(dir,"data/catalog/.use-v57"),"57");
+  startCatalogPublisher(db);
+  try{
+    addLink("liveC","live-c.invalid");
+    const wave=await runTick(db,livePool,{shopId:"liveC"});
+    assert.equal(wave.success,1);
+    const view=openMarket(file);
+    try{
+      for(const sid of ["liveA","liveB","liveC"])assert.equal(inventory(view,sid).length,1);
+      assert.deepEqual(snapshot(),final,"SQLite must not overwrite frozen rollback JSON");
+    }finally{view.close()}
+    console.log("PASS SQLite worker and frozen JSON");
+    if(process.argv.includes("--paced")){
+      addLink("slotA","wzyp.cn");addLink("slotB","wzyp.cn");
+      const starts=[];
+      const mock=globalThis.fetch;
+      let active=0,peak=0;
+      globalThis.fetch=async(url,init)=>{
+        starts.push(performance.now());
+        peak=Math.max(peak,++active);
+        if(url.endsWith("/info"))await new Promise(done=>setTimeout(done,1300));
+        active--;
+        return mock(url,init);
+      };
+      const batch=await runTick(db,livePool,{shopIds:["slotA","slotB"]});
+      assert.equal(batch.success,2);
+      assert.equal(peak,2);
+      for(let i=1;i<starts.length;i++)assert.ok(starts[i]-starts[i-1]>=950);
+      console.log("PASS two linked shelves, shared start clock",starts.map(t=>Math.round(t-starts[0])));
+    }
+  }finally{closeMarketPublisher()}
   console.log("PASS resident coalesced publication and multi-lane preservation");
   console.log("PASS linked shop isolation: 522, HTML, 403, same-host Retry-After, cross-host progress");
   console.log("shop refresh OK: idempotent 16688 sync, disabled preservation, worker, public snapshot");
 } finally {
+  process.chdir(root);
   globalThis.fetch = fetchBefore;
   db?.close();
   if (dirname(dir) === root && dir.startsWith(join(root, ".test-refresh-"))) rmSync(dir, { recursive: true, force: true });

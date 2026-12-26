@@ -7,9 +7,10 @@ import { canSetPrice, cheapest, formatCny, isOfferLive, isOfferStale, OFFER_REMI
 import type { Product, OfferWithSource } from "@/lib/catalog/types";
 import { cn } from "@/lib/utils";
 
-export function OfferHeading({ product, offers, children, demo }: {
+export function OfferHeading({ product, offers, children, demo, totals }: {
   product: Product;
   offers: OfferWithSource[];
+  totals?: { live: number; total: number };
   children: ReactNode;
   demo: boolean;
 }) {
@@ -36,7 +37,7 @@ export function OfferHeading({ product, offers, children, demo }: {
               {product.name}
             </h1>
             <span className="shrink-0 text-[11px] tabular-nums text-muted-foreground">
-              有货 {live.length} / 渠道 {offers.length}
+              有货 {totals?.live ?? live.length} / 渠道 {totals?.total ?? offers.length}
             </span>
           </div>
           <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">

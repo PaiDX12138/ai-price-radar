@@ -5,10 +5,13 @@ import {loadEnvLocal} from "./load-env-local.mjs";
 import {resolveShopsDbPath} from "../collectors/shops-db.mjs";
 import {shopEvidence,itemEvidence} from "../collectors/coverage.mjs";
 import {scan} from "../collectors/catalog-scan.mjs";
+import {scanMarket} from "../collectors/scan-market.mjs";
+import {enabled57,path57} from "../collectors/catalog-db.mjs";
 loadEnvLocal();
 const now=Date.now(), byShop=new Map(), items={}, pending={}, platforms={}, causes={};
 function add(obj,key){obj[key]=(obj[key]||0)+1;}
-const {data,count}=await scan("data/catalog/latest.json",o=>{
+const walk=enabled57()?visit=>scanMarket(path57(),false,visit):visit=>scan("data/catalog/latest.json",visit);
+const {data,count}=await walk(o=>{
   if (!byShop.has(o.sourceId)) byShop.set(o.sourceId,{rows:0,recent:0,explicit:0,absent:0,pending:0});
   const entry=byShop.get(o.sourceId), label=itemEvidence(o,now);
   entry.rows++;add(entry,label);add(items,label);

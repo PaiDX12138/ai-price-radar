@@ -66,7 +66,7 @@ try {
   // Run read-side queries without the Next runtime or touching real catalog files.
   for (const [name, path] of [["format", "../src/lib/catalog/format.ts"], ["queries", "../src/lib/catalog/queries.ts"],
     ["store", "../src/lib/catalog/store.ts"], ["demo", "../src/data/demo/catalog.ts"]]) {
-    const text = readFileSync(new URL(path, import.meta.url), "utf8").replaceAll("@/data/demo/catalog", "./demo.mjs")
+    const text = readFileSync(new URL(path, import.meta.url), "utf8").replace('"better-sqlite3"',JSON.stringify(import.meta.resolve("better-sqlite3"))).replaceAll("@/data/demo/catalog", "./demo.mjs")
       .replace(/@\/lib\/catalog\/([^"\n]+)/g, "./$1.mjs");
     writeFileSync(join(dir, name + ".mjs"), ts.transpileModule(text, { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ES2022 } }).outputText);
   }

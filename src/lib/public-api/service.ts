@@ -5,7 +5,7 @@ import { loadOfficialSnapshot } from "@/lib/official/snapshot";
 import { loadTransitSnapshot } from "@/lib/transit/snapshot";
 import { loadEmailPlatformsSnapshot } from "@/lib/email-platforms/snapshot";
 import { loadSmsPlatformsSnapshot } from "@/lib/sms-platforms/snapshot";
-import { catalogData, offerRows } from "./catalog";
+import { catalogData, catalogPage, offerRows } from "./catalog";
 import { officialData, platformData } from "./official";
 import { transitData } from "./transit";
 import { ApiError, rows, type Params } from "./schema";
@@ -92,7 +92,8 @@ export function execute(e: Endpoint, p: Params) {
     cache.delete(cacheKey);
     cacheBytes -= hit.body.length * 2;
   }
-  const raw =
+  const window=section===1?catalogPage(key,p):null;
+  const raw = window?.items ?? (
     key === "status"
       ? deps
       : key === "overview"
@@ -103,15 +104,15 @@ export function execute(e: Endpoint, p: Params) {
             ? transitData(key, p)
             : section === 4
               ? platformData(key, p)
-              : catalogData(key, p);
+              : catalogData(key, p));
   const schema = rows.get(key)!;
   let data: unknown, pagination;
   if (Array.isArray(raw)) {
     const page = Number(p.page ?? 1),
       limit = Number(p.limit ?? 20),
-      total = raw.length,
+      total = window?.total ?? raw.length,
       totalPages = Math.ceil(total / limit);
-    const part = raw.slice((page - 1) * limit, page * limit);
+    const part = window?.items ?? raw.slice((page - 1) * limit, page * limit);
     const items = ["shopOffers", "productOffers", "search"].includes(key) ? offerRows(part as Offer[]) : part;
     data = items.map((item) => schema.parse(item));
     pagination = { page, limit, total, totalPages, hasNext: page < totalPages };

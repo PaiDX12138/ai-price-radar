@@ -17,7 +17,10 @@ const candidates = output==="--audit" ? (await import("../collectors/shop-refres
 const cutoff=process.argv.find(a=>a.startsWith("--since="))?.slice(8);
 const since=cutoff ? Date.parse(cutoff) : 0;
 assert.ok(Number.isFinite(since));
-const {data,count}=await scan(input,output==='--audit'?o=>{
+const walk=input.endsWith(".sqlite")&&output==="--audit"
+  ?async(path,visit)=>(await import("../collectors/scan-market.mjs")).scanMarket(path,true,visit)
+  :scan;
+const {data,count}=await walk(input,output==='--audit'?o=>{
   assert.ok(o.comparison?.version===5 && o.comparison.slug===o.productSlug && units.has(o.productSlug)
     && o.comparison.unit===units.get(o.productSlug) && !!o.warranty===(o.comparison.warranty.kind==='long')
     && (o.comparison.status==='eligible')===!o.comparison.reasons.length);

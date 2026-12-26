@@ -1,3 +1,4 @@
+import Database from "better-sqlite3";
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import type { Offer, Product, Source } from "@/lib/catalog/types";
@@ -22,6 +23,8 @@ export type CatalogSnapshot = {
 };
 
 export type CatalogLoadResult = {
+  market?: Database.Database;
+  offerCount?: number;
   snapshot: CatalogSnapshot;
   /** True when serving last-good after a bad/missing disk read. */
   degraded: boolean;
@@ -97,6 +100,7 @@ export function loadPersistedCatalogEntry(): CatalogLoadResult | null {
   const ttlSeconds = getCatalogCacheTtlSeconds();
   const now = catalogNowMs();
 
+  if (existsSync(resolvePath("data/catalog/.use-v57"))) return readMarket(ttlSeconds);
   const paths = candidatePaths().filter((path) => existsSync(path));
   const primaryPath = paths[0] || memory?.path || "";
   let diskMtimeMs = 0;
@@ -191,5 +195,43 @@ export function persistedCatalogPath(): string {
 
 /** Test helper: clear process memory (not for production pages). */
 export function resetCatalogMemoryCache(): void {
+  marketCache = null;
+  reader?.close();
+  reader = undefined;
   memory = null;
+}
+
+let reader: Database.Database | undefined;
+let marketCache: CatalogLoadResult | null = null;
+let generation = "";
+// Never fall back to the pre-migration JSON after cutover: it no longer
+// receives observations. Missing or corrupt DB must fail closed.
+function readMarket(ttlSeconds: number): CatalogLoadResult {
+  const path = resolvePath("data/catalog/market-v57.sqlite");
+  if (!reader || reader.name !== path) {
+    reader?.close();
+    const db = new Database(path, { readonly:true, fileMustExist:true, timeout:2000 });
+    db.exec("PRAGMA query_only=ON; PRAGMA cache_size=-4096; PRAGMA temp_store=FILE");
+    if (db.pragma("user_version",{simple:true})!==57 ||
+        !db.prepare("SELECT 1 FROM meta WHERE key='ready' AND value='true'").get()) {
+      db.close();
+      throw Error("Incomplete V5.7 catalog");
+    }
+    reader=db;
+    marketCache=null;
+  }
+  const db=reader;
+  const rev=String(db.pragma("data_version",{simple:true}));
+  if (marketCache && rev===generation) return {...marketCache,cacheHit:true};
+  const entry=db.transaction(()=>{
+    const header=JSON.parse(db.prepare("SELECT value FROM meta WHERE key='header'").pluck().get() as string);
+    const sources = (db.prepare("SELECT body FROM sources ORDER BY rowid").pluck().all() as string[]).map(s=>JSON.parse(s));
+    const offerCount=db.prepare("SELECT count(*) FROM cards WHERE hidden=0 AND seen>=?").pluck()
+      .get(Date.parse(header.generatedAt)-86400000) as number;
+    return {snapshot:{...header,sources,offers:[],isDemo:false},market:db,offerCount,
+      degraded:false,cacheHit:false,path,ttlSeconds};
+  })();
+  generation=rev;
+  marketCache=entry;
+  return entry;
 }

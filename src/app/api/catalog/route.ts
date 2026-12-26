@@ -67,7 +67,8 @@ function summary() {
       sMaxAge,
       cacheHit: entry.cacheHit,
       productCount: entry.snapshot.products.length,
-      offerCount: entry.snapshot.offers.length,
+      storage: entry.market ? "sqlite" : "json",
+      offerCount: entry.offerCount ?? entry.snapshot.offers.length,
       stats: entry.snapshot.stats ? {
         sourcesAttempted: entry.snapshot.stats.sourcesAttempted,
         sourcesSuccess: entry.snapshot.stats.sourcesSuccess,

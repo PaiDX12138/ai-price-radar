@@ -6,6 +6,8 @@ import {pathToFileURL} from "node:url";
 import {resolve} from "node:path";
 import Database from "better-sqlite3";
 import {scan} from "../collectors/catalog-scan.mjs";
+import {feedRequest,recoverDue,repairAdapters} from "../collectors/recovery-v57.mjs";
+import {enabled57,openMarket,sourceRows} from "../collectors/catalog-db.mjs";
 import {numberOf} from "../collectors/registry16688.mjs";
 import {insertShop,resolveShopsDbPath} from "../collectors/shops-db.mjs";
 import {collectByKind} from "../collectors/dispatch.mjs";
@@ -114,7 +116,7 @@ export async function reconcile(db,entries,{apply=false,collect=collectByKind,li
 }
 
 async function readFeed(url){
-  const res=await fetch(url,{redirect:"error",signal:AbortSignal.timeout(12000)});
+  const res=await feedRequest(url);
   if(!res.ok)throw Error("feed unavailable");
   const chunks=[];let bytes=0;
   for await(const part of res.body){
@@ -129,7 +131,11 @@ if(process.argv[1] && pathToFileURL(resolve(process.argv[1])).href===import.meta
   if(process.platform!=="linux"||realpathSync(process.cwd())!=="/www/wwwroot/radar.ftuashcahs.xyz")
     throw Error("Production CLI only");
   loadEnvLocal();
-  const {data}=await scan("data/catalog/latest.json");
+  let data;
+  if(enabled57()){
+    const market=openMarket();
+    try{data={sources:sourceRows(market)}}finally{market.close()}
+  }else ({data}=await scan("data/catalog/latest.json"));
   let feed;
   try{
     const index=await readFeed("https://data.priceai.cc/latest.json");
@@ -138,10 +144,14 @@ if(process.argv[1] && pathToFileURL(resolve(process.argv[1])).href===import.meta
     if(snapshot.stale || !Array.isArray(snapshot.products)||!snapshot.snapshot_id ||
       snapshot.snapshot_id!==index.snapshot_id || !(Math.abs(Date.now()-Date.parse(snapshot.generated_at))<86400000))throw Error();
     feed=snapshot;
-  }catch{console.warn("FEED_UNAVAILABLE 仅复核线上快照，未认定来源消失")}
+  }catch(e){console.warn("FEED_UNAVAILABLE",e.cause?.code||e.name,"仅复核本站数据，未认定来源消失")}
   const db=new Database(resolveShopsDbPath(),{readonly:!apply,fileMustExist:true,timeout:5000});
   try{
     const result=await reconcile(db,nominations(data.sources,feed),{apply});
+    if(apply&&enabled57()){
+      result.stats.recoveryQueued=recoverDue(db);
+      Object.assign(result.stats,await repairAdapters(db,collectByKind));
+    }
     console.log("RECONCILE",JSON.stringify({feed:!!feed,...result.stats}));
     const dest=process.argv.find(x=>x.startsWith("--out="))?.slice(6);
     if(dest)writeFileSync(dest,JSON.stringify({...result,feedAvailable:!!feed}),{flag:"wx",mode:0o600});

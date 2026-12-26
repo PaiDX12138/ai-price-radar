@@ -51,7 +51,9 @@ function resolveSourcePlatformId(platform: string | undefined, host?: string): S
   return "public";
 }
 
+type Market = NonNullable<NonNullable<ReturnType<typeof loadPersistedCatalogEntry>>["market"]>;
 type CatalogBundle = {
+  market?: Market;
   sources: Source[];
   products: Product[];
   offers: Offer[];
@@ -98,6 +100,15 @@ function holdPriceOutliers(bundle: CatalogBundle) {
     shops.set(o.sourceId, Math.min(shops.get(o.sourceId) ?? Infinity, o.price));
     samples.set(o.productSlug, shops);
   }
+  const floors = priceFloors(samples,candidates);
+  for (const o of candidates) excludeOutlier(o, floors.get(o.productSlug)??0);
+}
+
+function excludeOutlier(o: Offer, floor: number){
+  if(o.comparison && o.price<floor) o.comparison={...o.comparison,status:"excluded",reasons:["异常低于同组店铺中位价，待复核"]};
+}
+type Vote=Pick<Offer,"productSlug"|"sourceId"|"price"|"sourceTitle">;
+function priceFloors(samples: Map<string,Map<string,number>>,candidates: Vote[]){
   const corroborated = new Map<string, number>();
   const thresholds = new Map<string, number>();
   for (const [slug, shops] of samples) {
@@ -128,11 +139,8 @@ function holdPriceOutliers(bundle: CatalogBundle) {
     // quote must not replace the market floor. Never use the monthly median.
     thresholds.set(slug, prices[Math.floor((prices.length - 1) / 2)] * (slug === "chatgpt-plus" ? 0.35 : 0.2));
   }
-  for (const o of candidates) {
-    if (o.comparison && o.price < Math.min(thresholds.get(o.productSlug) ?? 0, corroborated.get(o.productSlug) ?? Infinity)) {
-      o.comparison = { ...o.comparison, status: "excluded", reasons: ["异常低于同组店铺中位价，待复核"] };
-    }
-  }
+  for(const [slug,value] of thresholds) thresholds.set(slug,Math.min(value,corroborated.get(slug)??Infinity));
+  return thresholds;
 }
 
 /** 旧 slug 兼容（Grok 改名 / Kiro 拆档） */
@@ -172,6 +180,7 @@ function resolveCatalog(): CatalogBundle {
     const slugs = new Set(products.map(product => product.slug));
     let expires = Infinity;
     const bundle: CatalogBundle = {
+      market:entry.market,
       sources: entry.snapshot.sources.map(({ id, name, platform, collectorKind, host, listedAt, collectStatus }) =>
         ({ id, name, platform, collectorKind, host, listedAt, collectStatus })),
       products,
@@ -195,7 +204,8 @@ function resolveCatalog(): CatalogBundle {
       mode: entry.snapshot.mode,
       degraded: entry.degraded,
     };
-    holdPriceOutliers(bundle);
+    if(entry.market) expires=now+5000;
+    else holdPriceOutliers(bundle);
     cached = { snapshot: entry.snapshot, bundle, expires };
     return bundle;
   }
@@ -212,6 +222,7 @@ function resolveCatalog(): CatalogBundle {
 
 function buildIndex(catalog: CatalogBundle) {
   const sources = new Map(catalog.sources.map(s => [s.id, s]));
+  if(catalog.market) return databaseIndex(catalog,sources,catalog.market);
   const bySlug = new Map<string, Offer[]>();
   const byId = new Map<string, Offer>();
   for (const offer of catalog.offers) {
@@ -644,6 +655,24 @@ export function filterProductSummaries(
     const meta = productText(product);
     if (excluded(meta)) continue;
     const metaHit = !needle || meta.includes(needle);
+    if(catalog.market){
+      // Scan only the selected category's narrow projection, even for
+      // inverse search. Price floors always use the full market first.
+      let removed=false;
+      const summarize=(match:boolean)=>marketSummary(product,catalog,catalog.market!,sources,(r)=>{
+        if(opts.blocked?.has(r.sid))return false;
+        if(!needle&&!opts.exclude?.length)return true;
+        const s=sources.get(r.sid);
+        const text=[r.title,...JSON.parse(r.tags),s?.name,s?.host].join("\n").toLowerCase();
+        if(excluded(text)){removed=true;return false}
+        return !match||!needle||text.includes(needle);
+      });
+      let result=summarize(true);
+      if(!result.channelCount&&!metaHit)continue;
+      if(!result.channelCount&&needle)result=summarize(false);
+      if(result.channelCount||!removed)out.push(result);
+      continue;
+    }
     const productOffers: Offer[] = [];
     const matchedOffers: Offer[] = [];
     let removed = false;
@@ -719,6 +748,7 @@ export function summarizeProduct(
   offersOverride?: Offer[],
 ): ProductSummary {
   const { bySlug, sources } = indexOf(catalog);
+  if(catalog.market && !offersOverride)return marketSummary(product,catalog,catalog.market,sources);
   const offers = offersOverride ?? bySlug.get(product.slug) ?? [];
   const unconfirmed = (offer: Offer) => !catalog.isDemo && (!isOfferLive(offer) || sources.get(offer.sourceId)?.collectStatus === "failed");
   const confirmed = offers.filter((offer) => !unconfirmed(offer));
@@ -763,4 +793,115 @@ export function summarizeProduct(
     lowestSourceHost: lowestSource?.host ?? null,
     updatedAt,
   };
+}
+
+type Card = {rid:number;sid:string;seen:number;captured:string;standard:number;stocked:number;
+  price:number;warranty:number;monthly:number;pending:number;status:string;title:string;url:string};
+const marketMemo = new WeakMap<CatalogBundle,Map<string,{floor:number;summary?:ProductSummary;until:number}>>();
+function marketInfo(catalog:CatalogBundle,db:Market,slug:string,now:number) {
+  let entries=marketMemo.get(catalog);
+  if(!entries)marketMemo.set(catalog,entries=new Map());
+  const cached=entries.get(slug);
+  if(cached&&cached.until>now)return cached;
+  const shops=new Map<string,number>(),votes:Vote[]=[];
+  let until=Infinity;
+  const rows=db.prepare(`SELECT c.sid,c.price,c.seen,CASE WHEN c.slug='chatgpt-plus' THEN c.title ELSE '' END title
+    FROM cards c JOIN sources s USING(sid) WHERE c.slug=? AND c.hidden=0 AND c.pending=0
+    AND c.standard=1 AND c.stocked=1 AND s.failed=0 AND c.seen>=? ORDER BY c.rid`);
+  for(const r of rows.iterate(slug,now-OFFER_VISIBLE_MS) as Iterable<Card>){
+    if(r.seen>now){until=Math.min(until,r.seen);continue}
+    until=Math.min(until,r.seen+OFFER_VISIBLE_MS+1);
+    shops.set(r.sid,Math.min(shops.get(r.sid)??Infinity,r.price));
+    if(slug==="chatgpt-plus")votes.push({productSlug:slug,sourceId:r.sid,sourceTitle:r.title,price:r.price});
+  }
+  const floor=priceFloors(new Map([[slug,shops]]),votes).get(slug)??0;
+  const info:{floor:number;summary?:ProductSummary;until:number}={floor,until};
+  entries.set(slug,info);
+  return info;
+}
+
+// Board aggregates read only narrow, indexed fields. Do not materialize
+// raw inventory, per-item comparison objects, URLs or seller metadata.
+function marketSummary(p:Product,catalog:CatalogBundle,db:Market,sources:Map<string,Source>,
+  include?:(row:Card & {tags:string})=>boolean):ProductSummary {
+  const now=Date.now(),info=marketInfo(catalog,db,p.slug,now);
+  if(!include&&info.summary)return info.summary;
+  let inStockCount=0,outStockCount=0,channelCount=0,updatedAt:string|null=null;
+  const winners:(Card|undefined)[]=[];
+  const availability:ProductSummary["warrantyAvailability"][]=["unavailable","unavailable"];
+  function vote(i:number,r:Card){
+    const prior=winners[i];
+    if(!prior||prior.price>r.price||prior.price===r.price&&prior.seen<r.seen)winners[i]=r;
+  }
+  const q=db.prepare(`SELECT rid,sid,seen,captured,standard,stocked,price,warranty,monthly,pending,status${include?",title,tags":""}
+    FROM cards WHERE slug=? AND hidden=0 AND seen>=? ORDER BY rid`);
+  for(const r of q.iterate(p.slug,now-OFFER_VISIBLE_MS) as Iterable<Card & {tags:string}>){
+    if(include&&!include(r))continue;
+    channelCount++;
+    if(!updatedAt||r.captured>updatedAt)updatedAt=r.captured;
+    const age=now-r.seen;
+    const source=sources.get(r.sid);
+    const confirmed=!r.pending&&age>=0&&age<OFFER_PRICE_MAX_AGE_MS&&source?.collectStatus!=="failed";
+    info.until=Math.min(info.until,r.seen+(age<0?0:age<OFFER_REMINDER_MS?OFFER_REMINDER_MS:
+      age<OFFER_PRICE_MAX_AGE_MS?OFFER_PRICE_MAX_AGE_MS:OFFER_VISIBLE_MS+1));
+    if(confirmed){if(r.status==="out_of_stock")outStockCount++;else inStockCount++}
+    if(!r.standard || (source && source.collectStatus!=="failed" && r.stocked && !r.pending && age>=0 && r.price<info.floor))continue;
+    const w=r.warranty;
+    if(confirmed&&r.stocked&&source){
+      vote(w,r);vote(2,r);if(r.monthly)vote(3,r);
+      availability[w]="in_stock";
+    }else if(availability[w]!=="in_stock"){
+      if(!confirmed)availability[w]="unconfirmed";
+      else if(r.status==="out_of_stock"&&availability[w]!=="unconfirmed")availability[w]="out_of_stock";
+      else if(availability[w]==="unavailable")availability[w]="unconfirmed";
+    }
+  }
+  const [short,long,lowest,monthly]=winners;
+  const needs=(r?:Card)=>!!r&&now-r.seen>=OFFER_REMINDER_MS;
+  const source=lowest?sources.get(lowest.sid):null;
+  const detail=lowest?db.prepare("SELECT title,url FROM cards WHERE rid=?").get(lowest.rid) as Card:null;
+  const result={...p,inStockCount,outStockCount,channelCount,updatedAt,
+    lowestPrice:lowest?.price??null,nonWarrantyLowestPrice:short?.price??null,warrantyLowestPrice:long?.price??null,
+    monthlyExclusiveLowestPrice:monthly?.price??null,lowestNeedsUpdate:needs(lowest),nonWarrantyNeedsUpdate:needs(short),
+    warrantyNeedsUpdate:needs(long),nonWarrantyAvailability:availability[0],warrantyAvailability:availability[1],
+    lowestSourceName:source?.name??null,lowestSourceTitle:detail?.title??null,lowestSourceUrl:detail?.url??null,
+    lowestSourcePlatform:source?.platform??null,lowestSourceHost:source?.host??null};
+  if(!include)info.summary=result;
+  return result;
+}
+
+function databaseIndex(catalog:CatalogBundle,sources:Map<string,Source>,db:Market){
+  const base=`SELECT r.body FROM cards c JOIN raw r USING(rid) WHERE hidden=0 AND seen>=? AND `;
+  const bySlug=db.prepare(base+"slug=? ORDER BY rid").pluck();
+  const byId=db.prepare(base+"oid=? ORDER BY rid DESC LIMIT 1").pluck();
+  const byShop=db.prepare(base+"sid=? ORDER BY rid").pluck();
+  function decode(body:string,now:number){
+    const {id,sourceId,productSlug,sourceTitle,price,listedPrice,status,stockCount,stockLabel,url,tags,
+      capturedAt,collectorKind,lastSeenAt,lifecycle,lifecycleReason,warranty,comparison}=JSON.parse(body) as Offer;
+    const o:Offer={id,sourceId,productSlug,sourceTitle,price,listedPrice,status,stockCount,stockLabel,url,tags,
+      capturedAt,collectorKind,lastSeenAt,lifecycle,lifecycleReason,warranty,comparison};
+    const s=sources.get(sourceId);
+    if(s&&s.collectStatus!=="failed"&&lifecycle!=="pending"&&Date.parse(lastSeenAt||capturedAt)<=now&&
+        isStandardOffer(o,productSlug)&&hasStock(o))excludeOutlier(o,marketInfo(catalog,db,productSlug,now).floor);
+    return o;
+  }
+  function read(q:ReturnType<typeof bySlug.pluck>,key:string){
+    const now=Date.now();
+    return Array.from(q.iterate(now-OFFER_VISIBLE_MS,key) as Iterable<string>,body=>decode(body,now));
+  }
+  const groups={get:(slug:string)=>read(bySlug,slug)};
+  const single=db.prepare("SELECT body FROM raw WHERE rid=?").pluck();
+  return {sources,bySlug:groups,byShop:(sid:string)=>read(byShop,sid),market:db,
+    readRow:(rid:number,now:number)=>decode(single.get(rid) as string,now),
+    byId:{
+      get(id:string){const now=Date.now(),row=byId.get(now-OFFER_VISIBLE_MS,id);return row?decode(row as string,now):undefined},
+      get size(){return db.prepare("SELECT COUNT(*) FROM cards WHERE hidden=0 AND seen>=?").pluck().get(Date.now()-OFFER_VISIBLE_MS) as number},
+      *values(){for(const p of catalog.products)yield* groups.get(p.slug)}
+    }
+  };
+}
+
+export function marketFloor(slug:string,now:number){
+  const catalog=resolveCatalog();
+  return catalog.market?marketInfo(catalog,catalog.market,slug,now).floor:0;
 }

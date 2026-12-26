@@ -1,5 +1,6 @@
 import {
   catalogIndex,
+  marketFloor,
   filterProductSummaries,
   getPlatformTabs,
   getProduct,
@@ -9,7 +10,7 @@ import {
   summarizeProduct,
 } from "@/lib/catalog/queries";
 import type { Offer, ProductSummary, Source } from "@/lib/catalog/types";
-import { canSetPrice, isOfferLive, isOfferStale, comparePrice } from "@/lib/catalog/format";
+import { canSetPrice, isOfferLive, isOfferStale, comparePrice, OFFER_VISIBLE_MS, OFFER_PRICE_MAX_AGE_MS } from "@/lib/catalog/format";
 import { getOfficialLowestQuoteBySlug } from "@/lib/official/queries";
 import { contains, found, numberOrder, publicUrl, type Params } from "./schema";
 
@@ -98,8 +99,16 @@ export function catalogData(key: string, p: Params) {
     case "shops":
     case "latest":
     case "shop": {
-      const groups = byShop(idx);
-      const toShop = (s: Source) => shop(s, groups.get(s.id) ?? []);
+      const groups = "market" in idx ? null : byShop(idx);
+      const counts=new Map<string,{sid:string;offerCount:number;productCount:number;updatedAt:string}>();
+      if("market" in idx){
+        const q=idx.market.prepare("SELECT sid,count(*) offerCount,count(distinct slug) productCount,max(captured) updatedAt FROM cards WHERE hidden=0 AND seen>=? GROUP BY sid");
+        for(const r of q.iterate(Date.now()-OFFER_VISIBLE_MS) as Iterable<{sid:string;offerCount:number;productCount:number;updatedAt:string}>)counts.set(r.sid,r);
+      }
+      const toShop = (s: Source) => {
+        const row=shop(s,groups?.get(s.id)??[]),n=counts.get(s.id);
+        return n?{...row,offerCount:n.offerCount,productCount:n.productCount,updatedAt:n.updatedAt}:row;
+      };
       if (key === "shop") return toShop(found(idx.sources.get(p.shopId)));
       return sources
         .filter(
@@ -112,7 +121,13 @@ export function catalogData(key: string, p: Params) {
         .sort((a, b) => (p.sort === "offers_desc" ? b.offerCount - a.offerCount : desc(a.listedAt, b.listedAt)));
     }
     case "products": {
+      const counts=new Map<string,number>();
+      if("market" in idx&&!p.q){
+        const q=idx.market.prepare("SELECT slug,count(distinct sid) n FROM cards WHERE hidden=0 AND seen>=? GROUP BY slug");
+        for(const row of q.iterate(Date.now()-OFFER_VISIBLE_MS) as Iterable<{slug:string;n:number}>)counts.set(row.slug,row.n);
+      }
       const rows = filterProductSummaries(platform, { type: p.type, q: p.q }).map((v) => {
+        if("market" in idx&&!p.q)return {...summary(v,[]),shopCount:counts.get(v.slug)??0};
         const offers = idx.bySlug.get(v.slug) ?? [];
         if (!p.q || offers.length === v.channelCount) return summary(v, offers);
         const matches = offers.filter((o) => {
@@ -148,7 +163,7 @@ export function catalogData(key: string, p: Params) {
   if (p.shopId) found(idx.sources.get(p.shopId));
   if (p.slug) found(productOf.get(p.slug));
   const all = p.shopId
-    ? (byShop(idx).get(p.shopId) ?? [])
+    ? ("byShop" in idx?idx.byShop(p.shopId):byShop(idx).get(p.shopId) ?? [])
     : p.slug
       ? (idx.bySlug.get(p.slug) ?? [])
       : [...idx.byId.values()];
@@ -218,4 +233,48 @@ export function offerRows(rows: Offer[]) {
       updatedAt: o.lastSeenAt ?? o.capturedAt,
     };
   });
+}
+
+// SQLite performs the global search, ordering and pagination. Do not retain
+// a second all-shop index or hydrate every match to return a single API page.
+export function catalogPage(key:string,p:Params){
+  if(!["search","productOffers","shopOffers"].includes(key))return null;
+  const idx=catalogIndex();
+  if(!("market" in idx))return null;
+  const db=idx.market;
+  const products=listProducts();
+  if(p.shopId)found(idx.sources.get(p.shopId));
+  if(p.slug)found(products.find(x=>x.slug===p.slug));
+  return db.transaction(()=>{
+    const now=Date.now(),args:(string|number)[]=[now-OFFER_VISIBLE_MS];
+    const where=["c.hidden=0","c.seen>=?"];
+    function add(expr:string,val:string|number){where.push(expr);args.push(val)}
+    if(p.slug)add("c.slug=?",p.slug);
+    if(p.shopId)add("c.sid=?",p.shopId);
+    if(p.warranty)add("c.warranty=?",Number(p.warranty==="true"));
+    if(p.minPrice)add("c.price>=?",Number(p.minPrice));
+    if(p.maxPrice)add("c.price<=?",Number(p.maxPrice));
+    if(p.platform)add("c.slug IN (SELECT value FROM json_each(?))",JSON.stringify(products.filter(x=>x.platform===p.platform).map(x=>x.slug)));
+    if(p.shopPlatform)add("c.sid IN (SELECT value FROM json_each(?))",JSON.stringify([...idx.sources.values()].filter(s=>s.platform===p.shopPlatform).map(s=>s.id)));
+    if(p.q){
+      const names=new Map(products.map(x=>[x.slug,x.name]));
+      db.function("market_matches",(slug:string,title:string,sid:string,term:string)=>
+        +contains([names.get(slug),title,idx.sources.get(sid)?.name].join(" "),term));
+      add("market_matches(c.slug,c.title,c.sid,?)",p.q);
+    }
+    const live="(s.failed=0 AND c.pending=0 AND c.seen>"+(now-OFFER_PRICE_MAX_AGE_MS)+" AND c.seen<="+now+")";
+    if(p.stock)add("CASE WHEN "+live+" THEN c.status ELSE 'unconfirmed' END=?",p.stock);
+    const base=" FROM cards c JOIN sources s USING(sid) WHERE "+where.join(" AND ");
+    const total=db.prepare("SELECT count(*)"+base).pluck().get(...args) as number;
+    let order=p.sort==="stock_desc"?"(SELECT json_extract(body,'$.stockCount') FROM raw WHERE rid=c.rid) DESC":
+      p.sort==="updated_desc"?"c.captured DESC":p.sort==="price_desc"?"c.price DESC":"c.price";
+    if(!p.sort){
+      const floors=Object.fromEntries(products.filter(x=>!p.slug||x.slug===p.slug).map(x=>[x.slug,marketFloor(x.slug,now)]));
+      args.push(JSON.stringify(floors));
+      order="CASE WHEN NOT "+live+" THEN 3 WHEN c.status='out_of_stock' THEN 2 WHEN c.standard AND c.stocked AND c.price>=json_extract(?,'$.'||c.slug) THEN 0 ELSE 1 END,c.price,c.seen DESC";
+    }
+    const limit=Number(p.limit??20),offset=(Number(p.page??1)-1)*limit;
+    const rows=db.prepare("SELECT c.rid"+base+" ORDER BY "+order+",c.rid LIMIT ? OFFSET ?").pluck().all(...args,limit,offset) as number[];
+    return {total,items:rows.map(rid=>idx.readRow(rid,now))};
+  })();
 }

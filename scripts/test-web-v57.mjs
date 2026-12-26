@@ -1,0 +1,78 @@
+// Run after a webpack production build. Only use a checkpointed TEST DB.
+// A private cwd keeps the test server away from production settings/data.
+import fs from "node:fs";
+import {spawn} from "node:child_process";
+import {createRequire} from "node:module";
+import assert from "node:assert/strict";
+import {resolve,join,basename} from "node:path";
+import {setTimeout as delay} from "node:timers/promises";
+import {once} from "node:events";
+import {openMarket,getMeta,inventory,publisher} from "../collectors/catalog-db.mjs";
+const require=createRequire(import.meta.url);
+const original=resolve(process.argv[2]);
+assert.ok(!fs.existsSync(original+"-wal")||!fs.statSync(original+"-wal").size);
+fs.mkdirSync("work",{recursive:true});
+const dir=fs.mkdtempSync(resolve("work/v57-web-"));
+fs.cpSync(".next",join(dir,".next"),{recursive:true,filter:p=>!["cache","dev","trace"].includes(basename(p))});
+for(const file of ["next.config.ts","package.json","tsconfig.json"])fs.copyFileSync(file,join(dir,file));
+const data=join(dir,"data/catalog");
+fs.mkdirSync(data,{recursive:true});
+const file=join(data,"market-v57.sqlite");
+fs.copyFileSync(original,file);
+fs.writeFileSync(join(data,".use-v57"),"57");
+const db=openMarket(file);
+const header=getMeta(db,"header");
+const seen=Date.parse(header.generatedAt);
+fs.writeFileSync(join(dir,"clock.cjs"),"const start=Date.now;const diff="+seen+"-start();Date.now=()=>start()+diff;setInterval(()=>console.log('RSS',Math.ceil(process.memoryUsage().rss/1048576)),500).unref();");
+const port=process.env.TEST_PORT||"38671",base="http://127.0.0.1:"+port;
+const child=spawn(process.execPath,["--max-old-space-size=256","--max-semi-space-size=4","-r","./clock.cjs",require.resolve("next/dist/bin/next"),"start","--hostname","127.0.0.1","--port",port],
+  {cwd:dir,env:{...process.env,NEXT_TELEMETRY_DISABLED:"1",NODE_ENV:"production"},stdio:["ignore","pipe","inherit"]});
+let peak=0;
+child.stdout.on("data",chunk=>{for(const line of String(chunk).split("\n")){
+  if(line.startsWith("RSS "))peak=Math.max(peak,Number(line.split(" ")[1]));
+  else if(line.trim())console.log(line);
+}});
+const headers={"X-Radar-Client-IP":"127.0.0.1","Content-Type":"application/json"};
+async function req(path,payload){
+  const r=await fetch(base+path,{headers,signal:AbortSignal.timeout(20000),...(payload?{method:"POST",body:JSON.stringify(payload)}:{})});
+  assert.equal(r.status,200,path);
+  return path.startsWith("/api")?r.json():r.text();
+}
+try{
+  for(let i=0;i<80;i++){
+    if(child.exitCode!==null)throw Error("Next exited");
+    if(await fetch(base+"/icon.png").then(()=>true,()=>false))break;
+    await delay(300);
+  }
+  const meta=await req("/api/catalog");
+  assert.equal(meta.storage,"sqlite");assert.equal(meta.productCount,127);
+  const publish=publisher(db);
+  const seller=db.prepare("SELECT sid FROM cards WHERE slug='chatgpt-plus' GROUP BY sid ORDER BY count(*) LIMIT 1").pluck().get();
+  const sourceMeta=JSON.parse(db.prepare("SELECT body FROM sources WHERE sid=?").pluck().get(seller));
+  const shelf=inventory(db,seller);
+  const query={slug:"chatgpt-plus",page:1,order:null,exclude:[],warrantyOnly:false,kycOnly:false,
+    hideSelfBuilt:false,minPrice:"",maxPrice:"",type:"__all__",shopPlatform:"__all__",q:""};
+  const initial=await req("/api/catalog/window",query);
+  assert.ok(initial.total>24 && initial.items.length===24 && initial.leaders.length<=3);
+  const filtered=await req("/api/catalog/window",{...query,warrantyOnly:true});
+  assert.ok(filtered.items.every(o=>o.warranty));
+  const api=await req("/api/v1/products/chatgpt-plus/offers?limit=5");
+  assert.equal(api.pagination.total,initial.total);
+  assert.equal(api.data.length,5);
+  const search=await req("/api/v1/offers/search?q=plus&limit=3");
+  assert.equal(search.data.length,3);
+  for(let i=0;i<8;i++){
+    const at=new Date(seen+i*1000+1).toISOString();
+    publish([{sourceId:seller,sourceMeta,offers:[{...shelf[0],capturedAt:at}],targeted:true}],new Map(),{},[],at);
+    const [board,page,w]=await Promise.all([req("/channels"),req("/products/chatgpt-plus"),req("/api/catalog/window",{...query,page:2})]);
+    assert.ok(board.includes("ChatGPT")&&page.includes("ChatGPT")&&!page.includes("NEXT_HTTP_ERROR_FALLBACK;404"));
+    assert.ok(page.length<1500000,"Full offer array leaked into RSC");
+    assert.ok(w.items.length===24 && w.items[0].id!==initial.items[0].id);
+    assert.equal((await req("/api/catalog")).generatedAt,at);
+  }
+  console.log("WEB_PASS",{rows:meta.offerCount,plus:initial.total,peakSampledMiB:peak});
+}finally{
+  db.close();
+  if(child.exitCode===null&&child.signalCode===null){const closed=once(child,"close");child.kill();await closed}
+  if(basename(dir).startsWith("v57-web-"))fs.rmSync(dir,{recursive:true,force:true,maxRetries:3});
+}

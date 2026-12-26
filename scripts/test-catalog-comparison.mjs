@@ -246,16 +246,23 @@ const snapshot = at < 0 ? { generatedAt: now, mode: "live", sources: [source, ..
 // Load the real TypeScript query, format and public API modules against an isolated snapshot.
 const root = resolve(tmpdir()), dir = mkdtempSync(join(root, "radar-compare-"));
 const cwd = process.cwd(), clock = Date.now;
+let closeReader;
 try {
   mkdirSync(join(dir, "data/catalog"), { recursive: true });
   const testFile=join(dir,"data/catalog/public.json");
+  const sqlArg=process.argv.indexOf("--sqlite");
+  if(sqlArg>0){
+    const db=resolve(process.argv[sqlArg+1]);
+    copyFileSync(db,join(dir,"data/catalog/market-v57.sqlite"));
+    writeFileSync(join(dir,"data/catalog/.use-v57"),"57");
+  }
   if(at>=0)copyFileSync(process.argv[at+1],testFile);
   else writeFileSync(testFile,JSON.stringify(snapshot));
   for (const [name,file] of Object.entries({ store:"lib/catalog/store", format:"lib/catalog/format",
     queries:"lib/catalog/queries", demo:"data/demo/catalog", schema:"lib/public-api/schema",
     contract:"lib/public-api/contract", api:"lib/public-api/catalog" })) {
     const code = readFileSync(new URL("../src/" + file + ".ts",import.meta.url),"utf8")
-      .replaceAll("@/data/demo/catalog","./demo.mjs").replace(/@\/lib\/catalog\/([^"\n]+)/g,"./$1.mjs")
+      .replace('"better-sqlite3"',JSON.stringify(import.meta.resolve("better-sqlite3"))).replaceAll("@/data/demo/catalog","./demo.mjs").replace(/@\/lib\/catalog\/([^"\n]+)/g,"./$1.mjs")
       .replace('"./schema"','"./schema.mjs"').replace('"./contract"','"./contract.mjs"')
       .replace('"zod"',JSON.stringify(import.meta.resolve("zod")))
       .replace('import { getOfficialLowestQuoteBySlug } from "@/lib/official/queries";','const getOfficialLowestQuoteBySlug = () => null;');
@@ -267,6 +274,10 @@ try {
   Date.now = () => Date.parse(snapshot.generatedAt);
   const load = name => import(pathToFileURL(join(dir,name+".mjs")).href);
   const ui = await load("queries"), {catalogData} = await load("api"), {canSetPrice,isOfferVisible} = await load("format");
+  if(sqlArg>0){
+    closeReader=(await load("store")).resetCatalogMemoryCache;
+    assert.ok((await load("store")).loadPersistedCatalogEntry().market);
+  }
   const summaries = ui.listProductSummaries("all");
   assert.equal(summaries.length, products.length);
   const sourceIds = new Set(snapshot.sources.map(s=>s.id));
@@ -337,6 +348,7 @@ try {
   if (reportArg >= 0) writeFileSync(resolve(cwd, process.argv[reportArg+1]), JSON.stringify(report,null,2), {flag:"wx"});
   console.log("PASS groups="+summaries.length, "priced="+priced, "eligibleLive="+counted, "rows="+snapshot.offers.length);
 } finally {
+  closeReader?.();
   process.chdir(cwd); Date.now = clock;
   const child = relative(root,resolve(dir));
   if (!isAbsolute(child) && /^radar-compare-[\w-]+$/.test(child)) rmSync(dir,{recursive:true,force:true});

@@ -34,6 +34,16 @@ pnpm dev:all                # 开发：网站 + worker 同开
 仍可分开跑：`pnpm dev` / `pnpm start` + 另一个终端 `pnpm worker`。  
 单次排障（必须先停止常驻 Worker，避免多个进程抢写快照）：`pnpm worker -- --once`（或 `WORKER_CLAIM_LIMIT=2 pnpm worker -- --once`）。
 
+### V5.7 SQLite 增量发布（启用后取代 JSON 热路径）
+
+- 只从 `6f83532` 通过 `scripts/deploy-catalog-v57.sh <完整提交>` 切换。先 fetch 并从目标提交取出脚本，不提前 pull。脚本校验实际 PM2 工作目录、同盘构建切换、Web 和 Worker 共用数据、可用空间及本机 SQLite 模块。编译、迁移和回归期间暂停两个服务。切换前失败会尝试恢复旧服务；已快进后失败则保留新库，不用旧 JSON 反向覆盖。
+- `data/catalog/.use-v57` 同时控制 Web 与 Worker。启用后权威数据为 `market-v57.sqlite`（WAL）；旧版 latest/public JSON 冻结，不用于日常验收。标记存在时库缺失或版本异常应停止而非回退过期报价。不要运行旧版全量 JSON 采集脚本。店铺注册、租约、偏好、官方定价等独立数据库保持原路径。
+- 迁移在新文件执行，保存原始商品整行、来源和元数据，按顺序校验完整库与公开投影的 SHA-256、条数、外键及 SQLite 完整性。重复键、两份快照代次不一致、分类规则版本变化等情况会停止切换，不能用去重或修改观测时间绕过。生产发布还逐类核对两种读路径的归属、可比数和价格。
+- Worker 只读正在采集的店铺，事务内发布更新；定向采集不推断其他页下架，只有确认的完整采集才能累计缺失。热门提名扫描窄索引。单通道联动健康时最多两个在途店铺，仍共用主机请求时钟和限流退避；低内存时暂缓启动附加任务。实际刷新取决于上游响应和请求容量。
+- Web 只读本地数据库。详情按完整筛选集计算价格，只返回当前页及头价候选。列表摘要与异常低价判断在同类别内进行，搜索 API 使用 SQL 分页；15 分钟提醒、60 分钟价格有效、24 小时展示规则不变。
+- `bash scripts/check-catalog-v57.sh` 读取最新 SQLite，输出去标识报告及 PM2 进程树 RSS。只分享 report.json。清理旧构建执行 `bash scripts/cleanup-catalog-v57.sh` 预览，核对后再传 `--apply`；不删除整份发布目录、旧快照、数据库及回滚构建。
+- 离线灾备：在 Worker 停止后用 `node scripts/market-v57.mjs export 新建空目录` 导出同一事务的两份 JSON，先核验再规划回切；不要直接删除启用标记或单独拷贝运行中 SQLite 主文件。冷备要包含 WAL 或使用 SQLite 备份接口。调度测试 `node scripts/test-shop-refresh.mjs --paced` 使用模拟网络，压力测试 `node scripts/test-market-v57.mjs 已检查点化的测试库 100`，生产构建后可运行 `node scripts/test-web-v57.mjs 已检查点化的测试库`。
+
 ### V5.6 联动调度与全站归类
 
 - 归类顺序：标题和类目提名 → 交付形态仲裁 → 生成对应分类的比价条件。补差、工具、验证、资格、独立成品、代充和混合商品不能只按品牌同词归类。无法确定交付时保留为其他商品或对应非标类。15 分钟提醒、60 分钟失去比价资格不变。

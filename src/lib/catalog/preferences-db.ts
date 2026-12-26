@@ -62,7 +62,8 @@ function counts(sql: Database.Database, version: number) {
 
 export function readPreferences(visitor: string, view: PreferenceView, since?: string): Preferences | null {
   const sql = db();
-  const { byId, sources, bySlug, version: catalog } = catalogIndex();
+  const index = catalogIndex();
+  const { byId, sources, bySlug, version: catalog } = index;
   return sql.transaction(() => {
     const version = sql.prepare("SELECT value FROM mark_revision WHERE id=1").pluck().get() as number;
     const revision = createHash("sha256").update([visitor, view, catalog, version].join("|")).digest("base64url");
@@ -98,7 +99,13 @@ export function readPreferences(visitor: string, view: PreferenceView, since?: s
         id, title, source: sources.get(id),
       }));
     } else {
-      for (const offer of bySlug.get(view.slice("product:".length)) ?? []) include(offer.id, offer.sourceId);
+      const slug=view.slice("product:".length);
+      if("market" in index){
+        if(all.favorite.size||all.block.size){
+          const q=index.market.prepare("SELECT oid,sid FROM cards WHERE hidden=0 AND slug=? AND seen>=?");
+          for(const row of q.iterate(slug,Date.now()-86400000) as Iterable<{oid:string;sid:string}>)include(row.oid,row.sid);
+        }
+      }else for (const offer of bySlug.get(slug) ?? []) include(offer.id, offer.sourceId);
     }
     return state;
   })();

@@ -14,11 +14,13 @@
  *   PROXY_API_URL=...   or   PROXY_URL=http://user:pass@host:port
  */
 import { scheduleYunmao } from "../collectors/yunmao-recovery.mjs";
+import {shopTransport} from "../collectors/recovery-v57.mjs";
+import { enabled57,openMarket,inventory as marketInventory,publisher,hotMarket } from "../collectors/catalog-db.mjs";
 import { classificationChanges, mergeObservation, readPlan, recordPlan, runSlices } from "../collectors/shopapi-plan.mjs";
 import { collectionLane, createHostPolicy, hostGates, shopHost, startAfter } from "../collectors/collection-scheduler.mjs";
 import { verifyMissingShopApiOffers } from "../collectors/offer-lifecycle.mjs";
 import { maintainShopHistory } from "../collectors/collection-retention.mjs";
-import { existsSync } from "node:fs";
+import { existsSync,readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { hostname } from "node:os";
@@ -110,8 +112,17 @@ const workerBootAt = Date.now();
 /** Transit is deliberately independent of slow shop batches. SQLite leases also
  * protect against another worker/CLI; --due catches up overdue failures/restarts. */
 let transitDispatcher;
+// Leave headroom for the Web process and kernel. Don't launch optional
+// child processes while Linux is already reclaiming the last few MiB.
+function lowHeadroom(){
+  if(process.platform!=="linux"||!enabled57())return false;
+  try{
+    const kb=Number(readFileSync("/proc/meminfo","utf8").match(/MemAvailable:\s*(\d+)/)?.[1]);
+    return kb>=0&&kb<320*1024;
+  }catch{return false}
+}
 function maybeRunTransitCollect() {
-  if (FORCE_SHOP_ID) return;
+  if (FORCE_SHOP_ID || (!ONCE && lowHeadroom())) return;
   try {
     transitDispatcher??=createTransitDispatcher({db:openTransitDb(),root});
     transitDispatcher.tick();
@@ -124,7 +135,7 @@ function maybeRunTransitCollect() {
  */
 function maybeRunOtpCollect() {
   if (FORCE_SHOP_ID) return;
-  if (otpCollectRunning) return;
+  if (otpCollectRunning || (market && officialCollectRunning) || lowHeadroom()) return;
   const now = Date.now();
   if (!otpCollectLastAt) {
     if (now - workerBootAt < OTP_COLLECT_STARTUP_GRACE_MS) return;
@@ -173,7 +184,7 @@ function maybeRunOtpCollect() {
  */
 function maybeRunOfficialCollect() {
   if (FORCE_SHOP_ID) return;
-  if (officialCollectRunning) return;
+  if (officialCollectRunning || (market && otpCollectRunning) || lowHeadroom()) return;
   if (!officialDbExists()) return;
   let mode = null;
   try {
@@ -336,6 +347,27 @@ let warming = false;
 let lastWarm = 0;
 // Only the resident daemon retains a snapshot. Keep exactly one active
 // writer and one coalescing wave even when serialization yields to HTTP.
+let market, publishMarket;
+function refreshMarketLeaders(){
+  const prior=leaders;
+  const ranked=hotMarket(market);
+  hot=ranked.hot;
+  targets=ranked.targets;
+  leaders=ranked.observations;
+  if(prior.size)try{
+    appendCrawlRun({type:"price_intervals",finishedAt:new Date().toISOString(),groups:leaderIntervals(prior,leaders,Date.now())});
+  }catch(error){console.warn("[worker] interval metrics",error.message)}
+}
+function connectMarket(){
+  if(market||!enabled57())return;
+  market=openMarket();
+  publishMarket=publisher(market);
+  refreshMarketLeaders();
+}
+export function closeMarketPublisher(){
+  market?.close();
+  market=publishMarket=undefined;
+}
 let writing = Promise.resolve();
 let resident = false;
 let latest;
@@ -349,7 +381,7 @@ function publishWave(done, failures, stats, removed) {
   if (!pendingWrite) {
     const wave = { done:[], failures:new Map(), stats:{runId:stats.runId}, removed:[] };
     wave.promise = writing.then(async () => {
-      await sleep(Math.max(100, writtenAt + 12000 - Date.now()));
+      await sleep(Math.max(100, writtenAt + (market?3500:12000) - Date.now()));
       pendingWrite = undefined;
       const result = await writeBatchCatalog(wave.done,wave.failures,wave.stats,wave.removed);
       writtenAt = Date.now();
@@ -419,6 +451,12 @@ async function prewarmAfterCollect() {
  * @param {{ attempted: number, success: number, failed: number, runId: string }} stats
  */
 async function writeBatchCatalog(batchSuccess, failedById, stats, withdrawSourceIds = []) {
+  if(market){
+    for(const f of failedById.values())f.kind=f.waf?"waf":failureKind(f.error);
+    const result=publishMarket(batchSuccess,failedById,stats,withdrawSourceIds);
+    try{refreshMarketLeaders()}catch(error){console.error("[worker] nominations",error.message)}
+    return result;
+  }
   const previous = currentSnapshot();
   if (!previous && (existsSync(CATALOG_PATH) || existsSync(PUBLIC_SNAPSHOT_PATH))) {
     throw new Error("Cannot read existing snapshot; refusing partial replacement");
@@ -481,6 +519,7 @@ async function writeBatchCatalog(batchSuccess, failedById, stats, withdrawSource
  * @param {{ shopId?: string | null, shopIds?: string[] }} [opts]
  */
 export async function runTick(db, pool, opts = {}) {
+  connectMarket();
   const channelCount = pool.channelCount;
   const forceId = String(opts.shopId || "").trim();
   /** @type {ReturnType<typeof claimDueShops>} */
@@ -543,7 +582,7 @@ export async function runTick(db, pool, opts = {}) {
   // Publication still merges against the latest file in writeBatchCatalog.
   const previousByShop = new Map();
   const verifying = new Set(claimed.map(s => s.id));
-  if (verifying.size) {
+  if (!market && verifying.size) {
     for (const offer of currentSnapshot()?.offers ?? []) {
       if (!verifying.has(offer.sourceId)) continue;
       if (!previousByShop.has(offer.sourceId)) previousByShop.set(offer.sourceId, []);
@@ -595,7 +634,7 @@ export async function runTick(db, pool, opts = {}) {
     const lane = collectionLane(source);
     const cooling = gates.remaining(shopHost(source));
     if (cooling) return defer(source,"host_cooldown",cooling);
-    const old = previousByShop.get(source.id) ?? [];
+    const old = market ? marketInventory(market,source.id) : previousByShop.get(source.id) ?? [];
     const plan = resident && opts.lane==="liandong" && old.length && source.failCount===0
       ? readPlan(source.id,targets.get(source.id)) : null;
     const timings = {info:0,categories:0,goods:0,other:0};
@@ -669,7 +708,7 @@ export async function runTick(db, pool, opts = {}) {
         sourceId: source.id,
         sourceMeta: { ...buildSourceMeta(source, result), lastAttemptAt: finishedAt },
         collectionComplete: result.collectionComplete === true,
-        offers:inventory,
+        targeted,offers:market && targeted ? offers : inventory,
       });
     } else {
       failed++;
@@ -721,7 +760,11 @@ export async function runTick(db, pool, opts = {}) {
       hosts.get(host).push(source);
     }
     await mapPool([...hosts.values()],CONCURRENCY[key],async queue=>{
-      for (const source of queue) await safeShop(source,transport);
+      for (const source of queue){
+        const reader=market&&key==="independent"?shopTransport(source):transport;
+        try{await safeShop(source,reader)}
+        finally{if(reader!==transport)await reader?.close?.()}
+      }
     });
   }
 
@@ -734,7 +777,7 @@ export async function runTick(db, pool, opts = {}) {
     }
     await Promise.all([...byChannel.entries()].map(async ([index, queue]) => {
       let cooldown = 0;
-      await runSlices(queue,async (source,yieldPage) => {
+      const run=async (source,yieldPage) => {
         if (cooldown) return defer(source,"channel_cooldown",cooldown);
         let channel;
         try {
@@ -749,7 +792,14 @@ export async function runTick(db, pool, opts = {}) {
         }
         // Only failure to acquire the channel itself can cool the channel.
         await safeShop(source,channel.fetchImpl,yieldPage);
-      });
+      };
+      // With a healthy single host, overlap response latency, never the
+      // host start clock. All page/info/detail requests still use the same
+      // throttleHost queue and host gates; each shelf keeps its own lease.
+      const overlap=market && channelCount===1 && linkedPace().gap>=1000 &&
+        linkedPace().gap<=1250 && queue.every(s=>shopHost(s)==="wzyp.cn");
+      if(overlap)await mapPool(queue,2,s=>run(s,undefined));
+      else await runSlices(queue,run);
       if (cooldown) deferShopsOnChannel(db, { channelIndex: index, channelCount, delayMs: cooldown });
     }));
   }
@@ -787,7 +837,7 @@ export async function runTick(db, pool, opts = {}) {
       durationMs: Date.now() - started, finishedAt: new Date().toISOString(),
     });
     maintainShopHistory(DATA_DIR);
-    if (success > 0) await prewarmAfterCollect();
+    if (!market && success > 0) await prewarmAfterCollect();
   }
   // One tail per lane at most. Overlap only the coalescing timer with the
   // next read, never a second writer, and never an unbounded list of batches.
@@ -806,8 +856,11 @@ export async function runTick(db, pool, opts = {}) {
 
 export function startCatalogPublisher(db) {
   resident = true;
-  latest = loadCatalogSnapshot();
-  rankHot(latest);
+  connectMarket();
+  if(!market){
+    latest = loadCatalogSnapshot();
+    rankHot(latest);
+  }
   promoteHot(db,hot);
 }
 
@@ -841,6 +894,7 @@ async function main() {
     // Return only our own in-flight leases on a normal PM2 stop. Never erase
     // another worker's lease, a host gate, or an existing shop backoff.
     db?.prepare("UPDATE shops SET lease_until=NULL,lease_owner=NULL WHERE lease_owner=?").run(WORKER_OWNER);
+    market?.close();
     closeShopsDb();
     process.exit(0);
   };
@@ -855,7 +909,7 @@ async function main() {
     async function drain(lane) {
       const pipeline = {phase:0,tail:null};
       while (!stopping) {
-        let delay = Math.min(TICK_MS, 15000);
+        let delay = Math.min(TICK_MS,market && lane==="liandong"?3000:15000);
         try {
           const batch = await runTick(db,pool,{lane,pipeline});
           // Linked requests are already paced by throttleHost. Don't pay an

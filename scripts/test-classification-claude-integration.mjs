@@ -83,7 +83,7 @@ for (const [name, url] of [
   ["queries", "../src/lib/catalog/queries.ts"], ["demo", "../src/data/demo/catalog.ts"],
 ]) {
   const source = readFileSync(new URL(url, import.meta.url), "utf8")
-    .replaceAll("@/data/demo/catalog", "./demo.mjs")
+    .replace('"better-sqlite3"',JSON.stringify(import.meta.resolve("better-sqlite3"))).replaceAll("@/data/demo/catalog", "./demo.mjs")
     .replace(/@\/lib\/catalog\/([^"\n]+)/g, "./$1.mjs");
   writeFileSync(join(dir, `${name}.mjs`), ts.transpileModule(source, {
     compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ES2022 },
