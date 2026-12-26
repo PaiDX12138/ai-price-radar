@@ -21,7 +21,7 @@ export function collectionLane(s) {
 // Input is oldest-due first. Keep separate clocks for price leaders, alternatives,
 // and ordinary shops. A saturated backup queue cannot displace every leader.
 // Carry the phase across short batches (even WORKER_CLAIM_LIMIT=1).
-export function orderDue(rows, hot, phase = 0) {
+export function orderDue(rows, hot, phase = 0, now = Date.now()) {
   const queues = [[], [], []];
   for (const r of rows) {
     const interval = hot.get(r.id);
@@ -37,10 +37,19 @@ export function orderDue(rows, hot, phase = 0) {
   for (const q of queues.slice(0,2)) q.sort((a,b)=>a.deadline-b.deadline);
   const core = queues[0].findIndex(x=>hot.get(x.r.id)===3*minute);
   if (core>0) queues[0].unshift(...queues[0].splice(core,1));
+  // Under sustained pressure alternate the backup slot with old stores.
+  // Do not borrow it from an alternative already approaching the 15m cutoff.
+  const since = item=>Date.parse(item?.r.last_collect_at || item?.r.next_collect_at || "");
+  if (queues[2].some(x=>now-since(x)>=120*minute)) {
+    queues[2].sort((a,b)=>(since(a)||0)-(since(b)||0));
+  }
   const out = [], pos = [0,0,0];
   const order = [[0,1,2],[0,1,2],[1,0,2],[2,0,1]];
   while (out.length < rows.length) {
-    const tier = order[(phase+out.length)%4].find(i=>pos[i]<queues[i].length);
+    const slot=(phase+out.length)%8;
+    const borrow=slot===6 && now-since(queues[2][pos[2]])>=120*minute &&
+      now-since(queues[1][pos[1]])<12*minute;
+    const tier = order[borrow ? 3 : slot%4].find(i=>pos[i]<queues[i].length);
     out.push(queues[tier][pos[tier]++].r);
   }
   return out;

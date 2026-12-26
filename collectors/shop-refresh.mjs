@@ -131,10 +131,10 @@ export async function runShopRead(read, {
 
 // Price leaders, warranty leaders and backups are per product, not a global
 // cheapest-N list. Historic quotes can nominate a recheck, never set a price.
-export function hotShops(offers, now = Date.now(), sources = []) {
+export function hotShops(offers, now = Date.now(), sources = [], targets) {
   const index = priceCandidates(now);
   for (const o of offers) index.add(o);
-  return index.rank(sources).hot;
+  return index.rank(sources,targets).hot;
 }
 
 // Also used by the streaming audit. Retain just the best observed offer per
@@ -154,19 +154,26 @@ export function priceCandidates(now) {
       const g = groups.get(key);
       const old = g.get(o.sourceId);
       if (!old || old.price > o.price || (old.price === o.price && old.age > age))
-        g.set(o.sourceId,{price:o.price,age});
+        g.set(o.sourceId,{price:o.price,age,id:o.id});
     }
   }
-  function rank(sources) {
+  function rank(sources,targets) {
     const failed = new Set(sources.filter(s=>s.collectStatus==="failed").map(s=>s.id));
-    const hot = new Map(), leaders = [];
+    const hot = new Map(), leaders = [], nominations = [];
     for (const [key,g] of groups) {
       const plus = key.startsWith("chatgpt-plus:");
       const top = [...g].filter(([id])=>!failed.has(id))
         .sort((a,b)=>a[1].price-b[1].price || a[0].localeCompare(b[0])).slice(0,plus ? 8 : 3);
       if (!top.length) continue;
       leaders.push({id:top[0][0],key,age:top[0][1].age});
-      top.forEach(([id],i)=>hot.set(id,Math.min(hot.get(id) ?? Infinity, (i ? 9 : plus ? 3 : 4)*minute)));
+      top.forEach(([id,offer],i)=>{
+        hot.set(id,Math.min(hot.get(id) ?? Infinity,(i ? 9 : plus ? 3 : 4)*minute));
+        if (targets && offer.id) nominations.push({id,offerId:offer.id,rank:i ? 2 : plus ? 0 : 1});
+      });
+    }
+    for (const {id,offerId} of nominations.sort((a,b)=>a.rank-b.rank)) {
+      if (!targets.has(id)) targets.set(id,new Set());
+      targets.get(id).add(offerId);
     }
     return {hot,leaders};
   }

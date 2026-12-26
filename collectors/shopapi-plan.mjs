@@ -1,0 +1,115 @@
+// Keep only short-lived item -> page hints, never credentials or response bodies.
+// A restart, changed base, stale plan or missing target always requires a real scan.
+export const FULL_PERIOD = 12 * 60000;
+const plans = new Map();
+export function recordPlan(id, result, now = Date.now()) {
+  if (result.refreshMode === "targeted") return;
+  plans.delete(id);
+  if (!result.ok || result.withdrawDisplay) return;
+  if (result.collectionComplete && result.pageIndex?.size) {
+    plans.set(id,{base:result.resolvedBase,fullAt:now,pages:result.pageIndex});
+  } else if (result.aggregateMismatch) {
+    plans.set(id,{base:result.resolvedBase,skipUntil:now+30*60000});
+  }
+  while (plans.size>128) plans.delete(plans.keys().next().value);
+}
+
+export function readPlan(id, targets, now = Date.now()) {
+  const plan=plans.get(id);
+  if (plan?.skipUntil>now) return {base:plan.base,skip:true};
+  if (!plan?.pages || !targets?.size || now-plan.fullAt>=FULL_PERIOD) return null;
+  const pages = new Set([...targets].map(key=>plan.pages.get(key)));
+  if (pages.has(undefined)) return null;
+  // Nominations are ordered Plus winner, other winners, then backups. Pin
+  // the first page and rotate alternatives rather than reverting to a full
+  // inventory on every visit to a multi-product store.
+  if (pages.size>2) {
+    const [first,...rest]=pages;
+    const offset=plan.offset ?? 0;
+    plan.offset=offset+1;
+    const chosen=[first,rest[offset%rest.length]];
+    const subset=new Set([...targets].filter(id=>chosen.includes(plan.pages.get(id))));
+    return {base:plan.base,targets:subset,pages:chosen,fullAt:plan.fullAt};
+  }
+  return {base:plan.base,targets,pages:[...pages],fullAt:plan.fullAt};
+}
+
+// A targeted read is NOT a partial inventory failure. Omitted rows keep their
+// original observations, including pending/delisted history and miss counters.
+export function mergeObservation(old, fresh) {
+  const seen=new Set(fresh.map(o=>o.id));
+  return [...fresh,...old.filter(o=>!seen.has(o.id))];
+}
+
+// Preserve only the classification of a stock-only observation. Never
+// carry over stock, time, lifecycle, or the previous price. The publisher
+// additionally verifies its disk rules hash before accepting incremental data.
+export function classificationChanges(previous,rows,changed) {
+  const dirty=new Set(changed);
+  if (!previous || !dirty.size) return dirty;
+  const old=new Map();
+  for (const row of previous.offers) {
+    if (!changed.has(row.sourceId)) continue;
+    if (!old.has(row.sourceId)) old.set(row.sourceId,new Map());
+    old.get(row.sourceId).set(row.id,row);
+  }
+  const stable=new Set(old.keys()), present=new Set();
+  for (const o of rows) {
+    if (!stable.has(o.sourceId)) continue;
+    present.add(o.sourceId);
+    const p=old.get(o.sourceId).get(o.id);
+    if (!o.id || p?.comparison?.version!==5 || p.comparison.slug!==p.productSlug ||
+        p.sourceTitle!==o.sourceTitle || p.price!==o.price || p.url!==o.url ||
+        JSON.stringify(p.tags)!==JSON.stringify(o.tags)) stable.delete(o.sourceId);
+  }
+  for (const id of stable) if (present.has(id)) dirty.delete(id);
+  if (stable.size) {
+    for (let i=0;i<rows.length;i++){
+      const o=rows[i];
+      if (!stable.has(o.sourceId)) continue;
+      const p=old.get(o.sourceId).get(o.id);
+      if (o===p) continue;
+      const copy={...o,comparison:p.comparison,productSlug:p.productSlug,warranty:p.warranty};
+      delete copy.goodsKey;
+      delete copy.classified;
+      rows[i]=copy;
+    }
+  }
+  return dirty;
+}
+
+// At most two in-flight shop contexts per channel, only ONE running. A long
+// scan suspends after a few pages and resumes at the exact cursor. No replay,
+// no shared lease or publication until the scan returns.
+export async function runSlices(items, run) {
+  const queue = [...items];
+  let parked;
+  function resume() {
+    const wake = parked;
+    parked = undefined;
+    wake?.();
+  }
+  async function worker(item) {
+    try {
+      await run(item, async () => {
+        if (!parked && !queue.length) return;
+        const next=parked;
+        await new Promise(resolve=>{
+          parked=resolve;
+          if (next) next();
+          else start();
+        });
+      });
+    } finally { resume(); }
+  }
+  let active=[];
+  function start() {
+    const task=worker(queue.shift());
+    active.push(task);
+  }
+  while (queue.length) {
+    start();
+    for (const task of active) await task;
+    active=[];
+  }
+}

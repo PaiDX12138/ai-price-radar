@@ -79,7 +79,7 @@ try {
         times.get(id).push(t);
         assert.equal(completeShopCollect(db,id,{owner,ok:true,at:iso(t),successIntervalMs:hot.get(id)||30*m}).action,"completed");
       }
-      t+=1000; phase=(phase+jobs.length)%4;
+      t+=1000; phase=(phase+jobs.length)%8;
     }
     const gaps = ids=>ids.flatMap(id=>{
       const a=times.get(id);

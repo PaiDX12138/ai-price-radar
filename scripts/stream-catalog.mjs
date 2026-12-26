@@ -84,7 +84,7 @@ const {data,count}=await scan(input,output==='--audit'?o=>{
 if (output==='--audit') {
   assert.equal(data.classificationVersion,version);
   assert.deepEqual(data.products,products);
-  let fresh=0,fresh16688=0,freshLiandong=0,fresh16688Shops=0,freshS226314=0;
+  let fresh=0,fresh16688=0,freshLiandong=0,fresh16688Shops=0,freshS226314=0,freshYunmao=0,freshYunmaoShops=0;
   for (const s of data.sources) {
     const row=freshBySource.get(s.id);
     if (!row || s.collectStatus==="failed") continue;
@@ -95,6 +95,7 @@ if (output==='--audit') {
       if (s.id==="16688-s226314" || s.id==="16688-ss11") freshS226314+=row.rows;
     }
     if(s.platform==="liandong") freshLiandong+=row.rows;
+    if(s.platform==="yunmao"){freshYunmao+=row.rows;freshYunmaoShops++;}
   }
   const {hot,leaders}=candidates.rank(data.sources);
   const leaderAges=leaders.map(r=>r.age).sort((a,b)=>a-b);
@@ -102,7 +103,7 @@ if (output==='--audit') {
     within5m:leaders.filter(r=>r.age<300000).length,within15m:leaders.filter(r=>r.age<900000).length,
     p95Seconds:Math.round(leaderAges[Math.ceil(leaderAges.length*.95)-1]/1000)||null,
     plusSeconds:Object.fromEntries(leaders.filter(r=>r.key.startsWith("chatgpt-plus:")).map(r=>[r.key,Math.round(r.age/1000)]))};
-  console.log('AUDIT_OK',JSON.stringify({count,hotCoverage,seen16688,fresh,fresh16688,fresh16688Shops,freshS226314,freshLiandong,time:data.generatedAt}));
+  console.log('AUDIT_OK',JSON.stringify({count,hotCoverage,seen16688,fresh,fresh16688,fresh16688Shops,freshS226314,freshLiandong,freshYunmao,freshYunmaoShops,time:data.generatedAt}));
   if (process.argv.includes("--require-fresh-16688")) assert.ok(fresh16688>0,"No fresh 16688 publication");
   if (process.argv.includes("--require-fresh")) {
     assert.ok(fresh16688>0 && freshLiandong>0,"No fresh 16688 or linked-shop publication");

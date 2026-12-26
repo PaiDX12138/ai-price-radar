@@ -821,7 +821,7 @@ export function claimDueShops(db, opts) {
     const blocked = new Set(db.prepare("SELECT host FROM shop_host_pauses WHERE until_at>?").all(nowIso).map(r=>r.host));
     let rows = selectIds.all(nowIso, nowIso, nowIso).filter(r =>
       (!opts.lane || collectionLane(r) === opts.lane) && (!blocked.size || !blocked.has(shopHost(r))));
-    if (opts.hot) rows = orderDue(rows,opts.hot,opts.phase);
+    if (opts.hot) rows = orderDue(rows,opts.hot,opts.phase,Date.parse(nowIso));
     const lanes = new Map();
     const hosts = new Map();
     for (const candidate of rows) {
@@ -831,7 +831,7 @@ export function claimDueShops(db, opts) {
       const group = collectionLane(candidate);
       const lane = group === "liandong" ? "liandong:" + channelIndex : group;
       const host = shopHost(candidate) || id;
-      const capacity = group === "catfk" ? 2 : 4;
+      const capacity = group === "catfk" ? 2 : group==="shop16688" && opts.fastWave ? 8 : 4;
       const perHost = ["independent","yunmao","qxvx"].includes(group) ? 1 : capacity;
       if (opts.balance && ((lanes.get(lane) || 0) >= capacity || (hosts.get(host) || 0) >= perHost)) continue;
       const info = claimOne.run({

@@ -13,6 +13,8 @@
  * Proxy (optional, 链动 only):
  *   PROXY_API_URL=...   or   PROXY_URL=http://user:pass@host:port
  */
+import { scheduleYunmao } from "../collectors/yunmao-recovery.mjs";
+import { classificationChanges, FULL_PERIOD, mergeObservation, readPlan, recordPlan, runSlices } from "../collectors/shopapi-plan.mjs";
 import { collectionLane, createHostPolicy, hostGates, shopHost } from "../collectors/collection-scheduler.mjs";
 import { verifyMissingShopApiOffers } from "../collectors/offer-lifecycle.mjs";
 import { maintainShopHistory } from "../collectors/collection-retention.mjs";
@@ -295,11 +297,15 @@ async function collectOne(source, opts = {}) {
   if (kind === "shopApi") {
     const liandong = collectionLane(source) === "liandong";
     const shopDelayMs = liandong
-      ? Number(process.env.COLLECTOR_LIANDONG_SHOP_DELAY_MS || 1500)
+      ? Number(process.env.COLLECTOR_LIANDONG_SHOP_DELAY_MS || 0)
       : Number(process.env.COLLECTOR_SHOP_DELAY_MS || 0);
     return collectByKind(source, {
       fetchImpl: opts.fetchImpl,
-      shopDelayMs: shopDelayMs || undefined,
+      shopDelayMs,
+      adaptive:liandong, plan:opts.plan, yieldPage:opts.yieldPage,previous:opts.previous,
+      // The existing global host gate already spaces all linked requests.
+      pageDelayMs:liandong && /(^|\.)(wzyp\.cn|ldxp\.cn)$/.test(shopHost(source))
+        ? Number(process.env.COLLECTOR_PAGE_DELAY_MS || 0) : undefined,
     });
   }
   return collectByKind(source, { fetchImpl: opts.fetchImpl });
@@ -356,13 +362,17 @@ function publishWave(done, failures, stats, removed) {
   return wave.promise.then(result => ({...result,overlay:done.length}));
 }
 
-let hot = new Map();
+let hot = new Map(), targets = new Map();
+function rankHot(view) {
+  targets=new Map();
+  hot=hotShops(view?.offers ?? [],Date.now(),view?.sources,targets);
+}
 function currentSnapshot() {
   return resident ? latest : loadCatalogSnapshot();
 }
 function published(snapshot, publicView) {
   if (resident) latest = snapshot;
-  hot = hotShops(publicView.offers,Date.now(),publicView.sources);
+  rankHot(publicView);
 }
 
 async function prewarmAfterCollect() {
@@ -447,7 +457,8 @@ async function writeBatchCatalog(batchSuccess, failedById, stats, withdrawSource
     offers: merged.offers,
   };
 
-  const path = await writeCatalogSnapshot(snapshot, { previous, changedIds, onPublished: published });
+  const dirty = classificationChanges(previous,snapshot.offers,changedIds);
+  const path = await writeCatalogSnapshot(snapshot, { previous, changedIds:dirty, onPublished: published });
   return { catalogPath: path, overlay: merged.overlaySourceIds.length, retained: merged.retainedSourceIds.length };
 }
 
@@ -478,11 +489,13 @@ export async function runTick(db, pool, opts = {}) {
       return { claimed: 0 };
     }
   } else {
+    if (opts.lane==="catfk" && scheduleYunmao(db)) console.log("[worker] yunmao 502 recovery check scheduled");
+    const fastWave = opts.lane==="shop16688" && opts.pipeline?.fast===true;
     claimed = claimDueShops(db, {
       owner: WORKER_OWNER,
       limit: CLAIM_LIMIT,
-      balance: true, lane:opts.lane, hot, phase:opts.pipeline?.phase,
-      leaseMs: LEASE_MS,
+      balance: true, lane:opts.lane, hot, phase:opts.pipeline?.phase, fastWave,
+      leaseMs: fastWave ? 9*SHOP_BUDGET_MS+120000 : LEASE_MS,
       channelCount,
     });
   }
@@ -491,7 +504,7 @@ export async function runTick(db, pool, opts = {}) {
   }
 
   const gates = hostGates(db);
-  if (opts.pipeline) opts.pipeline.phase = (opts.pipeline.phase + claimed.length) % 4;
+  if (opts.pipeline) opts.pipeline.phase = (opts.pipeline.phase + claimed.length) % 8;
   const runId = `worker-${Date.now()}-${opts.lane || "manual"}`;
   console.log(
     `\n[worker] tick claim=${claimed.length} proxy=${pool.mode} channels=${channelCount} owner=${WORKER_OWNER}`,
@@ -563,13 +576,25 @@ export async function runTick(db, pool, opts = {}) {
       finishedAt: new Date().toISOString() });
   }
 
-  async function processShop(source, transport) {
+  async function processShop(source, transport, yieldPage) {
     const lane = collectionLane(source);
     const cooling = gates.remaining(shopHost(source));
     if (cooling) return defer(source,"host_cooldown",cooling);
     const old = previousByShop.get(source.id) ?? [];
+    const plan = resident && opts.lane==="liandong" && old.length && source.failCount===0
+      ? readPlan(source.id,targets.get(source.id)) : null;
+    const timings = {info:0,categories:0,goods:0,other:0};
+    const fetchRequest = transport ?? globalThis.fetch;
+    const timedTransport = async (url,init)=>{
+      const path = new URL(url?.url ?? url).pathname;
+      const stage = /\/(info|detail)$/.test(path) ? "info" : path.endsWith("/categoryList") ? "categories"
+        : /\/(goodsList|goods\/list)$/.test(path) ? "goods" : "other";
+      const t=Date.now();
+      try { return await fetchRequest(url,init); }
+      finally { timings[stage]+=Date.now()-t; }
+    };
     const result = await runShopRead(async (fetchImpl, remainingMs) => {
-      const collected = await collectOne(source, { fetchImpl });
+      const collected = await collectOne(source, { fetchImpl, plan, yieldPage,previous:old });
       if (collected.ok && collected.collectionComplete && source.collectorKind === "shopApi") {
         const detail = async (url, init) => {
           await throttleHost(url);
@@ -581,17 +606,20 @@ export async function runTick(db, pool, opts = {}) {
       }
       return collected;
     }, {
-      transport, budgetMs: SHOP_BUDGET_MS, beforeRequest:gates.remaining,
+      transport:timedTransport, budgetMs: SHOP_BUDGET_MS, beforeRequest:gates.remaining,
       // Do not spend another request timeout on the serial queue; a failed
       // shop will be retried by the normal backoff schedule.
-      retry: lane !== "liandong",
+      retry: lane !== "liandong" && lane !== "catfk",
     });
     if (result.deferredMs && !result.ok) return defer(source,"host_cooldown",result.deferredMs);
     const finishedAt = new Date().toISOString();
     const withdraw = Boolean(result.withdrawDisplay || closedState(result.displayState));
     const restricted = result.restricted || (!result.ok && (isWafError(result.error) || failureKind(result.error) === "restricted"));
     const offers = result.ok && !withdraw ? result.offers ?? [] : [];
-    const incomplete = result.ok && !withdraw && result.collectionComplete === false;
+    const targeted = result.ok && result.refreshMode==="targeted";
+    const incomplete = result.ok && !withdraw && !targeted && result.collectionComplete === false;
+    const inventory = targeted ? mergeObservation(old,offers) : offers;
+    const fullDue = targeted ? Math.max(30000,plan.fullAt+FULL_PERIOD-Date.now()) : Infinity;
     const retryAfterMs = Math.max(result.retryAfterMs || 0, restricted ? 30 * 60000 : 0);
     const host = result.responseHost || shopHost(source);
     const pause = result.deferredMs ? 0 : hostPause(host,result,source.id);
@@ -604,13 +632,18 @@ export async function runTick(db, pool, opts = {}) {
       ok: result.ok, error: result.error, owner: WORKER_OWNER, at: finishedAt,
       displayState: result.displayState || (withdraw ? "closed" : null),
       withdrawReason: result.withdrawReason, retryAfterMs,
-      successIntervalMs: Math.min(hot.get(source.id) ?? Infinity, refreshInterval(offers, old, incomplete)),
+      successIntervalMs: Math.min(fullDue,hot.get(source.id) ?? Infinity, refreshInterval(offers, old, incomplete)),
     });
     if (completed.action !== "completed") {
       defer(source, "lost-lease");
       return;
     }
 
+    if (resident && lane==="liandong") recordPlan(source.id,result);
+    if (lane==="catfk" && result.ok && result.collectionComplete && offers.some(o=>o.lifecycle!=="pending" && o.price>0) && !withdraw && !pause) {
+      const count=scheduleYunmao(db,{verified:true});
+      if (count) console.log("[worker] verified yunmao recovery, staggered shops:",count);
+    }
     retries += result.retries;
     if (incomplete) partial++;
     if (withdraw) { withdrawn++; withdrawSourceIds.push(source.id); }
@@ -620,7 +653,7 @@ export async function runTick(db, pool, opts = {}) {
         sourceId: source.id,
         sourceMeta: { ...buildSourceMeta(source, result), lastAttemptAt: finishedAt },
         collectionComplete: result.collectionComplete === true,
-        offers,
+        offers:inventory,
       });
     } else {
       failed++;
@@ -633,7 +666,8 @@ export async function runTick(db, pool, opts = {}) {
     appendCrawlRun({
       id: runId + "-" + source.id, runId, sourceId: source.id, kind: source.collectorKind,
       status: withdraw ? "withdrawn" : incomplete ? "partial" : result.ok ? "success" : "failed",
-      lane, targetMs:hot.get(source.id) || null,
+      lane, targetMs:hot.get(source.id) || null, refreshMode:result.refreshMode, pageReads:result.pageReads,
+      slices:result.slices, timings, httpStatus:result.httpStatus,
       offerCount: offers.length, requests: result.requests, retries: result.retries, durationMs: result.durationMs,
       message: withdraw ? result.displayState || "closed" : result.ok ? "collected" : failureKind(result.error),
       nextCollectAt: completed.nextCollectAt, finishedAt,
@@ -645,14 +679,14 @@ export async function runTick(db, pool, opts = {}) {
         source: meta,
         result: { ok: result.ok, offerCount: offers.length, withdrawDisplay: withdraw,
           displayState: result.displayState, collectionComplete: result.collectionComplete },
-        offers, capturedAt: finishedAt,
+        offers:inventory, capturedAt: finishedAt,
       }, { force: withdraw });
     }
   }
 
-  async function safeShop(source, transport) {
+  async function safeShop(source, transport, yieldPage) {
     try {
-      return await processShop(source, transport);
+      return await processShop(source, transport, yieldPage);
     } catch (error) {
       console.error("[worker] shop persistence error", source.id, error.message);
       releaseDeferredShop(db, source.id, WORKER_OWNER);
@@ -682,24 +716,22 @@ export async function runTick(db, pool, opts = {}) {
     }
     await Promise.all([...byChannel.entries()].map(async ([index, queue]) => {
       let cooldown = 0;
-      for (const source of queue) {
-        if (cooldown) { defer(source, "channel_cooldown", cooldown); continue; }
+      await runSlices(queue,async (source,yieldPage) => {
+        if (cooldown) return defer(source,"channel_cooldown",cooldown);
         let channel;
         try {
           channel = await pool.ensureChannel(index);
         } catch {
           cooldown = 5 * 60000;
-          defer(source, "channel_unavailable", cooldown);
-          continue;
+          return defer(source,"channel_unavailable",cooldown);
         }
         if (channel.deferred) {
           cooldown = 5 * 60000;
-          defer(source, "channel_deferred", cooldown);
-          continue;
+          return defer(source,"channel_deferred",cooldown);
         }
         // Only failure to acquire the channel itself can cool the channel.
-        await safeShop(source, channel.fetchImpl);
-      }
+        await safeShop(source,channel.fetchImpl,yieldPage);
+      });
       if (cooldown) deferShopsOnChannel(db, { channelIndex: index, channelCount, delayMs: cooldown });
     }));
   }
@@ -720,6 +752,11 @@ export async function runTick(db, pool, opts = {}) {
   }, PUBLISH_MS);
   const jobs = await Promise.allSettled(groupJobs);
   clearInterval(timer);
+  if (opts.pipeline && opts.lane==="shop16688") {
+    // Fill the 12s publication window only when the previous wave was small and fast.
+    opts.pipeline.fast = success===claimed.length && !partial &&
+      Date.now()-started < claimed.length*1600 && batchSuccess.reduce((n,x)=>n+x.offers.length,0)<1600;
+  }
   await flushing;
   async function finish() {
     await publish();
@@ -749,7 +786,7 @@ export async function runTick(db, pool, opts = {}) {
 export function startCatalogPublisher(db) {
   resident = true;
   latest = loadCatalogSnapshot();
-  hot = hotShops(latest?.offers ?? [],Date.now(),latest?.sources);
+  rankHot(latest);
   promoteHot(db,hot);
 }
 

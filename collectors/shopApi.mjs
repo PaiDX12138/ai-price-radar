@@ -246,7 +246,8 @@ export async function resolveWorkingBase(token, bases, opts = {}) {
         error: error instanceof Error ? error.message : String(error),
       });
       // 被 WAF 拦时换域名只会多打几次，直接停
-      if (isWafError(error) || /Non-JSON response|host cooling/i.test(String(error))) break;
+      if (isWafError(error) || /Non-JSON response|host cooling/i.test(String(error)) ||
+          (opts.stopOnTimeout && /timeout|timed out|aborted/i.test(String(error)))) break;
     }
   }
   return {
@@ -283,13 +284,12 @@ export async function collectShopApi(source, options = {}) {
   const shopDelayMs = options.shopDelayMs ?? DEFAULT_SHOP_DELAY_MS;
   const maxPages = options.maxPages ?? DEFAULT_MAX_PAGES;
   const pageSize = options.pageSize ?? DEFAULT_PAGE_SIZE;
-  const capturedAt = new Date().toISOString();
   const fetchImpl = options.fetchImpl;
 
   if (shopDelayMs > 0) await delay(shopDelayMs);
 
   try {
-    const resolved = await resolveWorkingBase(token, bases, { fetchImpl });
+    const resolved = await resolveWorkingBase(token, bases, { fetchImpl,stopOnTimeout:options.adaptive });
     if (!resolved.ok || !resolved.base || !resolved.infoPayload) {
       const error = cleanText(resolved.error || "Shop info unavailable");
       const banned = isShopBannedError(error);
@@ -343,7 +343,121 @@ export async function collectShopApi(source, options = {}) {
       };
     }
 
-    await delay(pageDelayMs);
+    const offers = [];
+    const seen = new Set();
+    let collectionComplete = true;
+    const prior = new Map((options.previous || []).map(o=>[o.id,o]));
+    function consume(items,pageKeys,capturedAt) {
+      for (const item of items) {
+        const title = cleanText(item.name);
+        const listedPrice = numberOrNull(item.price ?? item.real_price);
+        if (!title || listedPrice === null) { collectionComplete = false; continue; }
+
+        const goodsKey = item.goods_key ? String(item.goods_key) : "";
+        const itemUrl = item.link || (goodsKey ? `${base}/item/${goodsKey}` : sourceUrl);
+        const dedupeKey = goodsKey || itemUrl;
+        if ((!goodsKey && !item.link) || pageKeys.has(dedupeKey)) { collectionComplete = false; continue; }
+        pageKeys.add(dedupeKey);
+        if (seen.has(dedupeKey)) continue;
+        seen.add(dedupeKey);
+
+        const rawStock = item.extend?.stock_count;
+        const parsed = typeof rawStock === "number" || (typeof rawStock === "string" && rawStock.trim())
+          ? numberOrNull(rawStock) : null;
+        const stockCount = Number.isSafeInteger(parsed) && parsed >= 0 ? parsed : null;
+        const disabled = Number(item.status ?? 1) !== 1;
+        const status = disabled ? "out_of_stock" : statusFromStock(stockCount);
+        const categoryName = cleanText(item.category?.name || "");
+        const old=goodsKey && prior.get(`${source.id}-${goodsKey}`);
+        const reuse=old?.comparison?.version===5 && old.sourceTitle===title && old.price===listedPrice &&
+          old.url===itemUrl && (old.tags?.[0] || "")===categoryName;
+        const { productSlug, warranty, classified } = reuse ? old :
+          classifyCatalogTitle(title, { price: listedPrice, url: itemUrl, category: categoryName });
+
+        offers.push({
+          id: `${source.id}-${goodsKey || offers.length}`,
+          productSlug,
+          sourceId: source.id,
+          sourceTitle: title,
+          price: listedPrice,
+          listedPrice,
+          status,
+          lifecycle: disabled ? "delisted" : stockCount == null ? "pending" : "active",
+          lifecycleReason: disabled ? "explicit_listing_status" : stockCount == null ? "unknown_stock" : null,
+          lastVerifiedAt: capturedAt,
+          stockCount: disabled ? 0 : stockCount,
+          url: itemUrl,
+          tags: [categoryName, item.goods_type === "card" ? "card" : null, "shopApi"].filter(Boolean),
+          capturedAt,
+          warranty,
+          goodsKey: goodsKey || null,
+          classified,
+        });
+      }
+
+    }
+
+    const adaptive = options.adaptive && new URL(base).host === "wzyp.cn";
+    const plan = options.plan?.base===base ? options.plan : null;
+    const info = {
+      name:storeName,link:sourceUrl,nickname:shopInfo.nickname || null,host:new URL(base).host,
+      customStatus:display.customStatus,customStatusMsg:display.customStatusMsg,displayState:"open",
+    };
+    let pageReads = 0, slices = 0;
+    async function list(category_id,current,size) {
+      if (pageReads && pageReads%3===0 && options.yieldPage) {
+        await options.yieldPage();
+        slices++;
+      }
+      if (pageDelayMs>0) await delay(pageDelayMs);
+      pageReads++;
+      const observedAt=new Date().toISOString();
+      const payload=await postJson(`${base}/shopApi/Shop/goodsList`,
+        {token,keywords:"",category_id,goods_type:"card",current,pageSize:size},
+        {referer:sourceUrl,origin:base,fetchImpl});
+      if (payload?.code!==1 && isWafError(payload?.msg || payload?.message)) throw Error("禁止访问");
+      return {payload,observedAt};
+    }
+    function reset(){
+      offers.length=0; seen.clear(); collectionComplete=true;
+    }
+    // 500 is verified on the linked public shelf. Do not assume every store
+    // honors that size. Count unique keys, reject truncation and total drift.
+    async function scanAll(expected, target) {
+      const pageKeys=new Set(), pageIndex=new Map();
+      const pages=target?.pages || null;
+      let total = expected;
+      for(let i=0;i<(pages?.length ?? 20);i++) {
+        const page=pages ? pages[i] : i+1;
+        const {payload,observedAt}=await list(0,page,500);
+        const items=payload?.data?.list;
+        const count=numberOrNull(payload?.data?.total);
+        if (payload?.code!==1 || !Array.isArray(items) || !items.length || items.length>500 ||
+            !Number.isSafeInteger(count) || count<=0 || (total!=null && total!==count)) return null;
+        total=count;
+        const offset=offers.length;
+        consume(items,pageKeys,observedAt);
+        if (!collectionComplete || offers.length-offset!==items.length || offers.length>total) return null;
+        for (let j=offset;j<offers.length;j++) {
+          if (!offers[j].goodsKey) return null;
+          pageIndex.set(offers[j].id,page);
+        }
+        if (!pages && offers.length===total) break;
+      }
+      if (pages ? ![...target.targets].every(id=>pageIndex.has(id)) : offers.length!==total) return null;
+      return {
+        ok:true,sourceId:source.id,offers,resolvedBase:base,shopInfo:info,displayState:"open",
+        collectionComplete:!pages, refreshMode:pages?"targeted":"aggregate",pageReads,slices,
+        pageIndex:pages ? undefined : pageIndex,
+      };
+    }
+    if (adaptive && plan?.pages) {
+      const patch=await scanAll(null,plan);
+      if (patch) return patch;
+      reset(); // moved goods or inconsistent pages: a fresh, complete pass
+    }
+
+    if (pageDelayMs>0) await delay(pageDelayMs);
     const categoriesPayload = await postJson(
       `${base}/shopApi/Shop/categoryList`,
       { token, goods_type: "card", category_key: "" },
@@ -359,15 +473,19 @@ export async function collectShopApi(source, options = {}) {
         : [0];
 
     /** @type {any[]} */
-    const offers = [];
-    const seen = new Set();
 
-    let collectionComplete = true;
     // Linked shops expose category 0 as the paginated all-products view.
     // Accept the fast path only if it accounts for every advertised good.
     const advertised = Math.max(Number(categories.find(c=>Number(c.id)===0)?.goods_count)||0,
       selected.reduce((sum,c)=>sum+Number(c.goods_count),0));
-    const aggregate = selected.length > 1 && advertised <= pageSize*maxPages &&
+    let aggregateMismatch = false;
+    if (adaptive && advertised>0 && advertised<=10000 && !plan?.skip) {
+      const full=await scanAll(advertised);
+      if (full) return full;
+      reset();
+      aggregateMismatch=true;
+    }
+    const aggregate = !adaptive && selected.length > 1 && advertised <= pageSize*maxPages &&
       /(^|\.)(wzyp\.cn|ldxp\.cn)$/i.test(hostOf(base));
     for (const categoryId of aggregate ? [0,...categoryIds] : categoryIds) {
       let ended = false;
@@ -375,19 +493,7 @@ export async function collectShopApi(source, options = {}) {
       let expected = numberOrNull(categories.find(c => Number(c.id) === categoryId)?.goods_count) ?? 0;
       const pageKeys = new Set();
       for (let page = 1; page <= maxPages; page += 1) {
-        await delay(pageDelayMs);
-        const listPayload = await postJson(
-          `${base}/shopApi/Shop/goodsList`,
-          {
-            token,
-            keywords: "",
-            category_id: categoryId,
-            goods_type: "card",
-            current: page,
-            pageSize,
-          },
-          { referer: sourceUrl, origin: base, fetchImpl },
-        );
+        const {payload:listPayload,observedAt} = await list(categoryId,page,pageSize);
         if (listPayload?.code !== 1 || !Array.isArray(listPayload?.data?.list)) {
           collectionComplete = false;
           break;
@@ -397,49 +503,7 @@ export async function collectShopApi(source, options = {}) {
         received += items.length;
         if (!items.length) { ended = true; break; }
 
-        for (const item of items) {
-          const title = cleanText(item.name);
-          const listedPrice = numberOrNull(item.price ?? item.real_price);
-          if (!title || listedPrice === null) { collectionComplete = false; continue; }
-
-          const goodsKey = item.goods_key ? String(item.goods_key) : "";
-          const itemUrl = item.link || (goodsKey ? `${base}/item/${goodsKey}` : sourceUrl);
-          const dedupeKey = goodsKey || itemUrl;
-          if ((!goodsKey && !item.link) || pageKeys.has(dedupeKey)) { collectionComplete = false; continue; }
-          pageKeys.add(dedupeKey);
-          if (seen.has(dedupeKey)) continue;
-          seen.add(dedupeKey);
-
-          const rawStock = item.extend?.stock_count;
-          const parsed = typeof rawStock === "number" || (typeof rawStock === "string" && rawStock.trim())
-            ? numberOrNull(rawStock) : null;
-          const stockCount = Number.isSafeInteger(parsed) && parsed >= 0 ? parsed : null;
-          const disabled = Number(item.status ?? 1) !== 1;
-          const status = disabled ? "out_of_stock" : statusFromStock(stockCount);
-          const categoryName = cleanText(item.category?.name || "");
-          const { productSlug, warranty, classified } = classifyCatalogTitle(title, { price: listedPrice, url: itemUrl, category: categoryName });
-
-          offers.push({
-            id: `${source.id}-${goodsKey || offers.length}`,
-            productSlug,
-            sourceId: source.id,
-            sourceTitle: title,
-            price: listedPrice,
-            listedPrice,
-            status,
-            lifecycle: disabled ? "delisted" : stockCount == null ? "pending" : "active",
-            lifecycleReason: disabled ? "explicit_listing_status" : stockCount == null ? "unknown_stock" : null,
-            lastVerifiedAt: capturedAt,
-            stockCount: disabled ? 0 : stockCount,
-            url: itemUrl,
-            tags: [categoryName, item.goods_type === "card" ? "card" : null, "shopApi"].filter(Boolean),
-            capturedAt,
-            warranty,
-            goodsKey: goodsKey || null,
-            classified,
-          });
-        }
-
+        consume(items,pageKeys,observedAt);
         if (items.length < pageSize || (expected > 0 && received >= expected && Number(listPayload.data.total) === expected)) { ended = true; break; }
       }
       if (!ended || received < expected) collectionComplete = false;
@@ -456,22 +520,14 @@ export async function collectShopApi(source, options = {}) {
     if (seen.size < advertised) collectionComplete = false;
     return {
       ok: true,
-      collectionComplete,
+      collectionComplete,aggregateMismatch,pageReads,slices,refreshMode:"categories",
       sourceId: source.id,
       error: null,
       offers,
       resolvedBase: base,
       withdrawDisplay: false,
       displayState: "open",
-      shopInfo: {
-        name: storeName,
-        link: sourceUrl,
-        nickname: shopInfo.nickname || null,
-        host: new URL(base).host,
-        customStatus: display.customStatus,
-        customStatusMsg: display.customStatusMsg,
-        displayState: "open",
-      },
+      shopInfo:info,
     };
   } catch (error) {
     const msg = error instanceof Error ? error.message : String(error);

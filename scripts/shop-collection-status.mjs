@@ -62,7 +62,14 @@ if (existsSync(log)) {
         batches.push({ finishedAt, attempted, success, failed, deferred, partial, withdrawn, retries, timeouts, durationMs });
       } else if (row.sourceId && Number.isFinite(row.durationMs) && /^(success|partial|withdrawn|failed)$/.test(row.status)) {
         const name = /^[a-z0-9]{1,24}$/.test(row.lane || "") ? row.lane : "legacy";
-        const sample = lanes[name] ??= {attempts:0,leaders:0,success:0,failed:0,slow:0};
+        const sample = lanes[name] ??= {attempts:0,leaders:0,success:0,failed:0,slow:0,
+          aggregate:0,targeted:0,categories:0,gateway502:0,requests:0,durations:[],
+          responseMs:{info:0,categories:0,goods:0,other:0}};
+        if (["aggregate","targeted","categories"].includes(row.refreshMode)) sample[row.refreshMode]++;
+        if (row.httpStatus===502) sample.gateway502++;
+        sample.requests+=row.requests || 0;
+        sample.durations.push(row.durationMs);
+        for (const k of Object.keys(sample.responseMs)) sample.responseMs[k]+=row.timings?.[k]||0;
         sample.attempts++;
         if (row.targetMs && row.targetMs<=240000) sample.leaders++;
         if (row.status==="success") sample.success++;
@@ -75,6 +82,13 @@ if (existsSync(log)) {
   } finally {
     closeSync(fd);
   }
+}
+for (const lane of Object.values(lanes)) {
+  const d=lane.durations.sort((a,b)=>a-b);
+  lane.avgMs=Math.round(d.reduce((n,x)=>n+x,0)/d.length);
+  lane.avgRequests=+(lane.requests/d.length).toFixed(2);
+  lane.p95Ms=d[Math.ceil(.95*d.length)-1];
+  delete lane.durations;
 }
 durations.sort((a, b) => a - b);
 const percentile = p => durations[Math.ceil(durations.length * p) - 1] ?? null;
