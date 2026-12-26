@@ -74,7 +74,7 @@ export function throttleHost(url) {
 export function isWafError(error) {
   const msg = String(error instanceof Error ? error.message : error || "");
   return (
-    /Non-JSON response/i.test(msg) ||
+    /HTTP (?:401|429|567)\b|too many requests/i.test(msg) ||
     /arg1=/i.test(msg) ||
     /\b403\b/.test(msg) ||
     /访问频率|频率过快|人机|验证码|禁止访问|forbidden/i.test(msg)
@@ -239,13 +239,14 @@ export async function resolveWorkingBase(token, bases, opts = {}) {
         base,
         error: cleanText(infoPayload?.msg || infoPayload?.message || `code=${infoPayload?.code}`),
       });
+      if (isWafError(failures.at(-1).error)) break;
     } catch (error) {
       failures.push({
         base,
         error: error instanceof Error ? error.message : String(error),
       });
       // 被 WAF 拦时换域名只会多打几次，直接停
-      if (isWafError(error)) break;
+      if (isWafError(error) || /Non-JSON response|host cooling/i.test(String(error))) break;
     }
   }
   return {

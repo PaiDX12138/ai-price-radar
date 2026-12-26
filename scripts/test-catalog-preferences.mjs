@@ -38,6 +38,8 @@ if (process.argv[2] !== "--fixture") {
     products: [{ slug: "test", name: "Test", platform: "chatgpt", deliveryType: "其他" }],
     offers: ["a1", "a2", "b1", "c1"].map((id, i) => ({
       id, sourceId: id[0], productSlug: "test", sourceTitle: id, price: i + 1,
+      url:"https://fixture.invalid/item/"+id,
+      comparison:{version:5,slug:"test",status:"eligible",unit:"fixture",reasons:[],warranty:{kind:"unknown"}},
       status: "in_stock", stockCount: 7, capturedAt: now, warranty: false, tags: [],
     })),
   };

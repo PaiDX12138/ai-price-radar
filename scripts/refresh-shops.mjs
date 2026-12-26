@@ -10,11 +10,13 @@ import { getSharedProxyPool, getLiandongChannelCount } from "../collectors/proxy
 import { runTick } from "./worker.mjs";
 import { PUBLIC_SNAPSHOT_PATH } from "../collectors/persist.mjs";
 
+import { shopHost } from "../collectors/collection-scheduler.mjs";
 import { sync16688, seeds, numberOf } from "../collectors/registry16688.mjs";
 export { sync16688, seeds };
 export function queue(db, only16688, now=new Date().toISOString()) {
   const targets=listShops(db,{enabled:true}).filter(r=>!only16688 || r.collector_kind==="shop16688");
-  const shops=targets.filter(r=>!["unsupported","disabled"].includes(r.status) &&
+  const paused=new Set(db.prepare("SELECT host FROM shop_host_pauses WHERE until_at>?").all(now).map(r=>r.host));
+  const shops=targets.filter(r=>!paused.has(shopHost(r)) && !["unsupported","disabled"].includes(r.status) &&
     !(r.lease_until && r.lease_until>=now) && !(r.cooldown_until>now) &&
     !((r.status==="resting" || r.last_collect_ok===0 || r.fail_count>0) && r.next_collect_at>now));
   const priority = r=>r.collector_kind!=="shop16688"?2:["S226314","S921993","S805198"].includes(numberOf(r))?0:1;

@@ -50,6 +50,7 @@ export function boundedMs(value, fallback, min, max) {
 // never repeat completed pages and never retry limits, denials or invalid payloads.
 export async function runShopRead(read, {
   transport = globalThis.fetch,
+  beforeRequest, retry = true,
   requestMs = boundedMs(process.env.COLLECTOR_TIMEOUT_MS, 15000, 1000, 30000),
   budgetMs = boundedMs(process.env.WORKER_SHOP_BUDGET_MS, 90000, 15000, 180000),
   retryDelay = 600 + Math.floor(Math.random() * 800),
@@ -59,6 +60,7 @@ export async function runShopRead(read, {
   let retries = 0;
   let requests = 0;
   let denial = "";
+  let responseHost = "", httpStatus = 0, deferredMs = 0;
   let retryAfterMs = 0;
   let timer;
   const deadline = new Promise((_, reject) => {
@@ -73,12 +75,21 @@ export async function runShopRead(read, {
       controller.signal.throwIfAborted();
       init.signal?.throwIfAborted();
       if (denial) throw new Error(denial);
+      responseHost = new URL(url?.url ?? url).host.toLowerCase();
+      httpStatus = 0;
+      deferredMs = beforeRequest?.(responseHost) || 0;
+      if (deferredMs) {
+        denial = "host cooling";
+        throw new Error(denial);
+      }
       const timeout = AbortSignal.timeout(requestMs);
       const signal = AbortSignal.any([controller.signal, timeout, ...(init.signal ? [init.signal] : [])]);
       try {
         requests++;
         const res = await transport(url, { ...init, signal });
-        if ([401, 403, 429, 567, 500, 502, 503, 504].includes(res.status)) {
+        httpStatus = res.status;
+        if ([401, 403, 429, 567, 500, 502, 503, 504].includes(res.status) ||
+            (res.status >= 400 && res.headers?.get("retry-after"))) {
           const header = res.headers?.get("retry-after");
           if (header) {
             const delay = /^\d+$/.test(header) ? Number(header) * 1000 : Date.parse(header) - Date.now();
@@ -91,7 +102,7 @@ export async function runShopRead(read, {
         return res;
       } catch (error) {
         const kind = timeout.aborted ? "timeout" : failureKind(error.message);
-        if (denial || retries || (signal.aborted && !timeout.aborted) ||
+        if (!retry || denial || retries || (signal.aborted && !timeout.aborted) ||
             !["timeout", "transient"].includes(kind) ||
             Date.now() - start + retryDelay + requestMs >= budgetMs) throw error;
         retries++;
@@ -115,31 +126,49 @@ export async function runShopRead(read, {
     clearTimeout(timer);
     controller.abort();
   }
-  return { ...result, retries, requests, retryAfterMs, restricted: failureKind(denial) === "restricted", durationMs: Date.now() - start };
+  return { ...result, retries, requests, retryAfterMs, responseHost, httpStatus, deferredMs, restricted: failureKind(denial) === "restricted", durationMs: Date.now() - start };
 }
 
 // Price leaders, warranty leaders and backups are per product, not a global
 // cheapest-N list. Historic quotes can nominate a recheck, never set a price.
-export function hotShops(offers, now = Date.now()) {
+export function hotShops(offers, now = Date.now(), sources = []) {
+  const index = priceCandidates(now);
+  for (const o of offers) index.add(o);
+  return index.rank(sources).hot;
+}
+
+// Also used by the streaming audit. Retain just the best observed offer per
+// source/bucket, not the whole public feed. This is NOT a public price filter.
+export function priceCandidates(now) {
   const groups = new Map();
-  for (const o of offers) {
+  function add(o) {
     const age = now - Date.parse(o.lastSeenAt || o.capturedAt);
     const c = o.comparison;
     if (!(age >= 0 && age < 86400000) || c?.version !== 5 || c.slug !== o.productSlug ||
         c.status !== "eligible" || !(o.price > 0) || !["in_stock","low_stock"].includes(o.status) ||
-        (o.stockCount != null && o.stockCount <= 0) || ["pending","delisted"].includes(o.lifecycle)) continue;
+        (o.stockCount != null && o.stockCount <= 0) || ["pending","delisted"].includes(o.lifecycle)) return;
     const keys = [o.productSlug + (o.warranty ? ":long" : ":short")];
     if (c.monthlyExclusive) keys.push(o.productSlug + ":monthly");
     for (const key of keys) {
       if (!groups.has(key)) groups.set(key,new Map());
       const g = groups.get(key);
-      g.set(o.sourceId,Math.min(g.get(o.sourceId) ?? Infinity,o.price));
+      const old = g.get(o.sourceId);
+      if (!old || old.price > o.price || (old.price === o.price && old.age > age))
+        g.set(o.sourceId,{price:o.price,age});
     }
   }
-  const hot = new Map();
-  for (const [key,g] of groups) {
-    const top = [...g].sort((a,b)=>a[1]-b[1] || a[0].localeCompare(b[0])).slice(0,key.startsWith("chatgpt-plus:") ? 8 : 3);
-    top.forEach(([id],i)=>hot.set(id,Math.min(hot.get(id) ?? Infinity, (i===0 ? 4 : 9)*minute)));
+  function rank(sources) {
+    const failed = new Set(sources.filter(s=>s.collectStatus==="failed").map(s=>s.id));
+    const hot = new Map(), leaders = [];
+    for (const [key,g] of groups) {
+      const plus = key.startsWith("chatgpt-plus:");
+      const top = [...g].filter(([id])=>!failed.has(id))
+        .sort((a,b)=>a[1].price-b[1].price || a[0].localeCompare(b[0])).slice(0,plus ? 8 : 3);
+      if (!top.length) continue;
+      leaders.push({id:top[0][0],key,age:top[0][1].age});
+      top.forEach(([id],i)=>hot.set(id,Math.min(hot.get(id) ?? Infinity, (i ? 9 : plus ? 3 : 4)*minute)));
+    }
+    return {hot,leaders};
   }
-  return hot;
+  return {add,rank};
 }

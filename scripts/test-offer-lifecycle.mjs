@@ -3,7 +3,11 @@ import { reconcileOffers, verifyMissingShopApiOffers } from "../collectors/offer
 import { mergeCatalogBySourceId } from "../collectors/persist.mjs";
 const at = "2026-10-23T00:00:00Z";
 const old = { id: "one", sourceId: "shop", productSlug: "chatgpt-plus", sourceTitle: "ChatGPT Plus 成品号", price: 12, capturedAt: at, lastSeenAt: at, url: "https://wzyp.cn/item/test123", status: "in_stock" };
-assert.equal(reconcileOffers([old], [], { complete: false })[0].lifecycle, undefined);
+const [partial] = reconcileOffers([old], [], { complete: false });
+assert.equal(partial.lifecycle, "pending");
+assert.equal(partial.lifecycleReason, "partial_list_unconfirmed");
+assert.equal(partial.lastSeenAt, at);
+assert.equal(partial.completeMisses, undefined);
 assert.equal(reconcileOffers([old], [], { complete: true })[0].lifecycle, "pending");
 const gone = { ...old, lifecycle: "delisted", delistedAt: at };
 assert.equal(reconcileOffers([gone], [], { complete: true })[0].lifecycle, "delisted");

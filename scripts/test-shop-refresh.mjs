@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import assert from "node:assert/strict";
 import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -67,14 +68,14 @@ try {
     cpSync(join(root, path), join(dir, path), { recursive: true, filter: file => !/\.[^\\/.]+$/.test(file) || /\.[mc]js$/i.test(file) });
   }
   for (const path of ["config/catalog-classification-evidence.json", "scripts/reclassify-offers-once.mjs",
-    "scripts/load-env-local.mjs", "scripts/worker.mjs", "scripts/refresh-shops.mjs", "config/sources.16688.json"]) {
+    "scripts/load-env-local.mjs", "scripts/worker.mjs", "scripts/refresh-shops.mjs", "scripts/shop-collection-status.mjs", "config/sources.16688.json"]) {
     mkdirSync(dirname(join(dir, path)), { recursive: true });
     cpSync(join(root, path), join(dir, path));
   }
-  Object.assign(process.env, { NEXT_PUBLIC_SITE_URL: "", PREWARM_BASE_URL: "", COLLECTOR_PAGE_DELAY_MS: "0", COLLECTOR_LIANDONG_HOST_GAP_MS:"0",
+  Object.assign(process.env, { NEXT_PUBLIC_SITE_URL: "", PREWARM_BASE_URL: "", COLLECTOR_PAGE_DELAY_MS: "0", COLLECTOR_LIANDONG_HOST_GAP_MS:"0", COLLECTOR_LIANDONG_SHOP_DELAY_MS:"0",
     COLLECTOR_SHOP_DELAY_MS: "0", WORKER_CLAIM_LIMIT: "64" });
   const load = path => import(pathToFileURL(join(dir, path)).href);
-  const { runTick } = await load("scripts/worker.mjs");
+  const { runTick, startCatalogPublisher } = await load("scripts/worker.mjs");
   const { insertShop, openShopsDb, getShop, claimShopById, completeShopCollect } = await load("collectors/shops-db.mjs");
   db = openShopsDb(":memory:");
   const insert = (id, platform = "yunmao") => insertShop(db, {
@@ -110,6 +111,9 @@ try {
   const readLogs = () => readFileSync(join(dir, "data/crawl_runs.jsonl"), "utf8").trim().split("\n").map(JSON.parse);
   assert.equal(readLogs().find(row => row.message === "restricted").requests, 1);
   assert.ok(Date.parse(getShop(db, "shop").next_collect_at) >= Date.now() + 59 * minute);
+  assert.equal((await tick()).claimed,0,"forced jobs must respect Retry-After");
+  // Advance the fixture past both the shop and the host deadlines.
+  db.exec("UPDATE shops SET cooldown_until=NULL WHERE id='shop'; DELETE FROM shop_host_pauses");
   mode = "malformed";
   assert.equal((await tick()).failed, 1);
   assert.equal(snapshot().offers.length, 1);
@@ -203,6 +207,66 @@ try {
   enqueue(db);
   assert.equal(getShop(db,"waiting0").next_collect_at,before);
   assert.equal(getShop(db,"s1").lease_owner,"priority");
+  const livePool = {mode:"test",channelCount:1,ensureChannel:async()=>({fetchImpl:globalThis.fetch})};
+  const addLink = (id,host="linked.invalid") => insertShop(db,{
+    id,name:id,platform:"liandong",collectorKind:"shopApi",baseUrl:"https://"+host,
+    shopToken:id,nextCollectAt:"2020-01-01T00:00:00.000Z",
+  });
+  const observed = [];
+  globalThis.fetch = async (url,init)=>{
+    const {token}=JSON.parse(init.body);
+    observed.push(token);
+    if (token==="bad") return new Response("<html>gateway</html>",{status:522});
+    if (token==="html") return new Response("<html>maintenance</html>");
+    if (token==="denied") return new Response(null,{status:403});
+    if (token==="limit") return new Response(null,{status:429,headers:{"Retry-After":"3600"}});
+    if (url.endsWith("/info")) return Response.json({code:1,data:{custom_status:1}});
+    if (url.endsWith("/categoryList")) return Response.json({code:1,data:[]});
+    return Response.json({code:1,data:{total:1,list:[{goods_key:"a",name:"GPT Plus 成品号",price:30,extend:{stock_count:2}}]}});
+  };
+  const ids = ["bad","html","denied","healthy"];
+  ids.forEach(id=>addLink(id));
+  const isolated=await runTick(db,livePool,{shopIds:ids});
+  assert.equal(isolated.success,1);
+  assert.equal(isolated.failed,3);
+  assert.equal(isolated.deferred,0);
+  assert.equal(getShop(db,"healthy").last_collect_ok,1);
+  assert.equal(getShop(db,"healthy").cooldown_until,null);
+  assert.equal(observed.filter(t=>t==="denied").length,1);
+  addLink("limit"); addLink("blocked"); addLink("other","separate.invalid");
+  const gated=await runTick(db,livePool,{shopIds:["limit","blocked","other"]});
+  assert.equal(gated.failed,1);
+  assert.equal(gated.deferred,1);
+  assert.equal(gated.success,1);
+  assert.equal(observed.includes("blocked"),false);
+  assert.equal(getShop(db,"blocked").fail_count,0);
+  assert.equal(getShop(db,"other").last_collect_ok,1);
+  addLink("newWhilePaused");
+  assert.equal(claimDueShops(db,{owner:"later",lane:"liandong"}).some(x=>x.id==="newWhilePaused"),false);
+  assert.ok(Date.parse(db.prepare("SELECT until_at FROM shop_host_pauses WHERE host='linked.invalid'").get().until_at)>Date.now()+59*minute);
+  assert.ok(!queue(db,false).shops.some(s=>s.id==="newWhilePaused"));
+  const dbPath=join(dir,"status.sqlite");
+  await db.backup(dbPath);
+  const stats=JSON.parse(execFileSync(process.execPath,["scripts/shop-collection-status.mjs"],{
+    cwd:dir,env:{...process.env,SHOPS_DB_PATH:dbPath},encoding:"utf8",
+  }));
+  assert.equal(stats.hostPauses[0].reason,"retry_after");
+  assert.equal(stats.lanes15mSample.liandong.failed,4);
+  assert.ok(stats.platforms.find(r=>r.platform==="liandong").hostPaused>=6);
+  assert.ok(!JSON.stringify(stats).includes("linked.invalid"));
+  startCatalogPublisher(db);
+  addLink("liveA","live-a.invalid");
+  insertShop(db,{id:"liveB",name:"liveB",collectorKind:"shopApi",platform:"qxvx",
+    baseUrl:"https://live-b.invalid",shopToken:"liveB",nextCollectAt:"2020-01-01T00:00:00.000Z"});
+  const streams = [{phase:0},{phase:0}];
+  const waves=await Promise.all(["liveA","liveB"].map((id,i)=>runTick(db,livePool,{shopId:id,pipeline:streams[i]})));
+  await Promise.all(streams.map(s=>s.tail));
+  assert.ok(waves.every(w=>w.success===1));
+  const final=snapshot();
+  for (const id of ["liveA","liveB","healthy"]) assert.equal(final.offers.filter(o=>o.sourceId===id).length,1);
+  assert.equal(final.stats.sourcesSuccess,2);
+  console.log("PASS resident coalesced publication and multi-lane preservation");
+  console.log("PASS linked shop isolation: 522, HTML, 403, same-host Retry-After, cross-host progress");
   console.log("shop refresh OK: idempotent 16688 sync, disabled preservation, worker, public snapshot");
 } finally {
   globalThis.fetch = fetchBefore;

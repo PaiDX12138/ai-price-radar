@@ -1,0 +1,94 @@
+import { hostOf } from "./util.mjs";
+
+const minute = 60000;
+
+// The DB selector and dispatcher must agree, including custom shop domains.
+export function shopHost(s) {
+  return (s.collector_kind ?? s.collectorKind) === "shop16688"
+    ? "www.16688.com.cn" : hostOf(s.base_url ?? s.baseUrl ?? "");
+}
+
+export function collectionLane(s) {
+  const host = shopHost(s);
+  if (host === "www.16688.com.cn") return "shop16688";
+  if (s.platform === "liandong" || /(^|\.)(wzyp\.cn|ldxp\.cn)$/i.test(host)) return "liandong";
+  if (s.platform === "yunmao" && host === "catfk.com") return "catfk";
+  if (s.platform === "qxvx") return "qxvx";
+  if (s.platform === "yunmao" || (s.collector_kind ?? s.collectorKind) === "shopApi") return "yunmao";
+  return "independent";
+}
+
+// Input is oldest-due first. Keep separate clocks for price leaders, alternatives,
+// and ordinary shops. A saturated backup queue cannot displace every leader.
+// Carry the phase across short batches (even WORKER_CLAIM_LIMIT=1).
+export function orderDue(rows, hot, phase = 0) {
+  const queues = [[], [], []];
+  for (const r of rows) {
+    const interval = hot.get(r.id);
+    const first = !r.last_collect_at && r.submitted_by === "user";
+    const recovery = r.last_collect_ok !== 1 && ["16688-s226314","16688-s921993","16688-s805198"].includes(r.id);
+    const tier = first || recovery || interval <= 4*minute ? 0 : interval ? 1 : 2;
+    const since = Date.parse(r.last_collect_at || r.next_collect_at || "") || 0;
+    // At most three Plus buckets. Reserve one leader slot when a Plus
+    // winner is due, even on the first pass through a multi-hour backlog.
+    const deadline = first || recovery ? 0 : since + (interval || 0);
+    queues[tier].push({r, deadline});
+  }
+  for (const q of queues.slice(0,2)) q.sort((a,b)=>a.deadline-b.deadline);
+  const core = queues[0].findIndex(x=>hot.get(x.r.id)===3*minute);
+  if (core>0) queues[0].unshift(...queues[0].splice(core,1));
+  const out = [], pos = [0,0,0];
+  const order = [[0,1,2],[0,1,2],[1,0,2],[2,0,1]];
+  while (out.length < rows.length) {
+    const tier = order[(phase+out.length)%4].find(i=>pos[i]<queues[i].length);
+    out.push(queues[tier][pos[tier]++].r);
+  }
+  return out;
+}
+
+// One malformed listing, one slow shop, or repeated failures of the same shop
+// never prove a host outage. Keep the counter bounded and reset on recovery.
+export function createHostPolicy() {
+  const streaks = new Map();
+  return (host, result, id, now = Date.now()) => {
+    const error = String(result.error || "");
+    const explicit = result.httpStatus === 429 || result.httpStatus === 567 ||
+      /arg1=|访问频率|频率过快|too many requests|人机验证|验证码/i.test(error);
+    if (explicit || result.retryAfterMs > 0) {
+      streaks.delete(host);
+      return Math.max(result.retryAfterMs || 0, explicit ? 30*minute : 0);
+    }
+    const denied = result.httpStatus === 403;
+    const gateway = result.httpStatus
+      ? [500,502,503,504,520,521,522,523,524].includes(result.httpStatus)
+      : /HTTP (?:50[0234]|52[0-4])\b|fetch failed|ETIMEDOUT|ECONNRESET|shop timeout/i.test(error);
+    if (result.ok || result.withdrawDisplay || (!denied && !gateway)) {
+      streaks.delete(host);
+      return 0;
+    }
+    const prev = streaks.get(host);
+    if (id && prev?.id === id) return 0;
+    const n = prev && now <= prev.expires && prev.denied === denied ? Math.min(5,prev.n+1) : 1;
+    const delay = n < 2 ? 0 : denied ? 30*minute : Math.min(30,5*2**(n-2))*minute;
+    streaks.set(host,{n,id,denied,expires:now+delay+5*minute});
+    return delay;
+  };
+}
+
+// A limit belongs to the *actual* responding host (including fallback hosts).
+// Store a single deadline rather than rewriting hundreds of next_collect_at's.
+export function hostGates(db) {
+  const get = db.prepare("SELECT until_at FROM shop_host_pauses WHERE host=?");
+  const set = db.prepare(`INSERT INTO shop_host_pauses(host,until_at,reason) VALUES (?,?,?)
+    ON CONFLICT(host) DO UPDATE SET until_at=excluded.until_at,reason=excluded.reason
+    WHERE excluded.until_at > shop_host_pauses.until_at`);
+  return {
+    remaining(host) {
+      const until = host && get.get(host)?.until_at;
+      return until ? Math.max(0,Date.parse(until)-Date.now()) : 0;
+    },
+    pause(host,ms,reason) {
+      if (host && ms > 0) set.run(host,new Date(Date.now()+ms).toISOString(),reason);
+    }
+  };
+}

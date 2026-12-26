@@ -4,6 +4,7 @@
  *
  * listed_at: set once on INSERT, never overwritten by upsert.
  */
+import { collectionLane, orderDue, shopHost } from "./collection-scheduler.mjs";
 import Database from "better-sqlite3";
 import { closedState, nextOpeningCheck } from "./shop-refresh.mjs";
 import { existsSync, mkdirSync, readFileSync, statSync } from "node:fs";
@@ -15,6 +16,12 @@ const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 export const DEFAULT_SHOPS_DB_PATH = join(root, "data", "shops.sqlite");
 
 const SCHEMA_SQL = `
+CREATE TABLE IF NOT EXISTS shop_host_pauses (
+  host TEXT PRIMARY KEY,
+  until_at TEXT NOT NULL,
+  reason TEXT NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS shops (
   id TEXT PRIMARY KEY,
   name TEXT NOT NULL,
@@ -704,7 +711,8 @@ export function scheduleShopCollectNow(db, shopId, opts = {}) {
       `UPDATE shops SET
          next_collect_at = @now,
          updated_at = @now
-       WHERE id = @id AND enabled = 1
+       WHERE id = @id AND enabled = 1 AND status NOT IN ('disabled','unsupported')
+         AND COALESCE(cooldown_until,'') <= @now
          AND (status != 'resting' OR next_collect_at IS NULL OR next_collect_at <= @now)`,
     )
     .run({ id, now: nowIso });
@@ -747,7 +755,8 @@ export function claimShopById(db, opts) {
          updated_at = @now
        WHERE id = @id
          AND enabled = 1
-         AND status != 'unsupported'
+         AND status NOT IN ('disabled','unsupported')
+         AND COALESCE(cooldown_until,'') <= @now
          AND (status != 'resting' OR next_collect_at IS NULL OR next_collect_at <= @now)
          AND (lease_until IS NULL OR lease_until < @now)`,
     )
@@ -785,12 +794,13 @@ export function claimDueShops(db, opts) {
   const leaseUntil = new Date(Date.parse(nowIso) + leaseMs).toISOString();
 
   const selectIds = db.prepare(
-    `SELECT id, platform, collector_kind, channel_index, submitted_by, last_collect_at, last_collect_ok, next_collect_at FROM shops
+    `SELECT id, platform, collector_kind, base_url, channel_index, submitted_by, last_collect_at, last_collect_ok, next_collect_at FROM shops
      WHERE enabled = 1
        AND status NOT IN ('unsupported','disabled')
        AND (next_collect_at IS NULL OR next_collect_at <= ?)
        AND (lease_until IS NULL OR lease_until < ?)
-     ORDER BY next_collect_at ASC, id ASC`,
+       AND COALESCE(cooldown_until,'') <= ?
+     ORDER BY next_collect_at ASC, last_collect_at ASC, id ASC`,
   );
   const claimOne = db.prepare(
     `UPDATE shops SET
@@ -808,37 +818,22 @@ export function claimDueShops(db, opts) {
   /** @type {ReturnType<typeof shopRowToCollectTarget>[]} */
   const claimed = [];
   const tx = db.transaction(() => {
-    let rows = selectIds.all(nowIso, nowIso);
-    if (opts.lane) rows = rows.filter(r => {
-      const lane = r.platform === "liandong" ? "liandong" : r.collector_kind === "shop16688" ? "shop16688" : "other";
-      return lane === opts.lane;
-    });
-    if (opts.hot) {
-      // Reserve every fourth position for the oldest due work. A steady
-      // stream of cheap listings must not starve discovery or failed retries.
-      const priority = r => {
-        if (!r.last_collect_at && r.submitted_by === "user") return -Infinity;
-        if (r.last_collect_ok !== 1 && ["16688-s226314","16688-s921993","16688-s805198"].includes(r.id)) return -1;
-        const interval = opts.hot.get(r.id);
-        return interval ? Date.parse(r.last_collect_at || r.next_collect_at || nowIso) + interval : Infinity;
-      };
-      const urgent = rows.filter(r=>priority(r)<Infinity).sort((a,b)=>priority(a)-priority(b));
-      const due = rows.filter(r=>priority(r)===Infinity);
-      rows = [];
-      let h=0,d=0;
-      while (h<urgent.length || d<due.length) {
-        rows.push(h<urgent.length && (rows.length%4!==3 || d>=due.length) ? urgent[h++] : due[d++]);
-      }
-    }
+    const blocked = new Set(db.prepare("SELECT host FROM shop_host_pauses WHERE until_at>?").all(nowIso).map(r=>r.host));
+    let rows = selectIds.all(nowIso, nowIso, nowIso).filter(r =>
+      (!opts.lane || collectionLane(r) === opts.lane) && (!blocked.size || !blocked.has(shopHost(r))));
+    if (opts.hot) rows = orderDue(rows,opts.hot,opts.phase);
     const lanes = new Map();
-    for (const { id, platform, collector_kind: kind, channel_index: index } of rows) {
+    const hosts = new Map();
+    for (const candidate of rows) {
       if (claimed.length >= limit) break;
+      const {id,channel_index:index} = candidate;
       const channelIndex = (index ?? hashShopId(id)) % channelCount;
-      // Bound queued waves so one slow serial group cannot occupy all leases.
-      const lane = platform === "liandong" ? "liandong:" + channelIndex :
-        kind === "shop16688" ? "shop16688" : kind === "shopApi" ? (platform === "qxvx" ? platform : "yunmao") : "independent";
-      const capacity = lane === "independent" ? 12 : lane.startsWith("liandong:") || lane === "shop16688" ? 4 : 6;
-      if (opts.balance && (lanes.get(lane) || 0) >= capacity) continue;
+      const group = collectionLane(candidate);
+      const lane = group === "liandong" ? "liandong:" + channelIndex : group;
+      const host = shopHost(candidate) || id;
+      const capacity = group === "catfk" ? 2 : 4;
+      const perHost = ["independent","yunmao","qxvx"].includes(group) ? 1 : capacity;
+      if (opts.balance && ((lanes.get(lane) || 0) >= capacity || (hosts.get(host) || 0) >= perHost)) continue;
       const info = claimOne.run({
         id,
         owner,
@@ -849,6 +844,7 @@ export function claimDueShops(db, opts) {
       if (info.changes !== 1) continue;
       const row = getRow.get(id);
       if (row) {
+        hosts.set(host,(hosts.get(host)||0)+1);
         lanes.set(lane, (lanes.get(lane) || 0) + 1);
         claimed.push(shopRowToCollectTarget(row));
       }
@@ -902,6 +898,7 @@ export function completeShopCollect(db, shopId, result) {
     `UPDATE shops SET
       fail_count = @fail_count,
       next_collect_at = @next_collect_at,
+      cooldown_until = @cooldown,
       last_collect_at = @at,
       last_collect_ok = @ok,
       last_error = @error,
@@ -922,6 +919,7 @@ export function completeShopCollect(db, shopId, result) {
     id,
     owner: result.owner || null,
     fail_count: failCount,
+    cooldown: result.retryAfterMs > 0 ? new Date(Date.parse(at)+result.retryAfterMs).toISOString() : null,
     next_collect_at: nextCollectAt,
     at,
     ok: ok ? 1 : 0,
@@ -937,7 +935,7 @@ export function completeShopCollect(db, shopId, result) {
 export function releaseDeferredShop(db, id, owner, delayMs = 5 * 60_000) {
   const next = isoAfter(delayMs);
   return db.prepare(`UPDATE shops SET lease_owner=NULL, lease_until=NULL,
-    cooldown_until=@next, next_collect_at=MAX(COALESCE(next_collect_at, ''), @next)
+    cooldown_until=MAX(COALESCE(cooldown_until,''),@next), next_collect_at=MAX(COALESCE(next_collect_at, ''), @next)
     WHERE id=@id AND lease_owner=@owner`).run({next,id,owner}).changes;
 }
 
@@ -967,7 +965,7 @@ export function deferShopsOnChannel(db, opts) {
     WHERE enabled=1 AND status NOT IN ('resting','unsupported') AND platform IN (${placeholders})
     AND (next_collect_at IS NULL OR next_collect_at < ?)
     AND (lease_until IS NULL OR lease_until < ?)`);
-  const postpone = db.prepare("UPDATE shops SET next_collect_at=?, cooldown_until=?, updated_at=? WHERE id=?");
+  const postpone = db.prepare("UPDATE shops SET next_collect_at=?, cooldown_until=MAX(COALESCE(cooldown_until,''),?), updated_at=? WHERE id=?");
   return db.transaction(() => {
     let changes = 0;
     for (const row of candidates.all(...platforms, next, nowIso)) {

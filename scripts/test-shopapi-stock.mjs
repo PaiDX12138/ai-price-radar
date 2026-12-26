@@ -43,6 +43,7 @@ try {
   const persistText = readFileSync(new URL("../collectors/persist.mjs", import.meta.url), "utf8")
     .replace(/from "(\.\/[^"]+)"/g, (_, path) => `from "${new URL(path, new URL("../collectors/persist.mjs", import.meta.url)).href}"`)
     .replace('const root = join(dirname(fileURLToPath(import.meta.url)), "..");', `const root = ${JSON.stringify(dir)};`)
+    .replace('hash.update(readFileSync(join(root, file)))', `hash.update(readFileSync(join(${JSON.stringify(root)}, file)))`)
     .replace('const RECLASSIFY_SCRIPT = join(root, "scripts", "reclassify-offers-once.mjs");',
       `const RECLASSIFY_SCRIPT = ${JSON.stringify(join(root, "scripts", "reclassify-offers-once.mjs"))};`);
   writeFileSync(join(dir, "persist.mjs"), persistText);
@@ -71,9 +72,12 @@ try {
   }
   const format = await import(pathToFileURL(join(dir, "format.mjs")).href);
   const offer = publicSnapshot.offers[0];
-  assert.equal(format.isOfferLive(offer, atMs + 3 * hour), true, "screenshot: 38/40 stock must not disappear after 2 hours");
+  assert.equal(format.isOfferLive(offer, atMs + 899999), true);
+  assert.equal(format.isOfferLive(offer, atMs + 900000), false);
+  assert.equal(format.isOfferVisible(offer, atMs + 3 * hour), true);
+  assert.equal(format.isOfferLive(offer, atMs + 3 * hour), false);
   assert.equal(format.isOfferStale(offer, atMs + 3 * hour), true, "show update warning separately");
-  assert.equal(format.isOfferLive(offer, atMs + 24 * hour), true);
+  assert.equal(format.isOfferVisible(offer, atMs + 24 * hour), true);
   assert.equal(format.isOfferLive(offer, atMs + 24 * hour + 1), false);
   assert.equal(format.isOfferVisible(offer, atMs + 24 * hour + 1), false);
   assert.equal(format.isOfferLive({ ...offer, lifecycle: "pending", lastVerifiedAt: new Date(atMs + hour).toISOString() }, atMs + hour), false);
@@ -87,26 +91,35 @@ try {
     const queries = await import(pathToFileURL(join(dir, "queries.mjs")).href);
     const bundle = { ...publicSnapshot, isDemo: false };
     const product = bundle.products.find(p => p.slug === offer.productSlug);
+    const expired = queries.summarizeProduct(product,bundle,bundle.offers.slice(0,2));
+    assert.equal(expired.lowestPrice,null);
+    assert.equal(expired.inStockCount,0);
+    Date.now = () => atMs + 60000;
     const summary = queries.summarizeProduct(product, bundle, bundle.offers.slice(0, 2));
-    assert.equal(summary.inStockCount, 2); assert.equal(summary.lowestPrice, 68);
-    assert.equal(summary.nonWarrantyAvailability, "in_stock"); assert.equal(summary.warrantyAvailability, "unavailable");
+    assert.equal(summary.inStockCount, 2); assert.equal(summary.lowestPrice, null, "nonstandard services are display-only");
+    assert.equal(summary.nonWarrantyAvailability, "unavailable"); assert.equal(summary.warrantyAvailability, "unavailable");
     assert.equal(queries.filterProductSummaries("chatgpt", { q: source.name }).find(p => p.slug === product.slug).inStockCount, 2);
     assert.deepEqual(queries.getOffersForProduct(product.slug).map(o => o.stockCount), [38, 40]);
-    const pending = { ...offer, lifecycle: "pending" };
-    const pendingSummary = queries.summarizeProduct(product, bundle, [pending]);
+    const standard = bundle.offers[2];
+    const plus = bundle.products.find(p=>p.slug===standard.productSlug);
+    assert.equal(plus.slug,"chatgpt-plus");
+    const current = {...standard,status:"in_stock",stockCount:38};
+    assert.equal(queries.summarizeProduct(plus,bundle,[current]).lowestPrice,20);
+    const pending = { ...current, lifecycle: "pending" };
+    const pendingSummary = queries.summarizeProduct(plus, bundle, [pending]);
     assert.equal(pendingSummary.inStockCount, 0); assert.equal(pendingSummary.outStockCount, 0);
     assert.equal(pendingSummary.nonWarrantyAvailability, "unconfirmed"); assert.equal(pendingSummary.lowestPrice, null);
-    assert.equal(queries.summarizeProduct(product, bundle, [{ ...pending, status: "out_of_stock" }]).nonWarrantyAvailability, "unconfirmed", "old empty-stock data plus missing listing is not confirmed sold out");
-    assert.equal(queries.summarizeProduct(product, bundle, [bundle.offers[2]]).nonWarrantyAvailability, "out_of_stock");
-    const mixed = queries.summarizeProduct(product, bundle, [bundle.offers[2], pending]);
+    assert.equal(queries.summarizeProduct(plus, bundle, [{ ...pending, status: "out_of_stock" }]).nonWarrantyAvailability, "unconfirmed", "old empty-stock data plus missing listing is not confirmed sold out");
+    assert.equal(queries.summarizeProduct(plus, bundle, [standard]).nonWarrantyAvailability, "out_of_stock");
+    const mixed = queries.summarizeProduct(plus, bundle, [standard, pending]);
     assert.equal(mixed.nonWarrantyAvailability, "unconfirmed", "a missing channel prevents claiming the whole group sold out");
-    assert.equal(queries.summarizeProduct(product, bundle, [{ ...pending, warranty: true }]).warrantyAvailability, "unconfirmed");
+    assert.equal(queries.summarizeProduct(plus, bundle, [{ ...pending, warranty: true, comparison:{...pending.comparison,warranty:{kind:"long",days:30}} }]).warrantyAvailability, "unconfirmed");
     const failedBundle = { ...bundle, sources: bundle.sources.map(source => ({ ...source, collectStatus: "failed" })) };
-    const failedSummary = queries.summarizeProduct(product, failedBundle, [offer]);
+    const failedSummary = queries.summarizeProduct(plus, failedBundle, [current]);
     assert.equal(failedSummary.nonWarrantyAvailability, "unconfirmed");
     assert.equal(failedSummary.lowestPrice, null, "failed channels must not compete for the current minimum price");
     assert.equal(failedSummary.outStockCount, 0, "failed channels are not sold out");
-    assert.equal(queries.summarizeProduct(product, failedBundle, [bundle.offers[2]]).nonWarrantyAvailability, "unconfirmed");
+    assert.equal(queries.summarizeProduct(plus, failedBundle, [standard]).nonWarrantyAvailability, "unconfirmed");
   } finally { Date.now = now; process.chdir(cwd); }
 
   const detailResult = { ok: true, collectionComplete: true, resolvedBase: source.baseUrl, offers: [] };
@@ -114,7 +127,7 @@ try {
   assert.equal(detailResult.offers[0].lifecycle, "pending", "goodsInfo listing status without stock cannot prove availability");
   assert.equal(detailResult.offers[0].lastSeenAt, at, "a detail check without stock must not refresh the stock observation");
   assert.equal(detailResult.offers[0].capturedAt, at);
-  console.log("PASS ShopApi stock: list -> raw -> public/latest -> search/summary; 38/40 stock after 2h; 24h cutoff; explicit empty/low/delisted; failed/pending/detail-without-stock do not forge confirmation");
+  console.log("PASS ShopApi stock: list -> raw -> public/latest -> search/summary; 38/40 history; 15m price / 24h visibility cutoff; explicit empty/low/delisted; failed/pending/detail-without-stock do not forge confirmation");
 } finally {
   const inside = relative(tempRoot, resolve(dir));
   if (inside && !isAbsolute(inside) && !inside.startsWith("..") && basename(dir).startsWith("radar-shopapi-stock-")) rmSync(dir, { recursive: true, force: true });

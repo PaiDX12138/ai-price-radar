@@ -63,6 +63,7 @@ assert.ok(input && output, 'usage: node scripts/stream-catalog.mjs INPUT NEW_OUT
 let seen16688=0;
 const freshBySource = new Map();
 const now=Date.now();
+const candidates = output==="--audit" ? (await import("../collectors/shop-refresh.mjs")).priceCandidates(now) : null;
 const cutoff=process.argv.find(a=>a.startsWith("--since="))?.slice(8);
 const since=cutoff ? Date.parse(cutoff) : 0;
 assert.ok(Number.isFinite(since));
@@ -70,6 +71,7 @@ const {data,count}=await scan(input,output==='--audit'?o=>{
   assert.ok(o.comparison?.version===5 && o.comparison.slug===o.productSlug && units.has(o.productSlug)
     && o.comparison.unit===units.get(o.productSlug) && !!o.warranty===(o.comparison.warranty.kind==='long')
     && (o.comparison.status==='eligible')===!o.comparison.reasons.length);
+  candidates.add(o);
   const linked = o.collectorKind==='shop16688'||o.sourceId?.startsWith('16688-');
   if(linked) seen16688++;
   const age=now-Date.parse(o.lastSeenAt||o.capturedAt);
@@ -94,7 +96,13 @@ if (output==='--audit') {
     }
     if(s.platform==="liandong") freshLiandong+=row.rows;
   }
-  console.log('AUDIT_OK',JSON.stringify({count,seen16688,fresh,fresh16688,fresh16688Shops,freshS226314,freshLiandong,time:data.generatedAt}));
+  const {hot,leaders}=candidates.rank(data.sources);
+  const leaderAges=leaders.map(r=>r.age).sort((a,b)=>a-b);
+  const hotCoverage={shops:hot.size,buckets:leaders.length,
+    within5m:leaders.filter(r=>r.age<300000).length,within15m:leaders.filter(r=>r.age<900000).length,
+    p95Seconds:Math.round(leaderAges[Math.ceil(leaderAges.length*.95)-1]/1000)||null,
+    plusSeconds:Object.fromEntries(leaders.filter(r=>r.key.startsWith("chatgpt-plus:")).map(r=>[r.key,Math.round(r.age/1000)]))};
+  console.log('AUDIT_OK',JSON.stringify({count,hotCoverage,seen16688,fresh,fresh16688,fresh16688Shops,freshS226314,freshLiandong,time:data.generatedAt}));
   if (process.argv.includes("--require-fresh-16688")) assert.ok(fresh16688>0,"No fresh 16688 publication");
   if (process.argv.includes("--require-fresh")) {
     assert.ok(fresh16688>0 && freshLiandong>0,"No fresh 16688 or linked-shop publication");

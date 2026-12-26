@@ -13,6 +13,7 @@
  * Proxy (optional, 链动 only):
  *   PROXY_API_URL=...   or   PROXY_URL=http://user:pass@host:port
  */
+import { collectionLane, createHostPolicy, hostGates, shopHost } from "../collectors/collection-scheduler.mjs";
 import { verifyMissingShopApiOffers } from "../collectors/offer-lifecycle.mjs";
 import { maintainShopHistory } from "../collectors/collection-retention.mjs";
 import { existsSync } from "node:fs";
@@ -57,7 +58,7 @@ import {
   getProxyMode,
   getSharedProxyPool,
 } from "../collectors/proxy-pool.mjs";
-import { isWafError } from "../collectors/shopApi.mjs";
+import { isWafError, throttleHost } from "../collectors/shopApi.mjs";
 import {
   looksLikeAgentCodeName,
   sanitizeShopDisplayName,
@@ -87,13 +88,8 @@ function parseShopArg(argv) {
   return null;
 }
 const FORCE_SHOP_ID = parseShopArg(process.argv);
-const CONCURRENCY = {
-  liandong: null, // channel-driven
-  yunmao: 3,
-  qxvx: 3,
-  shop16688: 1,
-  independent: 12,
-};
+// Bounded pools in one process. Shared hosts stay serial.
+const CONCURRENCY = { liandong: 1, shop16688: 1, catfk: 1, yunmao: 2, qxvx: 2, independent: 4 };
 
 /** Prevent overlapping official price collects inside one worker process. */
 let officialCollectRunning = false;
@@ -234,28 +230,6 @@ function sleep(ms) {
   return new Promise((r) => setTimeout(r, ms));
 }
 
-function isLiandongTarget(source) {
-  if (String(source?.platform || "").toLowerCase() === "liandong") return true;
-  const h = String(source?.host || hostOf(source?.baseUrl || "") || "").toLowerCase();
-  return /(^|\.)(wzyp\.cn|ldxp\.cn)$/i.test(h);
-}
-
-/**
- * @param {ReturnType<typeof import('../collectors/shops-db.mjs').shopRowToCollectTarget>} shop
- */
-function groupKey(shop) {
-  const platform = String(shop.platform || "").toLowerCase();
-  const kind = String(shop.collectorKind || shop.kind || "").toLowerCase();
-  if (isLiandongTarget(shop)) return "liandong";
-  if (platform === "shop16688" || kind === "shop16688") return "shop16688";
-  if (platform === "yunmao" && hostOf(shop.baseUrl)==="catfk.com") return "catfk";
-  if (platform === "qxvx") return "qxvx";
-  if (platform === "yunmao") return "yunmao";
-  // Other shopApi hosts share a modest concurrency bucket (same exit IP concerns).
-  if (kind === "shopapi") return "yunmao";
-  return "independent";
-}
-
 /**
  * @template T
  * @param {T[]} items
@@ -319,7 +293,7 @@ function buildSourceMeta(source, result) {
 async function collectOne(source, opts = {}) {
   const kind = String(source.collectorKind || source.kind || "");
   if (kind === "shopApi") {
-    const liandong = isLiandongTarget(source);
+    const liandong = collectionLane(source) === "liandong";
     const shopDelayMs = liandong
       ? Number(process.env.COLLECTOR_LIANDONG_SHOP_DELAY_MS || 1500)
       : Number(process.env.COLLECTOR_SHOP_DELAY_MS || 0);
@@ -331,17 +305,22 @@ async function collectOne(source, opts = {}) {
   return collectByKind(source, { fetchImpl: opts.fetchImpl });
 }
 
-// Count exhausted shop attempts, not individual requests. On an outage
-// postpone the rest of this host, without marking unattempted shops failed.
-const consecutive = new Map();
-export function hostPause(key, result) {
-  if (result.ok || result.withdrawDisplay || !/HTTP 50[234]\b|fetch failed|shop timeout/i.test(result.error || "")) {
-    consecutive.delete(key);
-    return 0;
-  }
-  const n = Math.min(5, (consecutive.get(key) ?? 0) + 1);
-  consecutive.set(key,n);
-  return n < 2 ? 0 : Math.min(30, 5 * 2**(n-2))*60000;
+export const hostPause = createHostPolicy();
+
+// Re-evaluate every nominee on startup and publication, including a runner-up
+// that becomes a leader because another source sold out. Never shorten a gate.
+export function promoteHot(db, nominees, now = new Date().toISOString()) {
+  const promote = db.prepare(`UPDATE shops SET next_collect_at=@due
+    WHERE id=@id AND enabled=1 AND status='active' AND last_collect_ok=1
+    AND (lease_until IS NULL OR lease_until < @now) AND COALESCE(cooldown_until,'') <= @now
+    AND next_collect_at > @due`);
+  const last = db.prepare("SELECT last_collect_at FROM shops WHERE id=?");
+  db.transaction(() => {
+    for (const [id,interval] of nominees) {
+      const at = Date.parse(last.get(id)?.last_collect_at);
+      if (Number.isFinite(at)) promote.run({id,now,due:new Date(at+interval).toISOString()});
+    }
+  }).immediate();
 }
 
 let warming = false;
@@ -359,7 +338,7 @@ function publishWave(done, failures, stats, removed) {
   if (!resident) return writeBatchCatalog(done, failures, stats, removed);
   if (!pendingWrite) {
     const wave = { done:[], failures:new Map(), stats:{runId:stats.runId}, removed:[] };
-    wave.promise = sleep(Math.max(0, writtenAt + 12000 - Date.now())).then(async () => {
+    wave.promise = sleep(Math.max(100, writtenAt + 12000 - Date.now())).then(async () => {
       pendingWrite = undefined;
       const result = await writeBatchCatalog(wave.done,wave.failures,wave.stats,wave.removed);
       writtenAt = Date.now();
@@ -383,7 +362,7 @@ function currentSnapshot() {
 }
 function published(snapshot, publicView) {
   if (resident) latest = snapshot;
-  hot = hotShops(publicView.offers);
+  hot = hotShops(publicView.offers,Date.now(),publicView.sources);
 }
 
 async function prewarmAfterCollect() {
@@ -502,7 +481,7 @@ export async function runTick(db, pool, opts = {}) {
     claimed = claimDueShops(db, {
       owner: WORKER_OWNER,
       limit: CLAIM_LIMIT,
-      balance: true, lane:opts.lane, hot,
+      balance: true, lane:opts.lane, hot, phase:opts.pipeline?.phase,
       leaseMs: LEASE_MS,
       channelCount,
     });
@@ -511,6 +490,8 @@ export async function runTick(db, pool, opts = {}) {
     return { claimed: 0 };
   }
 
+  const gates = hostGates(db);
+  if (opts.pipeline) opts.pipeline.phase = (opts.pipeline.phase + claimed.length) % 4;
   const runId = `worker-${Date.now()}-${opts.lane || "manual"}`;
   console.log(
     `\n[worker] tick claim=${claimed.length} proxy=${pool.mode} channels=${channelCount} owner=${WORKER_OWNER}`,
@@ -519,7 +500,7 @@ export async function runTick(db, pool, opts = {}) {
   /** @type {Map<string, any[]>} */
   const groups = new Map();
   for (const shop of claimed) {
-    const key = groupKey(shop);
+    const key = collectionLane(shop);
     if (!groups.has(key)) groups.set(key, []);
     groups.get(key).push(shop);
   }
@@ -547,6 +528,7 @@ export async function runTick(db, pool, opts = {}) {
   // Each completed source is merged exactly once, including when a slow lane
   // is still working. Never count a progress flush as another missing scan.
   let publication = { overlay: 0 };
+  let publishedCounts = {};
   async function publish() {
     if (!batchSuccess.length && !withdrawSourceIds.length && !failedById.size) return;
     const done = batchSuccess.splice(0);
@@ -554,10 +536,11 @@ export async function runTick(db, pool, opts = {}) {
     const failures = new Map(failedById);
     failedById.clear();
     try {
-      const written = await publishWave(done, failures, {
-        runId, attempted: success + failed, success, failed, deferred,
-        withdrawn, partial, retries, timeouts,
-      }, removed);
+      const counts = { attempted:success+failed, success, failed, deferred, withdrawn, partial, retries, timeouts };
+      const delta = {runId};
+      for (const [k,v] of Object.entries(counts)) delta[k] = v - (publishedCounts[k] || 0);
+      const written = await publishWave(done, failures, delta, removed);
+      publishedCounts = counts;
       publication = { ...written, overlay: publication.overlay + written.overlay };
     } catch (error) {
       batchSuccess.unshift(...done);
@@ -567,21 +550,7 @@ export async function runTick(db, pool, opts = {}) {
     }
     // The write already succeeded. Never repeat a missing scan for a SQL error.
     try {
-      // A first-ever observation can become a leader immediately. Do not
-      // wait for its previous 30-minute interval or override any cooldown.
-      const promote = db.prepare(`UPDATE shops SET next_collect_at=?
-        WHERE id=? AND enabled=1 AND status='active' AND last_collect_ok=1
-        AND lease_owner IS NULL AND COALESCE(cooldown_until,'') <= ?
-        AND next_collect_at > ?`);
-      const at = Date.now();
-      db.transaction(() => {
-        for (const row of done) {
-          const interval = hot.get(row.sourceId);
-          if (!interval) continue;
-          const due = new Date(at+interval).toISOString();
-          promote.run(due,row.sourceId,new Date(at).toISOString(),due);
-        }
-      })();
+      promoteHot(db,hot);
     } catch (error) {
       console.warn("[worker] promote",error.message);
     }
@@ -594,22 +563,43 @@ export async function runTick(db, pool, opts = {}) {
       finishedAt: new Date().toISOString() });
   }
 
-  async function processShop(source, transport, observe) {
+  async function processShop(source, transport) {
+    const lane = collectionLane(source);
+    const cooling = gates.remaining(shopHost(source));
+    if (cooling) return defer(source,"host_cooldown",cooling);
     const old = previousByShop.get(source.id) ?? [];
     const result = await runShopRead(async (fetchImpl, remainingMs) => {
       const collected = await collectOne(source, { fetchImpl });
       if (collected.ok && collected.collectionComplete && source.collectorKind === "shopApi") {
-        await verifyMissingShopApiOffers(old, collected, { fetchImpl, remainingMs });
+        const detail = async (url, init) => {
+          await throttleHost(url);
+          return fetchImpl(url,init);
+        };
+        await verifyMissingShopApiOffers(old, collected, {
+          fetchImpl:detail, remainingMs, limit:lane==="liandong" ? 1 : 3,
+        });
       }
       return collected;
-    }, { transport, budgetMs: SHOP_BUDGET_MS });
-    observe?.(result);
+    }, {
+      transport, budgetMs: SHOP_BUDGET_MS, beforeRequest:gates.remaining,
+      // Do not spend another request timeout on the serial queue; a failed
+      // shop will be retried by the normal backoff schedule.
+      retry: lane !== "liandong",
+    });
+    if (result.deferredMs && !result.ok) return defer(source,"host_cooldown",result.deferredMs);
     const finishedAt = new Date().toISOString();
     const withdraw = Boolean(result.withdrawDisplay || closedState(result.displayState));
     const restricted = result.restricted || (!result.ok && (isWafError(result.error) || failureKind(result.error) === "restricted"));
     const offers = result.ok && !withdraw ? result.offers ?? [] : [];
     const incomplete = result.ok && !withdraw && result.collectionComplete === false;
     const retryAfterMs = Math.max(result.retryAfterMs || 0, restricted ? 30 * 60000 : 0);
+    const host = result.responseHost || shopHost(source);
+    const pause = result.deferredMs ? 0 : hostPause(host,result,source.id);
+    if (pause && host) {
+      const reason = result.retryAfterMs ? "retry_after" : restricted ? "restricted" : "outage";
+      gates.pause(host,pause,reason);
+      console.warn("[worker] host cooldown",lane,reason,pause);
+    }
     const completed = completeShopCollect(db, source.id, {
       ok: result.ok, error: result.error, owner: WORKER_OWNER, at: finishedAt,
       displayState: result.displayState || (withdraw ? "closed" : null),
@@ -643,6 +633,7 @@ export async function runTick(db, pool, opts = {}) {
     appendCrawlRun({
       id: runId + "-" + source.id, runId, sourceId: source.id, kind: source.collectorKind,
       status: withdraw ? "withdrawn" : incomplete ? "partial" : result.ok ? "success" : "failed",
+      lane, targetMs:hot.get(source.id) || null,
       offerCount: offers.length, requests: result.requests, retries: result.retries, durationMs: result.durationMs,
       message: withdraw ? result.displayState || "closed" : result.ok ? "collected" : failureKind(result.error),
       nextCollectAt: completed.nextCollectAt, finishedAt,
@@ -657,12 +648,11 @@ export async function runTick(db, pool, opts = {}) {
         offers, capturedAt: finishedAt,
       }, { force: withdraw });
     }
-    return retryAfterMs;
   }
 
-  async function safeShop(source, transport, observe) {
+  async function safeShop(source, transport) {
     try {
-      return await processShop(source, transport, observe);
+      return await processShop(source, transport);
     } catch (error) {
       console.error("[worker] shop persistence error", source.id, error.message);
       releaseDeferredShop(db, source.id, WORKER_OWNER);
@@ -670,29 +660,17 @@ export async function runTick(db, pool, opts = {}) {
     }
   }
 
-  async function runIndependentGroup(shops, concurrency) {
-    await mapPool(shops, concurrency, source => safeShop(source));
-  }
-
-  async function runSharedHost(shops,key) {
-    let cooldown = 0;
-    const platform = key==="catfk" ? "yunmao" : "shop16688";
-    const transport = key==="catfk" ? undefined : transport16688();
+  async function runHostGroups(shops,key) {
+    const transport = key === "shop16688" ? transport16688() : undefined;
+    const hosts = new Map();
     for (const source of shops) {
-      if (cooldown) defer(source,"platform_cooldown",cooldown);
-      else {
-        let outage = 0;
-        const delay = await safeShop(source,transport,result => {
-          outage = hostPause(key,result);
-        });
-        cooldown = Math.max(delay || 0,outage);
-      }
+      const host = shopHost(source) || source.id;
+      if (!hosts.has(host)) hosts.set(host,[]);
+      hosts.get(host).push(source);
     }
-    if (cooldown) {
-      console.warn("[worker] host cooldown",key,cooldown);
-      deferShopsOnChannel(db,{channelIndex:0,channelCount:1,platforms:[platform],
-        host:key==="catfk" ? "catfk.com" : undefined,delayMs:cooldown});
-    }
+    await mapPool([...hosts.values()],CONCURRENCY[key],async queue=>{
+      for (const source of queue) await safeShop(source,transport);
+    });
   }
 
   async function runLiandongGroup(shops) {
@@ -719,7 +697,8 @@ export async function runTick(db, pool, opts = {}) {
           defer(source, "channel_deferred", cooldown);
           continue;
         }
-        cooldown = await safeShop(source, channel.fetchImpl);
+        // Only failure to acquire the channel itself can cool the channel.
+        await safeShop(source, channel.fetchImpl);
       }
       if (cooldown) deferShopsOnChannel(db, { channelIndex: index, channelCount, delayMs: cooldown });
     }));
@@ -729,11 +708,8 @@ export async function runTick(db, pool, opts = {}) {
   for (const [key, shops] of groups.entries()) {
     if (key === "liandong") {
       groupJobs.push(runLiandongGroup(shops));
-    } else if (key === "shop16688" || key === "catfk") {
-      groupJobs.push(runSharedHost(shops,key));
     } else {
-      const conc = CONCURRENCY[key] || CONCURRENCY.independent;
-      groupJobs.push(runIndependentGroup(shops, conc));
+      groupJobs.push(runHostGroups(shops,key));
     }
   }
   let flushing;
@@ -745,21 +721,36 @@ export async function runTick(db, pool, opts = {}) {
   const jobs = await Promise.allSettled(groupJobs);
   clearInterval(timer);
   await flushing;
-  await publish();
-  appendCrawlRun({
-    id: runId + "-batch", type: "worker_batch", runId, ...publication,
-    attempted: success + failed, success, failed, deferred, withdrawn, partial, retries, timeouts,
-    durationMs: Date.now() - started, finishedAt: new Date().toISOString(),
-  });
-  maintainShopHistory(DATA_DIR);
+  async function finish() {
+    await publish();
+    appendCrawlRun({
+      id: runId + "-batch", type: "worker_batch", runId, lane:opts.lane, ...publication,
+      attempted: success + failed, success, failed, deferred, withdrawn, partial, retries, timeouts,
+      durationMs: Date.now() - started, finishedAt: new Date().toISOString(),
+    });
+    maintainShopHistory(DATA_DIR);
+    if (success > 0) await prewarmAfterCollect();
+  }
+  // One tail per lane at most. Overlap only the coalescing timer with the
+  // next read, never a second writer, and never an unbounded list of batches.
+  if (opts.pipeline) {
+    await opts.pipeline.tail;
+    opts.pipeline.tail = finish().catch(error=>console.error("[worker] publication",error.message));
+  } else await finish();
   for (const job of jobs) if (job.status === "rejected") console.error("[worker] lane error", job.reason);
   console.log("[worker] batch", { success, failed, deferred, withdrawn, partial, retries, timeouts });
-  if (success > 0) await prewarmAfterCollect();
 
   const backlog = db.prepare(`SELECT 1 FROM shops WHERE enabled=1 AND status!='unsupported'
-    AND (next_collect_at IS NULL OR next_collect_at <= ?) AND (lease_until IS NULL OR lease_until < ?) LIMIT 1`);
+    AND COALESCE(cooldown_until,'')<=? AND (next_collect_at IS NULL OR next_collect_at <= ?) AND (lease_until IS NULL OR lease_until < ?) LIMIT 1`);
   const now = new Date().toISOString();
-  return { claimed: claimed.length, success, failed, deferred, withdrawn, partial, backlog: !!backlog.get(now, now) };
+  return { claimed: claimed.length, success, failed, deferred, withdrawn, partial, backlog: !!backlog.get(now, now, now) };
+}
+
+export function startCatalogPublisher(db) {
+  resident = true;
+  latest = loadCatalogSnapshot();
+  hot = hotShops(latest?.offers ?? [],Date.now(),latest?.sources);
+  promoteHot(db,hot);
 }
 
 async function main() {
@@ -789,6 +780,9 @@ async function main() {
     if(transitTimer)clearInterval(transitTimer);
     transitDispatcher?.stop();
     closeTransitDb();
+    // Return only our own in-flight leases on a normal PM2 stop. Never erase
+    // another worker's lease, a host gate, or an existing shop backoff.
+    db?.prepare("UPDATE shops SET lease_until=NULL,lease_owner=NULL WHERE lease_owner=?").run(WORKER_OWNER);
     closeShopsDb();
     process.exit(0);
   };
@@ -798,15 +792,14 @@ async function main() {
   // Separate clocks, not separate processes. A slow shop no longer holds
   // back the next linked-shop or 16688 wave. Empty polls only read SQLite.
   if (db && !once) {
-    resident = true;
-    latest = loadCatalogSnapshot();
-    hot = hotShops(latest?.offers ?? []);
+    startCatalogPublisher(db);
     console.log("[worker] registry",sync16688(db),"hot shops",hot.size);
     async function drain(lane) {
+      const pipeline = {phase:0,tail:null};
       while (!stopping) {
         let delay = Math.min(TICK_MS, 15000);
         try {
-          const batch = await runTick(db,pool,{lane});
+          const batch = await runTick(db,pool,{lane,pipeline});
           if (batch.claimed && batch.backlog) delay = 1000;
         } catch (error) {
           console.error("[worker] lane tick",lane,error.message);
@@ -814,7 +807,7 @@ async function main() {
         await sleep(delay);
       }
     }
-    for (const lane of ["liandong","shop16688","other"]) void drain(lane);
+    for (const lane of Object.keys(CONCURRENCY)) void drain(lane);
   }
   do {
     const delay = TICK_MS;
