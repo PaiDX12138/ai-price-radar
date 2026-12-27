@@ -235,3 +235,13 @@ pm2 logs quote-worker --lines 50 --nostream
 - `priceLeaders15m` 对连续发布中仍为候选头价的同一商品按观测时间差计数，同一商品命中多个桶只计一次。换榜、只刷新其他页、发布旧库存均不计新样本。P95 为 null 表示无样本，须同时看最新的 within5m / leaders 及未采集积压，不代表已达标。
 - 已注销、被关闭交易、打烊走撤展与错峰复查。失效链接、HTTP 错误、空列表不能证明商户注销。核验完整货架时，店铺总数和公开商品数分别对照自己的基准；定向刷新不会把其他页当成下架。
 - 回归用 `node scripts/test-catalog-partitions.mjs 输入快照 新报告文件`，同一品类不拆分，按品类分批顺序核验全部报价。4 万是分组目标，不是截断上限。
+
+### V5.9：单进程增量发布与核验
+
+- 仅从 d2faa63 升级。由 Worker 仓库获取目标提交，先用 git show 提取目标的 scripts/deploy-catalog-v59.sh，再传入完整 SHA。不要提前 pull。维护窗口中暂停 Worker、备份两库、暂停 Web 低内存构建，在新文件中重建 131 个分类并逐行比对，验收后才快进 Worker。沿用 market-v57.sqlite 与 .use-v57 文件名，不能用新 Worker 直接打开未升级库。
+- 单通道联动常驻 Worker 每次按剩余时限领取一店，健康时最多两个在途店铺，共享请求时钟、租约和公平轮次。内存不足、通道减速时不再开启第二个任务。成本高的店铺不占满整批。三家不同店铺的连续网关错误才触发暂退，限流及 Retry-After 独立处理。不要手工清空退避、重复启动 Worker 或全站强制并发采集。
+- 热门目标 3–5 分钟，非保证；只按同商品实际采集时间计算。普通 15–30 分钟是调度目标，受积压影响。最低价 15 分钟提示，60 分钟失效。过期备选不抢热位，全档过期只优先复查一个。费率更新、重建与展示排序不刷新观测时间。
+- 启动约 1 分钟后首轮、之后每 15 分钟检查 PriceAI 公开快照和本地 data/catalog/buyer-fees.json。店铺 ID 对应整数基点 0–2000，显式 0 表示不收费，原子替换文件。不提供则只对 URL 与标题摘要、金额均严格匹配的 16688 / 联动商品估算，逐项 48 小时过期，最多保留 4096 项。不推断整店费率。PriceAI 不可达时保留未过期证据，不删除店铺。可选 PRICEAI_HTTPS_PROXY 仅供两个公开快照路径使用，不在 Git 中写入代理配置。
+- 每小时按游标核验最多 3 个遗漏候选、每域最多 1 个失败复查（总计最多 8 个），最多检查 4 个明确的适配器错配。已禁用店铺不自动恢复。内存不足或上一轮未结束时跳过维护。只在本地公开商品可核实后补录。
+- 部署后执行 bash scripts/check-catalog-v59.sh，回传 report.json。scheduledDue 含被挡住的到期店；due 仅可领取，hostBlockedDue 为主机暂停子集。leased 与 shopCooling 可重叠。结合 notChecked60m、distinctPerMinute、同 SKU 间隔、当前覆盖率判断；minSweepMinutes 为按最近去重速度外推的乐观下界，非承诺。不要仅凭发布心跳或 due=0 判断达标。内核 OOM 为 null 表示日志不可用。
+- 本地执行 node scripts/test-v59.mjs --pressure 做无网络模拟，node scripts/test-shop-refresh.mjs --paced 验证实际共享时钟；Web 生产构建后 test-web-v57.mjs 可传测试库与 --public-api，需具备官方、转站和两种验证码平台的本地快照。严禁使用线上写库做压力测试。

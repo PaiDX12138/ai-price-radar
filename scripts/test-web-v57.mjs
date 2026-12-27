@@ -15,6 +15,17 @@ fs.mkdirSync("work",{recursive:true});
 const dir=fs.mkdtempSync(resolve("work/v57-web-"));
 fs.cpSync(".next",join(dir,".next"),{recursive:true,filter:p=>!["cache","dev","trace"].includes(basename(p))});
 for(const file of ["next.config.ts","package.json","tsconfig.json"])fs.copyFileSync(file,join(dir,file));
+if(process.argv.includes("--public-api")){
+  const root=new URL("../",import.meta.url);
+  for(const kind of ["email-platforms","sms-platforms","transit"]){
+    fs.cpSync(new URL("config/"+kind+"/",root),join(dir,"config",kind),{recursive:true});
+  }
+  for(const kind of ["email-platforms","sms-platforms","transit","official-prices"]){
+    const path=join(dir,"data",kind);
+    fs.mkdirSync(path,{recursive:true});
+    fs.copyFileSync(new URL("data/"+kind+"/latest.json",root),join(path,"latest.json"));
+  }
+}
 const data=join(dir,"data/catalog");
 fs.mkdirSync(data,{recursive:true});
 const file=join(data,"market-v57.sqlite");
@@ -45,7 +56,7 @@ try{
     await delay(300);
   }
   const meta=await req("/api/catalog");
-  assert.equal(meta.storage,"sqlite");assert.equal(meta.productCount,127);
+  assert.equal(meta.storage,"sqlite");assert.equal(meta.productCount,131);
   const publish=publisher(db);
   const seller=db.prepare("SELECT sid FROM cards WHERE slug='chatgpt-plus' GROUP BY sid ORDER BY count(*) LIMIT 1").pluck().get();
   const sourceMeta=JSON.parse(db.prepare("SELECT body FROM sources WHERE sid=?").pluck().get(seller));
@@ -62,9 +73,11 @@ try{
   const search=await req("/api/v1/offers/search?q=plus&limit=3");
   assert.equal(search.data.length,3);
   for(let i=0;i<8;i++){
+    await delay(1100); // Keep fixture traffic below the same burst budget as normal clients.
     const at=new Date(seen+i*1000+1).toISOString();
     publish([{sourceId:seller,sourceMeta,offers:[{...shelf[0],capturedAt:at}],targeted:true}],new Map(),{},[],at);
     const [board,page,w]=await Promise.all([req("/channels"),req("/products/chatgpt-plus"),req("/api/catalog/window",{...query,page:2})]);
+    assert.ok(page.includes("价格对比") && !page.includes(">普通成品<") && !page.includes(">月度独享<"));
     assert.ok(board.includes("ChatGPT")&&page.includes("ChatGPT")&&!page.includes("NEXT_HTTP_ERROR_FALLBACK;404"));
     assert.ok(page.length<1500000,"Full offer array leaked into RSC");
     assert.ok(w.items.length===24 && w.items[0].id!==initial.items[0].id);
@@ -84,6 +97,11 @@ try{
   assert.equal(scoped.items[0].comparison.restricted,"proxy");
   assert.equal(scoped.items[2].comparison.monthlyExclusive,true);
   assert.equal(scoped.items[3].warranty,true);
+  if(process.argv.includes("--public-api")){
+    await delay(12000); // Separate the catalog burst from the API suite.
+    process.env.TEST_API_ORIGIN=base;
+    await import("./test-public-api.mjs");
+  }
   console.log("WEB_PASS",{rows:meta.offerCount,plus:initial.total,peakSampledMiB:peak});
 }finally{
   db.close();

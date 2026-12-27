@@ -2,6 +2,10 @@
 // an excluded comparison must never be used to hide a wrong product assignment.
 // These groups are intentionally heterogeneous: no synthetic "from" price.
 export const specialistGroups = [
+  ["github-account","GitHub 成品账号","other","成品账号"],
+  ["x-twitter-account","X / Twitter 成品账号","other","成品账号"],
+  ["bulk-accounts","批量账号 / 邮箱组合装","other","成品账号"],
+  ["verification-pack","多次验证套餐","sms","短信接码"],
   ["chatgpt-qualification", "ChatGPT 优惠资格 / 半成品", "chatgpt", "成品账号"],
   ["chatgpt-pro-shared", "ChatGPT Pro 拼车 / 共享", "chatgpt", "订阅/会员"],
   ["chatgpt-pro-limited", "ChatGPT Pro 短时 / 受限交付", "chatgpt", "订阅/会员"],

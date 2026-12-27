@@ -254,7 +254,10 @@ try {
   }));
   assert.equal(stats.hostPauses[0].reason,"retry_after");
   assert.equal(stats.lanes15mSample.liandong.failed,4);
-  assert.ok(stats.platforms.find(r=>r.platform==="liandong").hostPaused>=6);
+  const linkedStats=stats.platforms.find(r=>r.platform==="liandong");
+  assert.ok(linkedStats.hostPaused>=6);
+  assert.ok(linkedStats.scheduledDue>=linkedStats.due+linkedStats.hostBlockedDue);
+  assert.ok(linkedStats.hostBlockedDue>=1);
   assert.ok(!JSON.stringify(stats).includes("linked.invalid"));
   startCatalogPublisher(db);
   addLink("liveA","live-a.invalid");
@@ -301,8 +304,12 @@ try {
         active--;
         return mock(url,init);
       };
-      const batch=await runTick(db,livePool,{shopIds:["slotA","slotB"]});
-      assert.equal(batch.success,2);
+      db.prepare("UPDATE shops SET next_collect_at=? WHERE id NOT IN ('slotA','slotB')").run(new Date(Date.now()+3600000).toISOString());
+      const cursor={phase:0},queues=[0,1].map(slot=>({slot,rolling:true,cursor,tail:null}));
+      const batches=await Promise.all(queues.map(pipeline=>runTick(db,livePool,{lane:"liandong",pipeline})));
+      await Promise.all(queues.map(q=>q.tail));
+      assert.ok(batches.every(b=>b.claimed===1 && b.success===1));
+      assert.equal(cursor.phase,2);
       assert.equal(peak,2);
       for(let i=1;i<starts.length;i++)assert.ok(starts[i]-starts[i-1]>=950);
       console.log("PASS two linked shelves, shared start clock",starts.map(t=>Math.round(t-starts[0])));

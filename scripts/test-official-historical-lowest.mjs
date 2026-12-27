@@ -12,16 +12,17 @@ const api = await import("../collectors/official-prices-db.mjs");
 const db = api.openOfficialDb(":memory:");
 try {
   // Run the actual frontend query modules without Next's server-only boundary.
-  for (const name of ["exclusive-price", "snapshot", "promos", "queries"]) {
+  for (const name of ["../catalog/format", "exclusive-price", "snapshot", "promos", "queries"]) {
     const path = new URL(`../src/lib/official/${name}.ts`, import.meta.url);
     const source = readFileSync(path, "utf8")
       .replace(/import "server-only";/g, "")
+      .replace("@/lib/catalog/exclusions", "./format.mjs")
       .replace(/@\/lib\/official\/([^"\n]+)/g, "./$1.mjs");
     const { outputText } = ts.transpileModule(source, {
       compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ES2022 },
       fileName: fileURLToPath(path),
     });
-    writeFileSync(join(dir, `${name}.mjs`), outputText);
+    writeFileSync(join(dir, name.split("/").at(-1)+".mjs"), outputText);
   }
   const frontend = await import(pathToFileURL(join(dir, "queries.mjs")).href);
   const sorting = await import(pathToFileURL(join(dir, "exclusive-price.mjs")).href);

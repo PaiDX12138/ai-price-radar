@@ -115,6 +115,7 @@ export type ProductSummary = Product & {
   warrantyAvailability: "in_stock" | "out_of_stock" | "unconfirmed" | "unavailable";
   /** Lowest confirmed, comparable offer. */
   lowestPrice: number | null;
+  lowestUpdatedAt?: string | null;
   lowestNeedsUpdate: boolean;
   nonWarrantyNeedsUpdate: boolean;
   warrantyNeedsUpdate: boolean;

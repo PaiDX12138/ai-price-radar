@@ -305,6 +305,9 @@ try {
     assert.equal(stats.count, live.length, slug);
     assert.equal(stats.min, p.lowestPrice, slug);
     assert.equal(p.lowestPrice, live[0]?.price ?? null, slug);
+    if(p.lowestPrice==null)assert.equal(p.lowestUpdatedAt,null);
+    else assert.ok(live.some(o=>o.price===p.lowestPrice && o.sourceTitle===p.lowestSourceTitle &&
+      Date.parse(o.lastSeenAt||o.capturedAt)===Date.parse(p.lowestUpdatedAt)),slug+" winner timestamp");
     assert.equal(p.monthlyExclusiveLowestPrice, live.find(o=>o.comparison?.monthlyExclusive)?.price ?? null,slug);
     assert.equal(p.warrantyLowestPrice, live.find(o=>o.warranty)?.price ?? null,slug);
     assert.equal(p.nonWarrantyLowestPrice, live.find(o=>!o.warranty)?.price ?? null,slug);

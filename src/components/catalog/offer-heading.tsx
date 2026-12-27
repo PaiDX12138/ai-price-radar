@@ -3,7 +3,7 @@ import { Badge } from "@/components/ui/badge";
 import { TextBand, type TextBandTone } from "@/components/catalog/text-band";
 import { ProductLogo } from "@/components/catalog/product-logo";
 import { PLATFORM_LABEL } from "@/components/catalog/platform-logo";
-import { canSetPrice, cheapest, formatCny, isOfferLive, isOfferStale, OFFER_REMINDER_HINT } from "@/lib/catalog/format";
+import { canSetPrice, cheapest, formatCny, formatRelativeTime, isOfferLive, isOfferStale, OFFER_REMINDER_HINT } from "@/lib/catalog/format";
 import type { Product, OfferWithSource } from "@/lib/catalog/types";
 import { cn } from "@/lib/utils";
 
@@ -20,9 +20,7 @@ export function OfferHeading({ product, offers, children, demo, totals }: {
   const live = offers.filter(o => o.status !== "out_of_stock" && (demo || (isOfferLive(o) && o.source.collectStatus !== "failed")));
   const priced = live.filter(o => canSetPrice(o, product.slug, o.source, demo));
   const primary = cheapest(trial ? priced : priced.filter(o => !o.warranty));
-  const ordinary = trial ? cheapest(priced.filter(o=>!o.comparison?.restricted)) : null;
   const long = cheapest(priced.filter(o => o.warranty));
-  const monthly = trial ? cheapest(priced.filter(o => o.comparison?.monthlyExclusive)) : null;
   return (
     <div className="flex flex-col gap-3 rounded-xl border border-border/80 bg-card px-3 py-2.5 xl:flex-row xl:items-center sm:gap-4 sm:px-3.5">
       <div className="flex min-w-0 flex-1 items-start gap-2.5">
@@ -34,7 +32,7 @@ export function OfferHeading({ product, offers, children, demo, totals }: {
         />
         <div className="min-w-0 flex-1 space-y-1">
           <div className="flex min-w-0 flex-wrap items-baseline gap-x-2 gap-y-0.5">
-            <h1 className="text-base font-semibold max-xl:text-pretty max-xl:wrap-anywhere xl:truncate tracking-tight sm:text-[17px]">
+            <h1 className="text-base font-semibold max-xl:text-pretty wrap-anywhere tracking-tight sm:text-[17px]">
               {product.name}
             </h1>
             <span className="shrink-0 text-[11px] tabular-nums text-muted-foreground">
@@ -50,7 +48,7 @@ export function OfferHeading({ product, offers, children, demo, totals }: {
             </Badge>
             {product.priceUnit && <Badge variant="outline">{product.priceUnit === "仅展示" ? "不同规格，仅展示" : "比价：" + product.priceUnit}</Badge>}
             {product.summary ? (
-              <p className="min-w-0 basis-full text-xs text-pretty xl:flex-1 xl:truncate text-muted-foreground">
+              <p className="basis-full text-xs leading-5 text-muted-foreground wrap-anywhere">
                 {product.summary}
               </p>
             ) : null}
@@ -59,37 +57,22 @@ export function OfferHeading({ product, offers, children, demo, totals }: {
       </div>
 
       <div
-        className="flex w-full min-w-0 flex-wrap items-stretch gap-1.5 sm:gap-2 xl:w-auto xl:max-w-[72%] xl:justify-end"
+        className="flex w-full min-w-0 flex-col items-stretch gap-1.5 sm:gap-2 md:flex-row md:flex-nowrap md:overflow-x-auto xl:w-auto xl:max-w-[76%]"
         aria-label="价格对比"
       >
         {children}
         {primary != null ||
         long != null ? (
-          <div
-            className={cn(
-              // 默认格宽 ≈ 原 5.5rem；价格变长时整组按内容加宽，避免 ¥1,800 挤出
-              "inline-grid w-max max-w-full items-stretch max-md:w-full gap-1.5 sm:gap-2",
-              ordinary && monthly && long ? "grid-cols-2 xl:grid-cols-4" : ordinary ? "grid-cols-2" : monthly != null && long != null
-                ? "grid-cols-3" : monthly != null || primary != null &&
-                long != null
-                ? "grid-cols-2 md:grid-cols-[repeat(2,minmax(5.5rem,max-content))]"
-                : "grid-cols-1 md:grid-cols-[minmax(5.5rem,max-content)]",
-            )}
-          >
+          <div className="flex shrink-0 items-stretch gap-1.5 sm:gap-2 max-md:w-full max-md:[&>div]:flex-1">
             {primary != null ? (
               <CompareBlock
                 label={trial ? (primary.comparison?.restricted ? "全部最低·受限" : "全部最低") : "非长保最低"}
                 labelTone="ink"
                 soft="border-[color-mix(in_oklab,var(--apr-ink)_28%,var(--border))] bg-[var(--apr-ink-soft)]"
                 valueClass="text-[var(--apr-price)]"
+                seenAt={primary.lastSeenAt || primary.capturedAt}
                 value={formatCny(primary.price)} reminder={!demo && isOfferStale(primary)}
               />
-            ) : null}
-            {ordinary ? (
-              <CompareBlock label="普通成品" soft="border-border bg-muted/40" valueClass="text-foreground" value={formatCny(ordinary.price)} reminder={!demo && isOfferStale(ordinary)} />
-            ) : null}
-            {monthly != null ? (
-              <CompareBlock label="月度独享" soft="border-border bg-muted/40" valueClass="text-foreground" value={formatCny(monthly.price)} reminder={!demo && isOfferStale(monthly)} />
             ) : null}
             {long != null ? (
               <CompareBlock
@@ -97,6 +80,7 @@ export function OfferHeading({ product, offers, children, demo, totals }: {
                 labelTone="amber"
                 soft="border-[color-mix(in_oklab,var(--apr-amber)_28%,var(--border))] bg-[var(--apr-amber-soft)]"
                 valueClass="text-[var(--apr-price-warranty)]"
+                seenAt={long.lastSeenAt || long.capturedAt}
                 value={formatCny(long.price)} reminder={!demo && isOfferStale(long)}
               />
             ) : null}
@@ -114,6 +98,7 @@ function CompareBlock({
   valueClass,
   value,
   reminder,
+  seenAt,
 }: {
   label: string;
   labelTone?: TextBandTone;
@@ -121,9 +106,11 @@ function CompareBlock({
   valueClass: string;
   value: ReactNode;
   reminder: boolean;
+  seenAt: string;
 }) {
   return (
     <div
+      data-tooltip={"最低价商品更新：" + formatRelativeTime(seenAt)}
       className={cn(
         "flex h-full min-h-[3.75rem] min-w-[5.5rem] flex-col rounded-md border px-2 py-1.5 text-center sm:text-left",
         soft,

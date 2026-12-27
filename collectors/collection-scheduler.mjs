@@ -135,8 +135,8 @@ export function createHostPolicy() {
   const streaks = new Map();
   return (host, result, id, now = Date.now()) => {
     const error = String(result.error || "");
-    const explicit = result.httpStatus === 429 || result.httpStatus === 567 ||
-      /arg1=|访问频率|频率过快|too many requests|人机验证|验证码/i.test(error);
+    const explicit = !result.ok && (result.httpStatus === 429 || result.httpStatus === 567 ||
+      /arg1=|访问频率|频率过快|too many requests|人机验证|验证码/i.test(error));
     if (explicit || result.retryAfterMs > 0) {
       streaks.delete(host);
       return Math.max(result.retryAfterMs || 0, explicit ? 30*minute : 0);
@@ -149,13 +149,27 @@ export function createHostPolicy() {
       streaks.delete(host);
       return 0;
     }
-    const prev = streaks.get(host);
-    if (id && prev?.id === id) return 0;
-    const n = prev && now <= prev.expires && prev.denied === denied ? Math.min(5,prev.n+1) : 1;
-    const delay = n < 2 ? 0 : denied ? 30*minute : Math.min(30,5*2**(n-2))*minute;
-    streaks.set(host,{n,id,denied,expires:now+delay+5*minute});
+    let state = streaks.get(host);
+    if(!state || state.denied!==denied || now>state.expires){
+      state={denied,ids:new Set(),round:0,expires:now+5*minute};
+      streaks.set(host,state);
+    }
+    if(!id || state.ids.has(id))return 0;
+    state.ids.add(id);
+    // A short transport outage needs independent confirmation. Do not
+    // mix it with an access denial, or shorten a server-supplied deadline.
+    if(state.ids.size < (denied ? 2 : 3))return 0;
+    const delay=denied ? 30*minute : Math.min(30*minute,60000*2**state.round);
+    state.ids.clear();
+    state.round=Math.min(5,state.round+1);
+    state.expires=now+delay+5*minute;
     return delay;
   };
+}
+
+// One shared cursor for both consumers. Both still use the same host clock.
+export function linkedSlots(gap,lowMemory){
+  return !lowMemory && gap>=1000 && gap<=1250 ? 2 : 1;
 }
 
 // A limit belongs to the *actual* responding host (including fallback hosts).

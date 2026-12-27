@@ -775,6 +775,7 @@ export function summarizeProduct(
   return {
     ...product,
     lowestPrice: lowest?.price ?? null,
+    lowestUpdatedAt: lowest?.lastSeenAt || lowest?.capturedAt || null,
     lowestNeedsUpdate: needsUpdate(lowest),
     nonWarrantyNeedsUpdate: needsUpdate(nonWarrantyLowest),
     warrantyNeedsUpdate: needsUpdate(warrantyLowest),
@@ -861,6 +862,7 @@ function marketSummary(p:Product,catalog:CatalogBundle,db:Market,sources:Map<str
   const source=lowest?sources.get(lowest.sid):null;
   const detail=lowest?db.prepare("SELECT title,url FROM cards WHERE rid=?").get(lowest.rid) as Card:null;
   const result={...p,inStockCount,outStockCount,channelCount,updatedAt,
+    lowestUpdatedAt:lowest ? new Date(lowest.seen).toISOString() : null,
     lowestPrice:lowest?.price??null,nonWarrantyLowestPrice:short?.price??null,warrantyLowestPrice:long?.price??null,
     monthlyExclusiveLowestPrice:monthly?.price??null,lowestNeedsUpdate:needs(lowest),nonWarrantyNeedsUpdate:needs(short),
     warrantyNeedsUpdate:needs(long),nonWarrantyAvailability:availability[0],warrantyAvailability:availability[1],

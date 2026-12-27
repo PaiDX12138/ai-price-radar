@@ -28,6 +28,11 @@ try {
     SUM(CASE WHEN last_collect_ok=1 AND last_collect_at >= @recent AND status='active' THEN 1 ELSE 0 END) AS successful15m,
     SUM(CASE WHEN last_collect_ok=0 AND (last_error LIKE '%HTTP 567%' OR last_error LIKE '%HTTP 403%' OR last_error LIKE '%HTTP 429%') THEN 1 ELSE 0 END) AS restricted,
     SUM(CASE WHEN status='resting' THEN 1 ELSE 0 END) AS resting,
+    SUM(CASE WHEN COALESCE(next_collect_at,'')<=@now THEN 1 ELSE 0 END) AS scheduledDue,
+    SUM(CASE WHEN COALESCE(next_collect_at,'')<=@now AND blocked(collector_kind,base_url) THEN 1 ELSE 0 END) AS hostBlockedDue,
+    SUM(CASE WHEN status!='resting' AND COALESCE(last_collect_at,'')<@five THEN 1 ELSE 0 END) AS notChecked5m,
+    SUM(CASE WHEN status!='resting' AND COALESCE(last_collect_at,'')<@recent THEN 1 ELSE 0 END) AS notChecked15m,
+    SUM(CASE WHEN status!='resting' AND COALESCE(last_collect_at,'')<@hour THEN 1 ELSE 0 END) AS notChecked60m,
     SUM(CASE WHEN lease_until >= @now THEN 1 ELSE 0 END) AS leased,
     SUM(CASE WHEN blocked(collector_kind,base_url) THEN 1 ELSE 0 END) AS hostPaused,
     SUM(CASE WHEN cooldown_until>@now THEN 1 ELSE 0 END) AS shopCooling,
@@ -36,7 +41,7 @@ try {
     SUM(CASE WHEN fail_count > 0 THEN 1 ELSE 0 END) AS failing,
     SUM(CASE WHEN status != 'resting' AND (last_collect_at IS NULL OR last_collect_at < @cutoff) THEN 1 ELSE 0 END) AS notChecked2h
     FROM shops WHERE enabled=1 AND status NOT IN ('disabled','unsupported') GROUP BY platform ORDER BY enabled DESC`)
-    .all({ now,since,five:new Date(Date.parse(now)-300000).toISOString(),recent:new Date(Date.parse(now)-900000).toISOString(), cutoff: new Date(Date.parse(now) - 7200000).toISOString() });
+    .all({ now,since,hour:new Date(Date.parse(now)-3600000).toISOString(),five:new Date(Date.parse(now)-300000).toISOString(),recent:new Date(Date.parse(now)-900000).toISOString(), cutoff: new Date(Date.parse(now) - 7200000).toISOString() });
 } finally {
   db.close();
 }
@@ -145,6 +150,9 @@ for (const [name,lane] of Object.entries(lanes)) {
   lane.avgMs=Math.round(d.reduce((n,x)=>n+x,0)/d.length);
   lane.avgRequests=+(lane.requests/d.length).toFixed(2);
   const mins=Math.max(1,Math.min(15,(Date.parse(now)-Date.parse(since))/60000));
+  lane.requestsPerMinute=+(lane.requests/mins).toFixed(2);
+  const count=platforms.find(r=>r.platform===name);
+  lane.minSweepMinutes=count && lane.distinctPublishingShops ? Math.ceil((count.enabled-count.resting)*mins/lane.distinctPublishingShops) : null;
   lane.successPerMinute=+(lane.success/mins).toFixed(2);
   lane.distinctPerMinute=+(lane.distinctPublishingShops/mins).toFixed(2);
   lane.p95Ms=d[Math.ceil(.95*d.length)-1];
@@ -159,6 +167,6 @@ for(const sample of Object.values(priceLeaders15m)){
   delete sample.intervals;
 }
 const percentile = p => durations[Math.ceil(durations.length * p) - 1] ?? null;
-console.log(JSON.stringify({ now,since, vpc16688:existsSync(marker16688()), platforms, hostPauses:gates.map(({reason,until_at})=>({reason,until_at})), lanes15mSample:lanes, priceLeaders15m, batches, recentShopSample: {
+console.log(JSON.stringify({ now,since, vpc16688:existsSync(marker16688()), platforms, hostPauses:gates.map(({host,reason,until_at})=>({linked:host==="wzyp.cn",reason,until_at})), lanes15mSample:lanes, priceLeaders15m, batches, recentShopSample: {
   size: durations.length, p50Ms: percentile(0.5), p95Ms: percentile(0.95), failures,
 } }, null, 2));

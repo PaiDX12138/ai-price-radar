@@ -74,7 +74,10 @@ const tax = display.toDisplayRegionPrice({ ...base, priceValue: 120, listPriceVa
 assert.equal(tax.priceValue, 100); assert.equal(tax.cnyPrice, 700);
 assert.equal(display.toDisplayRegionPrice(tax).priceValue, 100, "tax split is idempotent");
 assert.equal(display.toDisplayRegionPrice({ ...base, channel: "ios_store", taxMode: null }).taxMode, null);
-assert.equal(currency.taxBandLabel({ channel: "ios_store", taxMode: null }), "税况未知");
+assert.equal(currency.taxBandLabel({ channel: "ios_store", taxMode: null }), null);
+assert.equal(currency.taxBandLabel({ channel: "ios_store", taxMode: "exclusive" }), null);
+assert.equal(currency.taxBandLabel({ channel: "web_direct", taxMode: "exclusive" }), "不含税");
+assert.equal(currency.taxBandLabel({ channel: "web_direct", taxMode: "inclusive" }), "含税");
 assert.ok(display.formatLocalPrice(1234.567, "KWD").includes("1,234.567"));
 assert.ok(display.formatLocalPrice(10000.99, "USD").includes("10,000.99"));
 assert.equal(display.officialComparisonPool([{ ...base, cnyPrice: -1 }]).length, 0);

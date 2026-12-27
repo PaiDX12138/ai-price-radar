@@ -11,7 +11,9 @@ const gateway = {error:"HTTP 502"};
 assert.equal(pause("a",gateway,"one"),0);
 assert.equal(pause("a",gateway,"one"),0);
 assert.equal(pause("b",gateway,"two"),0);
-assert.equal(pause("a",gateway,"three"),5*m);
+assert.equal(pause("a",gateway,"three"),0);
+assert.equal(pause("a",gateway,"one"),0);
+assert.equal(pause("a",gateway,"four"),m);
 assert.equal(pause("a",{ok:true},"one"),0);
 assert.equal(pause("a",gateway,"three"),0);
 assert.equal(pause("a",{error:"Non-JSON response HTTP 200: maintenance"},"one"),0);
@@ -37,7 +39,7 @@ const offers = [1,2,3].map(i=>({sourceId:"p"+i,price:i,productSlug:"chatgpt-plus
 const fallback = hotShops(offers,start,[{id:"p1",collectStatus:"failed"}]);
 assert.deepEqual([...fallback],[["p2",3*m],["p3",5*m]]);
 // Same-shop stale listings must not hide an active price. A 15m reminder
-// still qualifies, a 60m quote can only fill a backup spot if a live one exists.
+// still qualifies. Expired backups are cold; allow one recovery if all expired.
 const targets = new Map();
 const ranked = hotShops([
   {...offers[0],id:"expired",lastSeenAt:iso(-60*m)},
@@ -46,7 +48,8 @@ const ranked = hotShops([
   {...offers[2],id:"old",lastSeenAt:iso(-60*m)},
 ],start,[],targets);
 assert.equal(ranked.get("p2"),3*m);
-assert.equal(ranked.get("p3"),5*m);
+assert.ok(!ranked.has("p3"));
+assert.deepEqual([...hotShops(offers.map(o=>({...o,lastSeenAt:iso(-61*m)})),start,[])],[["p1",3*m]]);
 assert.deepEqual([...targets.get("p1")],["same-shop"]);
 const due = [{id:1,last_collect_at:iso(-260000)},{id:4,last_collect_at:iso(-13*m)},{id:6,last_collect_at:iso(-150*m)}];
 assert.equal(orderDue(due,schedule,6,start)[0].id,1);

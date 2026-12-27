@@ -232,7 +232,7 @@
   },
   {
     "title": "G free号50个",
-    "expected": "chatgpt-free-account",
+    "expected": "bulk-accounts",
     "category": [
       "Open Ai（free team plus 成品、试用CDK）",
       "card",
@@ -987,7 +987,7 @@
   },
   {
     "title": "推特 新号 可关注转发点赞 少量测试 合适再大量购买｜2fa/token 邮箱绑定 1000=350r",
-    "expected": "grok-account",
+    "expected": "x-twitter-account",
     "category": [
       "X 推特账号",
       "自动发货",
@@ -998,7 +998,7 @@
   },
   {
     "title": "X账号【只读账号，主页冻结】可用于AI信息抓取监控",
-    "expected": "grok-account",
+    "expected": "x-twitter-account",
     "category": [
       "C664302",
       "自动发货",
@@ -1009,7 +1009,7 @@
   },
   {
     "title": "X账号 注册1-7天 | 邮箱不可用 | 包含2FA | 带ct0&amp;amp;amp;Token | 混合IP注册",
-    "expected": "grok-account",
+    "expected": "x-twitter-account",
     "category": [
       "C556138",
       "自动发货",
@@ -1020,7 +1020,7 @@
   },
   {
     "title": "X账号 成品号｜邮箱已验证｜附2FA｜首登保障",
-    "expected": "grok-account",
+    "expected": "x-twitter-account",
     "category": [
       "C110334",
       "自动发货",
@@ -1075,7 +1075,7 @@
   },
   {
     "title": "X|账号-成品号- 2fa- 2019-2025年注册 - 可用邮箱绑定",
-    "expected": "grok-account",
+    "expected": "x-twitter-account",
     "category": [
       "C401860",
       "人工发货",
@@ -1119,7 +1119,7 @@
   },
   {
     "title": "推特账号 | 新号 | 协议注册 | 无头像 | 微软邮箱不可用 | Token | 请少量购买测试",
-    "expected": "grok-account",
+    "expected": "x-twitter-account",
     "category": [
       "x（仅token登录）",
       "自动发货",
@@ -1141,7 +1141,7 @@
   },
   {
     "title": "推特账号 | 新号 | 安卓真机注册 | 无头像 | 微软邮箱可用 | Token | 2FA | 请少量购买测试",
-    "expected": "grok-account",
+    "expected": "x-twitter-account",
     "category": [
       "X",
       "自动发货",
@@ -1196,7 +1196,7 @@
   },
   {
     "title": "X账号 注册1-7天 | 邮箱认证 邮箱可用 | 包含2FA",
-    "expected": "grok-account",
+    "expected": "x-twitter-account",
     "category": [
       "C556138",
       "自动发货",
@@ -1240,7 +1240,7 @@
   },
   {
     "title": "推特账号【2026.9月注册/2FA/rambler邮箱】",
-    "expected": "grok-account",
+    "expected": "x-twitter-account",
     "category": [
       "国外大模型AI账户",
       "card",
@@ -1284,7 +1284,7 @@
   },
   {
     "title": "X账号【2026.6月注册/邮箱无法用】⭐推荐",
-    "expected": "grok-account",
+    "expected": "x-twitter-account",
     "category": [
       "X",
       "card",
@@ -1306,7 +1306,7 @@
   },
   {
     "title": "Twitter 账号",
-    "expected": "grok-account",
+    "expected": "x-twitter-account",
     "category": [
       "推特-X",
       "card",
@@ -9115,7 +9115,7 @@
   },
   {
     "title": "23小时内有效，可访问5次，一次是3个账号，总共15个账号",
-    "expected": "apple-id-account",
+    "expected": "bulk-accounts",
     "category": [
       "C309396",
       "自动发货",

@@ -231,6 +231,9 @@ export function priceCandidates(now) {
       const top = [...g].filter(([id,o])=>!failed.has(id) && o.price>=floor)
         .sort((a,b)=>compare(a[1],b[1]) || a[0].localeCompare(b[0])).slice(0,plus ? 4 : 3);
       if (!top.length) continue;
+      // Expired runner-ups are ordinary work. If every quote has aged
+      // out, nominate only the best recovery candidate, not its whole tier.
+      while(top.length>1 && top.at(-1)[1].age>=60*minute)top.pop();
       leaders.push({id:top[0][0],offerId:top[0][1].id,key,age:top[0][1].age});
       top.forEach(([id,offer],i)=>{
         hot.set(id,Math.min(hot.get(id) ?? Infinity,(i ? 5 : plus ? 3 : 4)*minute));

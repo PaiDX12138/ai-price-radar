@@ -197,7 +197,7 @@ export function ProductCard({ product, q, exclude }: ProductCardProps) {
                 <span className="text-muted-foreground">—</span>
               )}
             </CardMetaRow>
-            <CardUpdatedRow updatedAt={product.updatedAt} />
+            <CardUpdatedRow updatedAt={product.lowestPrice != null ? product.lowestUpdatedAt : product.updatedAt} />
           </CardMeta>
         </CardContent>
       </Card>

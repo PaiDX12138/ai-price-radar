@@ -6,7 +6,7 @@ import { normalizeKamiOfferUrl } from '../collectors/kami-links.mjs';
 import { seedProducts } from '../collectors/classify.mjs';
 const [input,output] = process.argv.slice(2);
 const products = seedProducts(), version = classificationVersion();
-assert.equal(products.length,127);
+assert.equal(products.length,131);
 const units = new Map(products.map(p=>[p.slug,p.priceUnit]));
 
 assert.ok(input && output, 'usage: node scripts/stream-catalog.mjs INPUT NEW_OUTPUT | INPUT --verify API_JSON | INPUT --audit');
@@ -66,7 +66,7 @@ if (output==='--audit') {
 } else if (output==='--verify') {
   const {readFileSync}=await import('node:fs');
   const m=JSON.parse(readFileSync(process.argv[4],'utf8'));
-  assert.ok(m.ok && m.isDemo===false && !m.degraded && m.comparisonVersion===5 && m.productCount===127);
+  assert.ok(m.ok && m.isDemo===false && !m.degraded && m.comparisonVersion===5 && m.productCount===131);
   assert.equal(m.offerCount,count);
   assert.equal(m.generatedAt,data.generatedAt);
   assert.equal(data.classificationVersion,version);

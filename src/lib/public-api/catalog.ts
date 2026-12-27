@@ -49,6 +49,7 @@ function summary(p: ProductSummary, offers: Offer[]) {
     type: p.deliveryType,
     platform: p.platform,
     lowestPrice: p.lowestPrice,
+    lowestUpdatedAt: p.lowestUpdatedAt ?? null,
     monthlyExclusiveLowestPrice: p.monthlyExclusiveLowestPrice ?? null,
     warrantyLowestPrice: p.warrantyLowestPrice,
     nonWarrantyLowestPrice: p.nonWarrantyLowestPrice,

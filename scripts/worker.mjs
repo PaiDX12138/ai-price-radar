@@ -17,7 +17,7 @@ import { scheduleYunmao } from "../collectors/yunmao-recovery.mjs";
 import {shopTransport} from "../collectors/recovery-v57.mjs";
 import { enabled57,openMarket,inventory as marketInventory,publisher,hotMarket } from "../collectors/catalog-db.mjs";
 import { classificationChanges, mergeObservation, readPlan, recordPlan, runSlices } from "../collectors/shopapi-plan.mjs";
-import { collectionLane, createHostPolicy, hostGates, shopHost, startAfter } from "../collectors/collection-scheduler.mjs";
+import { linkedSlots, collectionLane, createHostPolicy, hostGates, shopHost, startAfter } from "../collectors/collection-scheduler.mjs";
 import { verifyMissingShopApiOffers } from "../collectors/offer-lifecycle.mjs";
 import { maintainShopHistory } from "../collectors/collection-retention.mjs";
 import { existsSync,readFileSync } from "node:fs";
@@ -387,7 +387,7 @@ function publishWave(done, failures, stats, removed) {
   if (!pendingWrite) {
     const wave = { done:[], failures:new Map(), stats:{runId:stats.runId}, removed:[] };
     wave.promise = writing.then(async () => {
-      await sleep(Math.max(100, writtenAt + (market?3500:12000) - Date.now()));
+      await sleep(Math.max(100, writtenAt + (market?2000:12000) - Date.now()));
       pendingWrite = undefined;
       const result = await writeBatchCatalog(wave.done,wave.failures,wave.stats,wave.removed);
       writtenAt = Date.now();
@@ -551,8 +551,8 @@ export async function runTick(db, pool, opts = {}) {
     const fastWave = opts.lane==="shop16688" && opts.pipeline?.fast===true;
     claimed = claimDueShops(db, {
       owner: WORKER_OWNER,
-      limit: CLAIM_LIMIT,
-      balance: true, lane:opts.lane, hot, oldestLeader:market?oldestLeader:null, phase:opts.pipeline?.phase, fastWave,
+      limit: opts.pipeline?.rolling ? 1 : CLAIM_LIMIT,
+      balance: true, lane:opts.lane, hot, oldestLeader:market?oldestLeader:null, phase:opts.pipeline?.cursor?.phase ?? opts.pipeline?.phase, fastWave,
       deadlines:!!opts.pipeline && opts.lane!=="shop16688",
       constrained:opts.lane==="liandong" && linkedPace().gap>=1400,
       leaseMs: fastWave ? 9*SHOP_BUDGET_MS+120000 : LEASE_MS,
@@ -564,8 +564,9 @@ export async function runTick(db, pool, opts = {}) {
   }
 
   const gates = hostGates(db);
-  if (opts.pipeline) opts.pipeline.phase = (opts.pipeline.phase + claimed.length) % 8;
-  const runId = `worker-${Date.now()}-${opts.lane || "manual"}`;
+  const cursor=opts.pipeline?.cursor ?? opts.pipeline;
+  if (cursor) cursor.phase = ((cursor.phase??0) + claimed.length) % 8;
+  const runId = `worker-${opts.pipeline?.slot??0}-${Date.now()}-${opts.lane || "manual"}`;
   console.log(
     `\n[worker] tick claim=${claimed.length} proxy=${pool.mode} channels=${channelCount} owner=${WORKER_OWNER}`,
   );
@@ -915,9 +916,33 @@ async function main() {
   if (db && !once) {
     startCatalogPublisher(db);
     console.log("[worker] registry",sync16688(db),"hot shops",hot.size);
-    async function drain(lane) {
-      const pipeline = {phase:0,tail:null};
+    if(market){
+      let busy=false;
+      const maintenance=async()=>{
+        if(stopping||busy||lowHeadroom())return;
+        busy=true;
+        try{
+          const {maintain}=await import("./maintenance-v59.mjs");
+          const result=await maintain(market,db,{afterUpdate:()=>{refreshMarketLeaders();promoteHot(db,hot)}});
+          console.log("[worker] maintenance59",JSON.stringify(result));
+        }catch(e){console.warn("[worker] maintenance59",e.code||e.name)}
+        finally{busy=false}
+      };
+      setTimeout(maintenance,60000).unref();
+      setInterval(maintenance,15*60000).unref();
+    }
+    // Independent one-shop leases: after a short shop finishes, a long
+    // multi-page neighbour cannot block admission of the next due shop.
+    const linkedCursor={phase:0};
+    const rolling=!!market && pool.channelCount===1;
+    async function drain(lane,slot=0) {
+      const pipeline = rolling && lane==="liandong"
+        ? {cursor:linkedCursor,slot,rolling:true,tail:null} : {phase:0,tail:null};
       while (!stopping) {
+        if(slot && slot>=linkedSlots(linkedPace().gap,lowHeadroom())){
+          await sleep(3000);
+          continue;
+        }
         let delay = Math.min(TICK_MS,market && lane==="liandong"?3000:15000);
         try {
           const batch = await runTick(db,pool,{lane,pipeline});
@@ -931,6 +956,7 @@ async function main() {
       }
     }
     for (const lane of Object.keys(CONCURRENCY)) void drain(lane);
+    if(rolling && CLAIM_LIMIT>1)void drain("liandong",1);
   }
   do {
     const delay = TICK_MS;

@@ -29,6 +29,9 @@ export function openMarket(path=path57(),create=false) {
         monthly INTEGER NOT NULL, restricted INTEGER NOT NULL, title TEXT NOT NULL, url TEXT NOT NULL, tags TEXT NOT NULL,
         UNIQUE(sid,oid)
       );
+      CREATE TABLE fee_keys(rid INTEGER PRIMARY KEY REFERENCES raw ON DELETE CASCADE, k TEXT NOT NULL, applied INTEGER NOT NULL);
+      CREATE INDEX by_evidence ON fee_keys(k);
+      CREATE INDEX active_fee ON fee_keys(rid) WHERE applied=1;
       CREATE INDEX per_product ON cards(slug,seen) WHERE hidden=0;
       CREATE INDEX by_id ON cards(oid);
       CREATE INDEX hot_market ON cards(slug,sid,price,seen,oid,warranty,monthly)
@@ -64,6 +67,7 @@ export function writer(db){
   const insert=db.prepare("INSERT INTO raw(body) VALUES(?)");
   const update=db.prepare("UPDATE raw SET body=? WHERE rid=?");
   const drop=db.prepare("DELETE FROM cards WHERE rid=?");
+  const key=db.prepare("INSERT OR REPLACE INTO fee_keys VALUES(?,?,?)");
   const card=db.prepare("INSERT INTO cards VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)");
   return {
     source(s){source.run(s.id,+(s.collectStatus==="failed"),JSON.stringify(s))},
@@ -71,6 +75,7 @@ export function writer(db){
       if(!o.sourceId||!o.id||!o.productSlug)throw Error("Invalid offer key");
       if(rid==null)rid=insert.run(body).lastInsertRowid;
       else { update.run(body,rid); drop.run(rid); }
+      key.run(rid,digest(o.url,o.sourceTitle),+!!o.buyerFee);
       const seen=Date.parse(o.lastSeenAt||o.capturedAt);
       card.run(rid,o.sourceId,o.id,o.productSlug,Number.isFinite(seen)?seen:0,o.capturedAt??"",
         o.status??"unknown",+(o.lifecycle==="pending"),+(o.lifecycle==="delisted"||!Number.isFinite(seen)),
@@ -113,22 +118,10 @@ export function hotMarket(db,now=Date.now()){
 export function feeKey(o){
   return createHash("sha256").update(JSON.stringify([o.url,o.sourceTitle,o.listedPrice??o.price])).digest("hex");
 }
-export function withBuyerFee(o,policy){
-  if(!policy)return o;
-  const verified=Object.hasOwn(policy.stores,o.sourceId);
-  const bps=verified?policy.stores[o.sourceId]:policy.quotes[feeKey(o)];
-  const listed=o.listedPrice??o.price;
-  if(!Number.isFinite(listed)||listed<=0 || (!o.buyerFee && listed!==o.price))return o;
-  if(!Number.isInteger(bps)||bps<0||bps>2000)return o;
-  const cents=Math.round(listed*100);
-  if(Math.abs(listed*100-cents)>0.000001 || !Number.isSafeInteger(cents*2000))return o;
-  const fee=Math.floor((cents*bps+5000)/10000);
-  return {...o,listedPrice:listed,price:(cents+fee)/100,buyerFee:{bps,amount:fee/100,estimated:!verified}};
-}
-
+import {applyFee as withBuyerFee,digest} from "./fee-policy.mjs";
+export {withBuyerFee};
 export function publisher(db){
-  const version=classificationVersion(),policy=getMeta(db,"buyerFees");
-  const fees=policy && (Object.keys(policy.stores).length || Object.keys(policy.quotes).length) ? policy : null;
+  const version=classificationVersion();
   if(getMeta(db,"header").classificationVersion!==version)throw Error("Catalog rules changed: rebuild migration first");
   const sink=writer(db), prior=db.prepare(shopSQL);
   const targetedPrior=db.prepare("SELECT c.rid,r.body FROM cards c JOIN raw r USING(rid) WHERE c.sid=? AND c.oid IN (SELECT value FROM json_each(?))");
@@ -136,6 +129,7 @@ export function publisher(db){
   const remove=db.prepare("DELETE FROM raw WHERE rid IN (SELECT rid FROM cards WHERE sid=?)");
   const removeSource=db.prepare("DELETE FROM sources WHERE sid=?");
   const commit=db.transaction((done,failures,stats,removed,at)=>{
+    const fees=getMeta(db,"buyerFees");
     const withdrawn=new Set(removed);
     let written=0,classified=0;
     for(const sid of withdrawn){remove.run(sid);removeSource.run(sid)}

@@ -124,7 +124,7 @@ async function ProductDetail({ params, searchParams }: PageProps) {
           {officialQuote ? (
             <Link
               href={`/official/${encodeURIComponent(officialQuote.planId)}`}
-              className="flex min-w-0 max-w-full flex-wrap items-stretch max-md:w-full gap-1.5 rounded-md outline-none focus-visible:ring-2 focus-visible:ring-ring sm:gap-2"
+              className="flex min-w-0 max-w-full flex-wrap items-stretch md:max-w-none md:shrink-0 md:flex-nowrap max-md:w-full gap-1.5 rounded-md outline-none focus-visible:ring-2 focus-visible:ring-ring sm:gap-2"
               data-tooltip="查看官网各地区报价"
             >
               {officialQuote.usCny != null ? (

@@ -22,7 +22,7 @@ export async function migrate(input,publicFile,destination){
     });
     const {sources,...header}=data;
     assert.equal(header.classificationVersion,classificationVersion(),"Classifier version mismatch");
-    assert.equal(header.products.length,127);
+    assert.equal(header.products.length,131);
     for(const s of sources)sink.source(s);
     meta(db,"header",header);
     db.exec("COMMIT");

@@ -59,7 +59,7 @@ export function nominations(sources,feed){
   return [...all.values()].sort((a,b)=>Number(!!b.proofs)-Number(!!a.proofs));
 }
 
-export async function reconcile(db,entries,{apply=false,collect=collectByKind,limit=20,delay=1500}={}){
+export async function reconcile(db,entries,{apply=false,collect=collectByKind,limit=20,delay=1500,onPause}={}){
   const rows=()=>db.prepare("SELECT id,enabled,status,collector_kind,base_url,shop_url,shop_no,shop_token FROM shops").all();
   const registries=rows();
   const match=(s,c)=>s.id===c.id||s.id===c.legacy||
@@ -71,22 +71,33 @@ export async function reconcile(db,entries,{apply=false,collect=collectByKind,li
     stats[outcome]=(stats[outcome]??0)+1;
     if(outcome!=="existing")details.push({id:c.id,previous:c.legacy,outcome});
   };
-  let n=0;
-  for(const c of entries){
+  let n=0,resume=0;
+  for(const [index,c] of entries.entries()){
     const old=seen(c,registries);
     if(old){bump(c,!old.enabled||["disabled","unsupported"].includes(old.status)?"disabled":
       c.legacy&&old.id!==c.legacy?"alias":"existing");continue}
     if(cool.has(c.baseUrl)||db.prepare("SELECT 1 FROM shop_host_pauses WHERE host=? AND until_at>?")
       .get(new URL(c.baseUrl).host,new Date().toISOString())){bump(c,"cooldown");continue}
     if(n>=limit){bump(c,"deferred");continue}
+    resume=index+1;
     if(n++ && delay)await wait(delay);
     const transport=c.shopNo?transport16688():fetch;
     let calls=0;
     const fetchImpl=async(u,opt)=>{
+      if(db.prepare("SELECT 1 FROM shop_host_pauses WHERE host=? AND until_at>?").get(new URL(c.baseUrl).host,new Date().toISOString()))throw Error("paused");
       if(++calls>5||new URL(u).origin!==c.baseUrl||cool.has(c.baseUrl))throw Error("outside approved origin or budget");
       const resp=await transport(u,{...opt,redirect:"error",signal:AbortSignal.any(
         [AbortSignal.timeout(9000),opt?.signal].filter(Boolean))});
-      if([401,403,429,567].includes(resp.status)||resp.headers.has("retry-after"))cool.add(c.baseUrl);
+      if([401,403,429,567].includes(resp.status)||resp.headers.has("retry-after")){
+        cool.add(c.baseUrl);
+        const retry=resp.headers.get("retry-after")||"";
+        const ms=/^\d+$/.test(retry)?Number(retry)*1000:Date.parse(retry)-Date.now();
+        // A single shop's 401/403 stops this audit on that origin; it
+        // does not prove a platform outage. Honour explicit limits globally.
+        if(retry || [429,567].includes(resp.status)){
+          onPause?.(new URL(c.baseUrl).host,Math.max(1800000,Number.isFinite(ms)?Math.min(ms,7*86400000):0));
+        }
+      }
       return resp;
     };
     const r=await collect({...c,platform:kindToPlatform(c.kind)},{adaptive:true,fetchImpl,maxPages:2})
@@ -112,7 +123,7 @@ export async function reconcile(db,entries,{apply=false,collect=collectByKind,li
     }).immediate();
     bump(c,outcome);
   }
-  return {stats,details};
+  return {stats,details,resume};
 }
 
 export async function readFeed(url){

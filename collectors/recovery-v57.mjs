@@ -31,21 +31,37 @@ export async function feedRequest(url,primary=fetch,vpc=existsSync(marker16688()
   const target=new URL(url);
   if(target.origin!=="https://data.priceai.cc"||target.username||target.password||target.search||target.hash||
      !/^\/(?:latest|v1\/snapshots\/[a-zA-Z0-9-]+)\.json$/.test(target.pathname))throw Error("Invalid feed path");
-  const init=()=>({redirect:"error",signal:AbortSignal.timeout(10000)});
+  const init=()=>({redirect:"error",signal:AbortSignal.timeout(12000)});
+  // Optional operator-managed HTTPS egress for these two feed paths only.
+  if(primary===fetch && process.env.PRICEAI_HTTPS_PROXY){
+    const proxy=new URL(process.env.PRICEAI_HTTPS_PROXY);
+    if(proxy.protocol!=="https:")throw Error("Expected HTTPS proxy");
+    const {ProxyAgent,fetch:request}=await import("undici");
+    const dispatcher=new ProxyAgent(proxy.href);
+    try{return await request(url,{...init(),dispatcher})}
+    finally{void dispatcher.close().catch(()=>{})}
+  }
   try{return await primary(url,init())}
   catch(error){
     if(!vpc||!connectionFailure(error))throw error;
     const transport=await create(target.hostname);
-    try{return await transport(url,init())}finally{void transport.close().catch(()=>{})}
+    try{
+      try{return await transport(url,init())}
+      catch(next){
+        if(!connectionFailure(next)||create!==createTransport)throw next;
+        // Rotate public A records only on connection errors, not HTTP/TLS errors.
+        return await transport(url,init());
+      }
+    }finally{void transport.close().catch(()=>{})}
   }
 }
 
-// Advance a bounded sample of old network failures once during upgrade.
+// Advance a bounded sample of old network failures once per maintenance cycle.
 // Never reset daily rest, operator exclusions, active leases or shop/host cooldowns.
 export function recoverDue(db,now=Date.now()){
   const iso=new Date(now).toISOString();
   const candidates=db.prepare(`SELECT id,base_url,last_error FROM shops WHERE status='probe_failed' AND enabled=1
-    AND platform IN ('kami','dujiao','public','yunmao','shop16688') AND last_collect_at<=? AND next_collect_at>?
+    AND platform IN ('kami','dujiao','public','yunmao','shop16688','liandong') AND last_collect_at<=? AND next_collect_at>?
     AND COALESCE(cooldown_until,'')<=? AND COALESCE(lease_until,'')<=? ORDER BY last_collect_at LIMIT 120`);
   const paused=db.prepare("SELECT 1 FROM shop_host_pauses WHERE host=? AND until_at>?");
   const schedule=db.prepare("UPDATE shops SET next_collect_at=? WHERE id=? AND next_collect_at>?");
@@ -53,8 +69,8 @@ export function recoverDue(db,now=Date.now()){
     let count=0;
     const hosts=new Set();
     for(const row of candidates.all(new Date(now-3600000).toISOString(),iso,iso,iso)){
-      if(count>=16)break;
-      if(!/ETIMEDOUT|EAI_AGAIN|ENOTFOUND|fetch failed|shop timeout|HTTP 50[234]/i.test(row.last_error)||
+      if(count>=8)break;
+      if(!/ETIMEDOUT|EAI_AGAIN|ENOTFOUND|ECONNRESET|ENETUNREACH|fetch failed|shop timeout|HTTP 50[234]|店铺链接不存在/i.test(row.last_error)||
           /403|429|567|401|频率|验证|禁止访问/.test(row.last_error))continue;
       let host;
       try{host=new URL(row.base_url).host}catch{continue}
@@ -78,7 +94,7 @@ export async function repairAdapters(db,collect,now=Date.now()){
   const select=`SELECT id,base_url,collector_kind,last_error,updated_at FROM shops
     WHERE enabled=1 AND status='probe_failed' AND fail_count>=2
     AND platform IN ('kami','dujiao','public') AND COALESCE(shop_token,'')=''
-    AND COALESCE(shop_no,'')='' AND COALESCE(lease_until,'')<=? AND COALESCE(cooldown_until,'')<=?`;
+    AND COALESCE(shop_no,'')='' AND COALESCE(lease_until,'')<=? AND COALESCE(cooldown_until,'')<=? ORDER BY last_collect_at`;
   const paused=db.prepare("SELECT 1 FROM shop_host_pauses WHERE host=? AND until_at>?");
   const update=db.prepare(`UPDATE shops SET collector_kind=?, platform=?,next_collect_at=?,updated_at=?
     WHERE id=? AND status='probe_failed' AND enabled=1 AND updated_at=? AND COALESCE(lease_until,'')<=?
