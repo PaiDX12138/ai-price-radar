@@ -5,7 +5,15 @@
 export const FULL_PERIOD = 20 * 60000;
 const plans = new Map();
 export function recordPlan(id, result, now = Date.now()) {
-  if (result.refreshMode === "targeted" && result.ok && !result.withdrawDisplay) return;
+  if (result.refreshMode === "targeted" && result.ok && !result.withdrawDisplay) {
+    const plan=plans.get(id);
+    if(plan?.pages && result.resolvedBase===plan.base){
+      const touched=new Set(result.offers?.map(o=>plan.pages.get(o.id))??[]);
+      plan.seen??=new Map();
+      for(const page of touched)if(page)plan.seen.set(page,now);
+    }
+    return;
+  }
   plans.delete(id);
   if (!result.ok || result.withdrawDisplay) return;
   if (result.collectionComplete && result.pageIndex?.size) {
@@ -14,7 +22,7 @@ export function recordPlan(id, result, now = Date.now()) {
   } else if (result.aggregateMismatch) {
     plans.set(id,{base:result.resolvedBase,skipUntil:now+30*60000});
   }
-  while (plans.size>128) plans.delete(plans.keys().next().value);
+  while (plans.size>256) plans.delete(plans.keys().next().value);
 }
 
 export function readPlan(id, targets, now = Date.now()) {
@@ -30,10 +38,14 @@ export function readPlan(id, targets, now = Date.now()) {
   // the first page and rotate alternatives rather than reverting to a full
   // inventory on every visit to a multi-product store.
   if (pages.size>2) {
+    // Leaders are ordered by SKU age. A new oldest target must never
+    // wait for the previous leader's rotation to finish.
     const [first,...rest]=pages;
     const offset=plan.offset ?? 0;
     plan.offset=offset+1;
-    const chosen=[first,rest[offset%rest.length]];
+    const next=rest.slice(offset%rest.length).concat(rest.slice(0,offset%rest.length));
+    next.sort((a,b)=>(plan.seen?.get(a)??0)-(plan.seen?.get(b)??0));
+    const chosen=[first,next[0]];
     const subset=new Set([...targets].filter(id=>chosen.includes(plan.pages.get(id))));
     return {...hints,targets:subset,pages:chosen};
   }

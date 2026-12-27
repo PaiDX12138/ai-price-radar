@@ -338,7 +338,12 @@ export function promoteHot(db, nominees, now = new Date().toISOString()) {
       const at = Date.parse(row?.last_collect_at);
       if (!Number.isFinite(at)) continue;
       const constrained=!resident || (collectionLane(row)==="liandong" && linkedPace().gap>=1400);
-      promote.run({id,now,due:new Date(at+startAfter(interval,constrained)).toISOString()});
+      // A different page may have refreshed while this SKU was not seen.
+      // Reserve a minimum retry interval; cooldown and lease still win.
+      const seen=market ? oldestLeader.get(id) : null;
+      const due=seen==null ? at+startAfter(interval,constrained)
+        : Math.max(at+90000,Math.min(at,seen)+startAfter(interval,false));
+      promote.run({id,now,due:new Date(due).toISOString()});
     }
   }).immediate();
 }
@@ -347,10 +352,11 @@ let warming = false;
 let lastWarm = 0;
 // Only the resident daemon retains a snapshot. Keep exactly one active
 // writer and one coalescing wave even when serialization yields to HTTP.
-let market, publishMarket;
+let market, publishMarket, oldestLeader=new Map();
 function refreshMarketLeaders(){
   const prior=leaders;
   const ranked=hotMarket(market);
+  oldestLeader=ranked.oldest;
   hot=ranked.hot;
   targets=ranked.targets;
   leaders=ranked.observations;
@@ -546,7 +552,7 @@ export async function runTick(db, pool, opts = {}) {
     claimed = claimDueShops(db, {
       owner: WORKER_OWNER,
       limit: CLAIM_LIMIT,
-      balance: true, lane:opts.lane, hot, phase:opts.pipeline?.phase, fastWave,
+      balance: true, lane:opts.lane, hot, oldestLeader:market?oldestLeader:null, phase:opts.pipeline?.phase, fastWave,
       deadlines:!!opts.pipeline && opts.lane!=="shop16688",
       constrained:opts.lane==="liandong" && linkedPace().gap>=1400,
       leaseMs: fastWave ? 9*SHOP_BUDGET_MS+120000 : LEASE_MS,
@@ -591,6 +597,9 @@ export async function runTick(db, pool, opts = {}) {
   }
   const started = Date.now();
   let success = 0, failed = 0, deferred = 0, withdrawn = 0, partial = 0, retries = 0, timeouts = 0;
+  // Snapshot nominations at claim time; other lanes can publish while a
+  // linked shop awaits its turn. Don't lose an already overdue SKU.
+  const claimedTargets=new Map(claimed.map(s=>[s.id,targets.get(s.id)]));
 
   // Each completed source is merged exactly once, including when a slow lane
   // is still working. Never count a progress flush as another missing scan.
@@ -636,7 +645,7 @@ export async function runTick(db, pool, opts = {}) {
     if (cooling) return defer(source,"host_cooldown",cooling);
     const old = market ? marketInventory(market,source.id) : previousByShop.get(source.id) ?? [];
     const plan = resident && opts.lane==="liandong" && old.length && source.failCount===0
-      ? readPlan(source.id,targets.get(source.id)) : null;
+      ? readPlan(source.id,new Set([...(claimedTargets.get(source.id)??[]),...(targets.get(source.id)??[])])) : null;
     const timings = {info:0,categories:0,goods:0,other:0};
     const fetchRequest = transport ?? globalThis.fetch;
     const timedTransport = async (url,init)=>{
@@ -673,7 +682,7 @@ export async function runTick(db, pool, opts = {}) {
     const offers = result.ok && !withdraw ? result.offers ?? [] : [];
     const targeted = result.ok && result.refreshMode==="targeted";
     const incomplete = result.ok && !withdraw && !targeted && result.collectionComplete === false;
-    const inventory = targeted ? mergeObservation(old,offers) : offers;
+    const inventory = targeted && !market ? mergeObservation(old,offers) : offers;
     const retryAfterMs = Math.max(result.retryAfterMs || 0, restricted ? 30 * 60000 : 0);
     const host = result.responseHost || shopHost(source);
     const pause = result.deferredMs ? 0 : hostPause(host,result,source.id);
@@ -817,7 +826,7 @@ export async function runTick(db, pool, opts = {}) {
     if (!flushing) flushing = publish()
       .catch(error => console.warn("[worker] progress publish failed:", error.message))
       .finally(() => { flushing = null; });
-  }, PUBLISH_MS);
+  }, market ? Math.min(PUBLISH_MS,5000) : PUBLISH_MS);
   const jobs = await Promise.allSettled(groupJobs);
   clearInterval(timer);
   if (opts.pipeline && opts.lane==="shop16688") {

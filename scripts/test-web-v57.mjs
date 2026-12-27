@@ -53,7 +53,7 @@ try{
   const query={slug:"chatgpt-plus",page:1,order:null,exclude:[],warrantyOnly:false,kycOnly:false,
     hideSelfBuilt:false,minPrice:"",maxPrice:"",type:"__all__",shopPlatform:"__all__",q:""};
   const initial=await req("/api/catalog/window",query);
-  assert.ok(initial.total>24 && initial.items.length===24 && initial.leaders.length<=3);
+  assert.ok(initial.total>24 && initial.items.length===24 && initial.leaders.length<=4);
   const filtered=await req("/api/catalog/window",{...query,warrantyOnly:true});
   assert.ok(filtered.items.every(o=>o.warranty));
   const api=await req("/api/v1/products/chatgpt-plus/offers?limit=5");
@@ -70,6 +70,20 @@ try{
     assert.ok(w.items.length===24 && w.items[0].id!==initial.items[0].id);
     assert.equal((await req("/api/catalog")).generatedAt,at);
   }
+  // Add only artificial offers to the disposable copy. Filter by shop to
+  // prove that ordinary, monthly and long warranty survive a restricted low.
+  const shop="fixture-v58";
+  const titles=["反代专用 G Plus Codex","ChatGPT Plus 成品号","G Plus 一个月独享成品号","G PLUS独享成品号.质保15天"];
+  const stamp=new Date(seen+100).toISOString();
+  const offers=titles.map((sourceTitle,i)=>({sourceId:shop,id:"test-"+i,url:"https://example.org/"+i,
+    sourceTitle,price:40+5*i,listedPrice:40+5*i,status:"in_stock",stockCount:9,capturedAt:stamp}));
+  publish([{sourceId:shop,sourceMeta:{id:shop,name:shop,platform:"shop16688"},offers,collectionComplete:true}],new Map(),{},[],stamp);
+  const scoped=await req("/api/catalog/window",{...query,q:shop});
+  assert.equal(scoped.live,4);
+  assert.deepEqual(scoped.leaders.map(o=>o.price).sort(),[40,45,50,55]);
+  assert.equal(scoped.items[0].comparison.restricted,"proxy");
+  assert.equal(scoped.items[2].comparison.monthlyExclusive,true);
+  assert.equal(scoped.items[3].warranty,true);
   console.log("WEB_PASS",{rows:meta.offerCount,plus:initial.total,peakSampledMiB:peak});
 }finally{
   db.close();

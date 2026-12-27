@@ -26,7 +26,7 @@ export const PRODUCT_SEED = [
     name: "ChatGPT Plus 试用订阅",
     platform: "chatgpt",
     deliveryType: "订阅/会员",
-    summary: "Plus 成品号、网页号及试用订阅；不含接码、工具、额度包、纯中转、拼车或自号充值",
+    summary: "Plus 成品号、网页号及受限用途订阅；不含接码、工具、额度包、纯中转、拼车或自号充值",
   },
   {
     slug: "chatgpt-plus-shared",
@@ -4883,7 +4883,73 @@ function classifyCandidate(title, opts = {}) {
 
 import { normalizeAliases } from "./listing-identity.mjs";
 
+// V5.8: identify the item independently of where the subscription can be used.
+// Keep the original title intact, including evidence of negatives and bundles.
+const restrictedUse = /(?:仅|只)(?:限|能|供|可|支持|用于)?(?:反代|网页(?:版)?|web)|(?:反代|网页|web)专用|纯网页|网页号/gi;
+const nonProduct = /(?:仅售|只卖|仅提供|出售|付费)(?:开通|使用|安装|配置|搭建)?(?:教程|脚本|源码|工具|文档)|(?:教程|脚本|源码|工具链)(?:出售|下载|专拍)|(?:差价|补款|定金|尾款|押金|手续费|售后|测试)(?:专拍|链接|专用|补拍)|^补差价/;
+const families = /^(chatgpt|gemini|claude|cursor|grok|kiro)-/;
+const restrictedBlock = /非反代|不支持反代|不限反代|非仅|不仅|并非|非网页|免费|资格|链接|代充|直充|充值|自号|续费|代开|拼车|合租|共享|team|团队|席位|中转|镜像|号池|套餐|余额|额度|积分包|点数|流量|令牌|卡密|cdk|激活码|api|接口|源码|源代码|工具|教程|脚本|程序|安装包|软件|服务|补款|押金|定金|差价|半成品|未开通|无账密|无帐密|不带[帐账]密|仅发|只发|仅提供|仅rt|仅json|接[码马]平台|短信|验证服务|代绑|接[码马]次数|单次|分钟|测试|非plus|不含plus|非会员|无会员/;
 export function classifyTitle(title, opts = {}) {
+  const result=baseClassification(title,opts);
+  const text=String(normalizeAliases(title)??"").normalize("NFKC").toLowerCase();
+  const t=text.replace(/[\s\p{P}\p{S}]/gu,"");
+  const slug=result.productSlug||"other-product";
+  const family=slug.match(families)?.[1];
+  const unit=priceUnits.get(slug);
+  const display=(target,reason)=>{
+    const f=analyzeListing(text,opts.category);
+    const c=comparisonFor(target,f);
+    return {productSlug:target,warranty:result.warranty,comparison:{...c,monthlyExclusive:false,
+      status:"excluded",reasons:[...new Set([...c.reasons,reason])]}};
+  };
+  // Terms like “含教程” describe extras, not a separate sale.
+  const accessory=/^(?:仅售|仅发|只卖|只发|单卖|单独购买)?(?:[^含赠送]{0,24})(?:接码|接马|邮箱|会员|订阅|充值|激活|注册|开通|续费|安装|使用|购买|登录)(?:教程|脚本|教学|攻略|说明书)(?:下载|专拍|出售|链接|$)/.test(t);
+  const adjustment=/^(?:差价|尾款|定金|售后|退款|补款|押金|手续费)(?:补拍|专拍|专用|支付|链接)|(?:补差价|补款专用|尾款专拍|定金专拍|商品预订金)$/.test(t);
+  if((nonProduct.test(t) || accessory || adjustment) && unit!=="仅展示"){
+    const target=family==="chatgpt"?"chatgpt-codex-service":family+"-service";
+    return display(priceUnits.has(target)?target:"other-product","交付物不是商品本体");
+  }
+  // A bundle price is not a unit price. Preserve its membership and do
+  // not divide the price without a confirmed order quantity/stock model.
+  const pack=/(?:^|[^\d])(?:[2-9]|\d{2,})(?:个(?!月|人(?!工)|小时|工作日|自然日|星期|礼拜|设备|模型|国家|项目|窗口)|枚账号|份账号|组账号|条邮箱)/.test(t);
+  if(pack && /^(?:单个邮箱|单个账号|单个普号|试用成品|月度成品号|月度独享成品|年度独享成品|月度单席位|10亿额度成品|\d+积分成品)$/.test(unit)){
+    const target=slug==="chatgpt-free-account" && /muse/.test(t) && /10亿/.test(t)?"muse-ai-account":slug;
+    return display(target,"多件装或起购量不明，不能用作单件价格");
+  }
+  if(unit==="单次短信" && /(?:^|[^\d])(?:[2-9]|\d{2,})次(?:接[码马]|卡|包|兑换|短信|验证|$)/.test(t))
+    return display(slug,"多次包不能作为单次价格");
+  if(/^(?:单次短信|单个邮箱|单个账号|单个普号)$/.test(unit) &&
+    /(?:^|批量|每包|内含|合计|一次发货)(?:[2-9]|\d{2,})(?:个号|个账号|个邮箱|次接[码马]|条短信|枚账号)|(?:[2-9]|\d{2,})(?:个|条|份|次|枚)(?:打包|一组|一包|组合装|套装)|买一送一/.test(t))
+    return display(slug,"多件装不是单件报价");
+  if(/^(?:月度|年度)/.test(unit) && /试用期|订金|体验券|优惠券|升级资格|仅限新户|按天计费|按小时|小时租用|余额抵扣|仅首付|入场费/.test(t))
+    return display(slug,"非完整周期或附加付款条件");
+  const clean=text.replace(restrictedUse," ");
+  if(clean!==text && !/无(?:账号|帐号)密码|没有账号密码|网页号池|非仅限|不可反代|不支持网页|不含账号|不提供账号|无账号|不含订阅|非订阅|free|普号|(?:已|未)过期|非成品|账号检测|兑换码|多选一|混售|激活链接|余额|月租|时租/.test(t) && !restrictedBlock.test(t.replace(/非api/g,"")) && !/镜像站|中转站/.test(String(opts.category??""))){
+    const marker=/成品|账密|帐密|已接[马码]|未接[马码]|独享号|账号|首登|网页号/.test(t);
+    const plus=/plus/.test(t) && (!family||family==="chatgpt") && !/claude|gemini|google|grok|cursor|kiro|perplexity|wps|网盘|京东|telegram|gptpro|pluspro|proplus|gptgo|itunes|icloud会员/.test(t)
+      && (/gplus|gpt|codex|openai/.test(t) || /已接[码马]|未接[码马]/.test(t));
+    if(!pack && (marker || (plus && /codex/.test(t))) && !/appleid|hotmail账号|gptplus代|软件|验证码|代接[码马]|接[码马]专用|手机卡|实卡验证/.test(t)){
+      const probe=baseClassification(clean.replace(/非api/g," ")+(plus?" ChatGPT Plus 成品号":""),opts);
+      const target=probe.productSlug;
+      if((plus && target==="chatgpt-plus") || (marker && families.test(target) &&
+        /成品|单个普号/.test(priceUnits.get(target)??"") && probe.comparison.delivery==="account")){
+        const c=probe.comparison;
+        const reasons=[...c.reasons];
+        if(/(?:仅发|发货|提供|只发|交付)(?:json|sub2|rt)|(?:json|sub2)格式|发rt|中专站/.test(t))
+          reasons.push("仅凭证或非标准格式，待确认");
+        if(!plus && !reasons.length)reasons.push("受限用途不等于完整订阅");
+        return {...probe,comparison:{...c,restricted:/反代/.test(t)?"proxy":"web",monthlyExclusive:false,
+          status:reasons.length?"excluded":"eligible",reasons}};
+      }
+    }
+  }
+  if(result.comparison.status==="eligible" && /(?:最低|最少|至少|起订|起购|限购下限)(?:购买|拍|买)?(?:[2-9]|\d{2,})(?:件|个|份|张|条|次)|(?:[2-9]|\d{2,})(?:件|个|份|张|条|次)起(?:买|购|拍|售)|每(?:百|千|万)个|按量计费|非最终价|下单前询价|仅展示价/.test(t)){
+    return display(slug,"最低起购量或计价单位不符");
+  }
+  return result;
+}
+
+function baseClassification(title, opts) {
   const normalized = normalizeAliases(title);
   const candidate = classifyCandidate(normalized, {...opts, originalTitle:title});
   const facts = analyzeListing(candidate.variant ?? normalized, opts.category);

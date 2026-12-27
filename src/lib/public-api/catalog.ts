@@ -221,6 +221,8 @@ export function offerRows(rows: Offer[]) {
       title: o.sourceTitle,
       price: o.price,
       listedPrice: o.listedPrice ?? null,
+      ...(o.buyerFee ? {buyerFee:o.buyerFee} : {}),
+      ...(o.comparison?.restricted ? {restricted:o.comparison.restricted} : {}),
       currency: "CNY",
       stock: !isOfferLive(o) || s.collectStatus === "failed" ? "unconfirmed" : o.status,
       stockCount: o.stockCount ?? null,

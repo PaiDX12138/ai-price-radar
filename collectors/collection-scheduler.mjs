@@ -47,6 +47,10 @@ export function deadlineQueue(rows, hot, phase=0, now=Date.now(), constrained=fa
   heads.sort((a,b)=>a.deadline-b.deadline);
   backups.sort((a,b)=>a.at-b.at);
   cold.sort((a,b)=>a.at-b.at);
+  // In a saturated lane prioritize actual leaders over speculative
+  // alternatives. Keep one backup slot per wave of eight and reclaim the
+  // other for ordinary shelves approaching expiry. Never steal the cold slot.
+  const pressure=cold.length>=100;
   const out=[],offset=new Map();
   const peek=q=>q[offset.get(q)||0];
   while(out.length<rows.length){
@@ -55,7 +59,8 @@ export function deadlineQueue(rows, hot, phase=0, now=Date.now(), constrained=fa
     let q;
     if(slot===3&&peek(first))q=first;
     else if(slot%4===3 && o)q=cold;
-    else if(h && (h.age>=265000 || slot%4<2 || !b))q=heads;
+    else if(pressure && slot===6 && o && o.age>=30*minute && (!h||h.age<240000) && (!b||b.age<10*minute))q=cold;
+    else if(h && (h.age>=240000 || slot%4<2 || !b))q=heads;
     else if(b && (b.age>=265000 || !o || o.age<55*minute))q=backups;
     else if(o)q=cold;
     else q=h?heads:b?backups:first;

@@ -26,7 +26,7 @@ export function openMarket(path=path57(),create=false) {
         sid TEXT NOT NULL, oid TEXT NOT NULL, slug TEXT NOT NULL, seen INTEGER NOT NULL,
         captured TEXT NOT NULL, status TEXT NOT NULL, pending INTEGER NOT NULL, hidden INTEGER NOT NULL,
         price REAL, warranty INTEGER NOT NULL, standard INTEGER NOT NULL, stocked INTEGER NOT NULL,
-        monthly INTEGER NOT NULL, title TEXT NOT NULL, url TEXT NOT NULL, tags TEXT NOT NULL,
+        monthly INTEGER NOT NULL, restricted INTEGER NOT NULL, title TEXT NOT NULL, url TEXT NOT NULL, tags TEXT NOT NULL,
         UNIQUE(sid,oid)
       );
       CREATE INDEX per_product ON cards(slug,seen) WHERE hidden=0;
@@ -64,7 +64,7 @@ export function writer(db){
   const insert=db.prepare("INSERT INTO raw(body) VALUES(?)");
   const update=db.prepare("UPDATE raw SET body=? WHERE rid=?");
   const drop=db.prepare("DELETE FROM cards WHERE rid=?");
-  const card=db.prepare("INSERT INTO cards VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)");
+  const card=db.prepare("INSERT INTO cards VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)");
   return {
     source(s){source.run(s.id,+(s.collectStatus==="failed"),JSON.stringify(s))},
     write(o,rid,body=JSON.stringify(o)){
@@ -75,7 +75,7 @@ export function writer(db){
       card.run(rid,o.sourceId,o.id,o.productSlug,Number.isFinite(seen)?seen:0,o.capturedAt??"",
         o.status??"unknown",+(o.lifecycle==="pending"),+(o.lifecycle==="delisted"||!Number.isFinite(seen)),
         o.price??null,+!!o.warranty,+standard(o),+(["in_stock","low_stock"].includes(o.status)&&(o.stockCount==null||o.stockCount>0)),
-        +!!o.comparison?.monthlyExclusive,o.sourceTitle??"",o.url??"",JSON.stringify(o.tags??[]));
+        +!!o.comparison?.monthlyExclusive,+!!o.comparison?.restricted,o.sourceTitle??"",o.url??"",JSON.stringify(o.tags??[]));
     }
   };
 }
@@ -88,26 +88,50 @@ export function inventory(db,sid){
 }
 export function hotMarket(db,now=Date.now()){
   const candidates=priceCandidates(now);
-  for(const r of db.prepare(`SELECT slug,sid,oid,price,seen,warranty,monthly
+  const sources=sourceRows(db);
+  const failed=new Set(sources.filter(s=>s.collectStatus==="failed").map(s=>s.id));
+  for(const r of db.prepare(`SELECT slug,sid,oid,price,seen,warranty,monthly,restricted,CASE WHEN slug='chatgpt-plus' THEN title ELSE '' END title
     FROM cards INDEXED BY hot_market WHERE hidden=0 AND pending=0 AND standard=1 AND stocked=1
     AND seen>? AND seen<=?`).iterate(now-DAY,now)){
-    candidates.add({id:r.oid,sourceId:r.sid,productSlug:r.slug,price:r.price,status:"in_stock",
+    if(failed.has(r.sid))continue;
+    candidates.add({sourceTitle:r.title,id:r.oid,sourceId:r.sid,productSlug:r.slug,price:r.price,status:"in_stock",
       capturedAt:new Date(r.seen).toISOString(),warranty:!!r.warranty,
-      comparison:{slug:r.slug,version:5,status:"eligible",monthlyExclusive:!!r.monthly}});
+      comparison:{slug:r.slug,version:5,status:"eligible",monthlyExclusive:!!r.monthly,restricted:!!r.restricted}});
   }
-  const sources=sourceRows(db);
-  const targets=new Map(), observations=new Map();
+  const targets=new Map(), observations=new Map(),oldest=new Map();
   const {hot,leaders}=candidates.rank(sources,targets);
   const linked=new Set(sources.filter(s=>s.platform==="liandong").map(s=>s.id));
+  for(const r of leaders)oldest.set(r.id,Math.min(oldest.get(r.id)??Infinity,now-r.age));
   for(const r of leaders)observations.set(JSON.stringify([r.id,r.offerId]),
     {at:now-r.age,linked:linked.has(r.id),plus:r.key.startsWith("chatgpt-plus:")});
-  return {hot,targets,observations};
+  return {hot,targets,observations,oldest};
+}
+
+// A verified source override (basis points, including zero) takes precedence.
+// Optional public reference hints are SKU + title + exact base price scoped:
+// never infer fees for a platform, another SKU or a changed price.
+export function feeKey(o){
+  return createHash("sha256").update(JSON.stringify([o.url,o.sourceTitle,o.listedPrice??o.price])).digest("hex");
+}
+export function withBuyerFee(o,policy){
+  if(!policy)return o;
+  const verified=Object.hasOwn(policy.stores,o.sourceId);
+  const bps=verified?policy.stores[o.sourceId]:policy.quotes[feeKey(o)];
+  const listed=o.listedPrice??o.price;
+  if(!Number.isFinite(listed)||listed<=0 || (!o.buyerFee && listed!==o.price))return o;
+  if(!Number.isInteger(bps)||bps<0||bps>2000)return o;
+  const cents=Math.round(listed*100);
+  if(Math.abs(listed*100-cents)>0.000001 || !Number.isSafeInteger(cents*2000))return o;
+  const fee=Math.floor((cents*bps+5000)/10000);
+  return {...o,listedPrice:listed,price:(cents+fee)/100,buyerFee:{bps,amount:fee/100,estimated:!verified}};
 }
 
 export function publisher(db){
-  const version=classificationVersion();
+  const version=classificationVersion(),policy=getMeta(db,"buyerFees");
+  const fees=policy && (Object.keys(policy.stores).length || Object.keys(policy.quotes).length) ? policy : null;
   if(getMeta(db,"header").classificationVersion!==version)throw Error("Catalog rules changed: rebuild migration first");
   const sink=writer(db), prior=db.prepare(shopSQL);
+  const targetedPrior=db.prepare("SELECT c.rid,r.body FROM cards c JOIN raw r USING(rid) WHERE c.sid=? AND c.oid IN (SELECT value FROM json_each(?))");
   const getSource=db.prepare("SELECT body FROM sources WHERE sid=?");
   const remove=db.prepare("DELETE FROM raw WHERE rid IN (SELECT rid FROM cards WHERE sid=?)");
   const removeSource=db.prepare("DELETE FROM sources WHERE sid=?");
@@ -119,14 +143,16 @@ export function publisher(db){
       const sid=item.sourceId;
       if(withdrawn.has(sid)||(!item.offers.length&&!item.collectionComplete))continue;
       const keys=new Map(),old=[];
-      for(const r of prior.iterate(sid)){
+      const selected=item.targeted ? targetedPrior.iterate(sid,JSON.stringify(item.offers.map(o=>o.id))) : prior.iterate(sid);
+      for(const r of selected){
         const o=JSON.parse(r.body);
         keys.set(o.id,r);
         old.push(o);
       }
       // Reconcile against the last committed shelf, not the one from
       // before a slow HTTP request. Omitted targeted pages are not misses.
-      const next=item.targeted ? [...new Map(item.offers.map(o=>[o.id,o])).values()] : reconcileOffers(old,item.offers,{complete:item.collectionComplete===true,at});
+      const fresh=fees?item.offers.map(o=>withBuyerFee(o,fees)):item.offers;
+      const next=item.targeted ? [...new Map(fresh.map(o=>[o.id,o])).values()] : reconcileOffers(old,fresh,{complete:item.collectionComplete===true,at});
       const reusable=new Set();
       classificationChanges({offers:old},next,new Set([sid]),reusable);
       for(let o of next){

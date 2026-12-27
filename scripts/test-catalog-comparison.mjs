@@ -68,7 +68,7 @@ const regressions = [
   ["G!P!T 普拉斯 成品号 日抛 未接🐴","chatgpt-plus",true],
   ["已接马PLUS成品号 iC/微软/域名邮箱 保1h首登","chatgpt-plus",true],
   ["Codex 接 马码，能使用客户端，日抛plus未接配套使用(自动/手动均有）","sms-openai",false],
-  ["ChatGPT Plus 成品号 仅限网页","chatgpt-plus",false],
+  ["ChatGPT Plus 成品号 仅限网页","chatgpt-plus",true],
   ["GPT Plus 成品号 仅剩7天 临期","chatgpt-plus",false],
   ["ChatGPT puls 学生版 提供 4 个月免费资格-需绑卡（无质保）","chatgpt-qualification",false],
   ["自助激活 Plus 成品号 Codex 成品号","chatgpt-plus",false],

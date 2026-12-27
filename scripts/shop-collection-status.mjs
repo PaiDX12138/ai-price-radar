@@ -54,11 +54,29 @@ if (existsSync(log)) {
   const fd = openSync(log, "r");
   try {
     const size = fstatSync(fd).size;
-    const buf = Buffer.alloc(Math.min(size, 2 * 1024 * 1024));
-    const bytes = readSync(fd, buf, 0, buf.length, size - buf.length);
-    for (const line of buf.toString("utf8", 0, bytes).split("\n").reverse()) {
+    // Busy hosts can emit >2 MiB in 15 minutes. Parse backwards with a
+    // bounded buffer, keeping split multibyte UTF-8 sequences intact.
+    function* newest(){
+      let end=size,tail=Buffer.alloc(0);
+      while(end>0){
+        const n=Math.min(end,131072),buf=Buffer.alloc(n);
+        end-=n;
+        if(readSync(fd,buf,0,n,end)!==n)break;
+        const chunk=Buffer.concat([buf,tail]);
+        let right=chunk.length;
+        for(let i=chunk.length-1;i>=0;i--){
+          if(chunk[i]!==10)continue;
+          if(right>i+1)yield chunk.toString("utf8",i+1,right);
+          right=i;
+        }
+        tail=right<2097152?Buffer.from(chunk.subarray(0,right)):Buffer.alloc(0);
+      }
+      if(tail.length)yield tail.toString("utf8");
+    }
+    for (const line of newest()) {
       let row;
       try { row = JSON.parse(line); } catch { continue; }
+      if(Date.parse(row.finishedAt)<Date.parse(now)-1200000)break;
       if (!row.finishedAt || !(Date.parse(row.finishedAt)>=Math.max(Date.parse(since),Date.parse(now)-900000)) ||
           Date.parse(row.finishedAt)>Date.parse(now)) continue;
       if (row.type === "price_intervals") {

@@ -115,7 +115,7 @@ export async function reconcile(db,entries,{apply=false,collect=collectByKind,li
   return {stats,details};
 }
 
-async function readFeed(url){
+export async function readFeed(url){
   const res=await feedRequest(url);
   if(!res.ok)throw Error("feed unavailable");
   const chunks=[];let bytes=0;

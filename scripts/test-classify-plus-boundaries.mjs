@@ -53,7 +53,7 @@ const cases = [
   ["G codex12到24小时team相当于plus额度比plus多", {}, "chatgpt-team"],
   ["ChatGPT Plus 账号 不是Team", {}, "chatgpt-plus"],
   ["api G plus月订阅", {}, "chatgpt-mirror"],
-  ["ChatGPT Plus 成品号 仅反代 非API", {}, "chatgpt-mirror"],
+  ["ChatGPT Plus 成品号 仅反代 非API", {}, "chatgpt-plus"],
   ["【美区】G1rok Plus 一个月", {}, "grok-unspecified"],
   ["fengqingyun.top/chat plus 一个月1000额度", { url: "https://catfk.com/item/xarcpm" }, "chatgpt-mirror"],
   ["自助订阅半价plus 一卡一绑 到期可续费", { url: "https://wzyp.cn/item/mor2s1" }, "chatgpt-plus-recharge"],

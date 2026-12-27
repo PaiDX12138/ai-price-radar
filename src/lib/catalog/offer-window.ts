@@ -11,7 +11,7 @@ export type OfferWindow={items:OfferWithSource[];leaders:OfferWithSource[];total
 type Filter={page?:number;type?:string;shopPlatform?:string;warrantyOnly?:boolean;kycOnly?:boolean;
   hideSelfBuilt?:boolean;minPrice?:string;maxPrice?:string;q?:string;exclude?:string[];order?:Mark|null};
 type Row={rid:number;oid:string;sid:string;title:string;tags:string;price:number;seen:number;warranty:number;
-  standard:number;stocked:number;pending:number;status:string;monthly:number};
+  standard:number;stocked:number;pending:number;status:string;restricted:number;monthly:number};
 type Key={rid:number;rank:number;price:number;seen:number;pin:number;score:number};
 
 // Evaluate all filters before pagination and before computing the heading.
@@ -32,7 +32,7 @@ export function offerWindow(p:Product,prefs:Preferences,f:Filter):OfferWindow|un
     const nominate=(i:number,k:Key)=>{const prior=best.get(i);if(!prior||compare(k,prior)<0)best.set(i,k)};
     let matched=0,available=0,live=0;
     const fields=text?",title,tags":"";
-    const sql=db.prepare(`SELECT rid,oid,sid,price,seen,warranty,standard,stocked,pending,status,monthly`+fields+
+    const sql=db.prepare(`SELECT rid,oid,sid,price,seen,warranty,standard,stocked,pending,status,monthly,restricted`+fields+
       " FROM cards WHERE hidden=0 AND slug=? AND seen>=? ORDER BY rid");
     for(const r of sql.iterate(p.slug,now-OFFER_VISIBLE_MS) as Iterable<Row>){
       const source=idx.sources.get(r.sid);
@@ -59,6 +59,7 @@ export function offerWindow(p:Product,prefs:Preferences,f:Filter):OfferWindow|un
       if(priced){
         nominate(r.warranty,key);
         if(r.monthly)nominate(2,key);
+        if(p.slug==="chatgpt-plus" && !r.restricted)nominate(3,key);
       }
     }
     keys.sort((a,b)=>b.pin-a.pin||b.score-a.score||a.rank-b.rank||compare(a,b));

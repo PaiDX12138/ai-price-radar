@@ -184,30 +184,60 @@ export function priceCandidates(now) {
         c.status !== "eligible" || !(o.price > 0) || !["in_stock","low_stock"].includes(o.status) ||
         (o.stockCount != null && o.stockCount <= 0) || ["pending","delisted"].includes(o.lifecycle)) return;
     const keys = [o.productSlug + (o.warranty ? ":long" : ":short")];
+    if (o.productSlug==="chatgpt-plus" && !c.restricted) keys.push("chatgpt-plus:ordinary");
     if (c.monthlyExclusive) keys.push(o.productSlug + ":monthly");
     for (const key of keys) {
       if (!groups.has(key)) groups.set(key,new Map());
       const g = groups.get(key);
       const old = g.get(o.sourceId);
-      const candidate = {price:o.price,age,id:o.id};
+      const candidate = {price:o.price,age,id:o.id,title:o.sourceTitle??""};
       if (!old || compare(candidate,old)<0) g.set(o.sourceId,candidate);
     }
   }
   function rank(sources,targets) {
+    // Apply the same anomalous low-price guard as the card grid before
+    // assigning scarce leader slots. One vote per shop across all buckets.
+    const minima=new Map(),floors=new Map();
+    for(const [key,group] of groups){
+      const slug=key.split(":")[0];
+      if(!minima.has(slug))minima.set(slug,new Map());
+      const votes=minima.get(slug);
+      for(const [sid,o] of group)if(!votes.has(sid)||votes.get(sid).price>o.price)votes.set(sid,o);
+    }
+    for(const [slug,votes] of minima){
+      if(votes.size<6)continue;
+      const rows=[...votes.values()].sort((a,b)=>a.price-b.price);
+      const plus=slug==="chatgpt-plus";
+      let floor=rows[Math.floor((rows.length-1)/2)].price*(plus?0.35:0.2);
+      if(plus||slug.endsWith("-free-account")||slug==="grok-account"||slug==="claude-account"){
+        const seen=new Set(),band=[];
+        for(const row of rows){
+          if(plus){
+            const key=row.title.normalize("NFKC").toLowerCase().replace(/[\s\p{P}\p{S}]/gu,"");
+            if(seen.has(key))continue;
+            seen.add(key);
+          }
+          band.push(row.price);
+          if(band.length>=3 && row.price<=band.at(-3)*1.25){floor=Math.min(floor,band.at(-3));break}
+        }
+      }
+      floors.set(slug,floor);
+    }
     const failed = new Set(sources.filter(s=>s.collectStatus==="failed").map(s=>s.id));
     const hot = new Map(), leaders = [], nominations = [];
     for (const [key,g] of groups) {
       const plus = key.startsWith("chatgpt-plus:");
-      const top = [...g].filter(([id])=>!failed.has(id))
-        .sort((a,b)=>compare(a[1],b[1]) || a[0].localeCompare(b[0])).slice(0,plus ? 8 : 3);
+      const floor=floors.get(key.split(":")[0])??0;
+      const top = [...g].filter(([id,o])=>!failed.has(id) && o.price>=floor)
+        .sort((a,b)=>compare(a[1],b[1]) || a[0].localeCompare(b[0])).slice(0,plus ? 4 : 3);
       if (!top.length) continue;
       leaders.push({id:top[0][0],offerId:top[0][1].id,key,age:top[0][1].age});
       top.forEach(([id,offer],i)=>{
         hot.set(id,Math.min(hot.get(id) ?? Infinity,(i ? 5 : plus ? 3 : 4)*minute));
-        if (targets && offer.id) nominations.push({id,offerId:offer.id,rank:i ? 2 : plus ? 0 : 1});
+        if (targets && offer.id) nominations.push({id,offerId:offer.id,age:offer.age,rank:i ? 2 : plus ? 0 : 1});
       });
     }
-    for (const {id,offerId} of nominations.sort((a,b)=>a.rank-b.rank)) {
+    for (const {id,offerId} of nominations.sort((a,b)=>Number(a.rank===2)-Number(b.rank===2)||b.age-a.age||a.rank-b.rank)) {
       if (!targets.has(id)) targets.set(id,new Set());
       targets.get(id).add(offerId);
     }

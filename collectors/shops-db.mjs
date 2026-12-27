@@ -821,6 +821,10 @@ export function claimDueShops(db, opts) {
     const blocked = new Set(db.prepare("SELECT host FROM shop_host_pauses WHERE until_at>?").all(nowIso).map(r=>r.host));
     let rows = selectIds.all(nowIso, nowIso, nowIso).filter(r =>
       (!opts.lane || collectionLane(r) === opts.lane) && (!blocked.size || !blocked.has(shopHost(r))));
+    if(opts.oldestLeader)for(const r of rows){
+      const at=opts.oldestLeader.get(r.id);
+      if(at!=null && r.last_collect_ok===1 && at<Date.parse(r.last_collect_at))r.last_collect_at=new Date(at).toISOString();
+    }
     if (opts.hot) rows = (opts.deadlines?deadlineQueue:orderDue)(rows,opts.hot,opts.phase,Date.parse(nowIso),opts.constrained);
     const lanes = new Map();
     const hosts = new Map();

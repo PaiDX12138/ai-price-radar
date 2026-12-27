@@ -194,9 +194,9 @@ function resolveCatalog(): CatalogBundle {
         const unmatched = offer.productSlug === "other-unclassified" || !slugs.has(normalized);
         const productSlug = unmatched ? "other-product" : normalized;
         // Keep collector metadata out of the RSC payload and the personal drawer.
-        const { id, sourceId, sourceTitle, price, listedPrice, status, stockCount, stockLabel,
+        const { id, sourceId, sourceTitle, price, listedPrice, buyerFee, status, stockCount, stockLabel,
           url, tags, capturedAt, collectorKind, lastSeenAt, lifecycle, lifecycleReason, warranty, comparison } = offer;
-        return { id, sourceId, sourceTitle, productSlug, price, listedPrice, status, stockCount,
+        return { id, sourceId, sourceTitle, productSlug, price, listedPrice, buyerFee, status, stockCount,
           stockLabel, url, tags, capturedAt, collectorKind, lastSeenAt, lifecycle, lifecycleReason, warranty, comparison };
       }),
       isDemo: false,
@@ -876,9 +876,9 @@ function databaseIndex(catalog:CatalogBundle,sources:Map<string,Source>,db:Marke
   const byId=db.prepare(base+"oid=? ORDER BY rid DESC LIMIT 1").pluck();
   const byShop=db.prepare(base+"sid=? ORDER BY rid").pluck();
   function decode(body:string,now:number){
-    const {id,sourceId,productSlug,sourceTitle,price,listedPrice,status,stockCount,stockLabel,url,tags,
+    const {id,sourceId,productSlug,sourceTitle,price,listedPrice,buyerFee,status,stockCount,stockLabel,url,tags,
       capturedAt,collectorKind,lastSeenAt,lifecycle,lifecycleReason,warranty,comparison}=JSON.parse(body) as Offer;
-    const o:Offer={id,sourceId,productSlug,sourceTitle,price,listedPrice,status,stockCount,stockLabel,url,tags,
+    const o:Offer={id,sourceId,productSlug,sourceTitle,price,listedPrice,buyerFee,status,stockCount,stockLabel,url,tags,
       capturedAt,collectorKind,lastSeenAt,lifecycle,lifecycleReason,warranty,comparison};
     const s=sources.get(sourceId);
     if(s&&s.collectStatus!=="failed"&&lifecycle!=="pending"&&Date.parse(lastSeenAt||capturedAt)<=now&&

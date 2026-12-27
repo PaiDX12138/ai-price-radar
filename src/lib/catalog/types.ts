@@ -66,6 +66,7 @@ export type Comparison = {
   payment: string;
   term: number | null;
   monthlyExclusive?: boolean;
+  restricted?: "proxy" | "web";
   warranty: { kind: "long" | "short" | "initial" | "limited" | "none" | "unknown"; days?: number };
   audited: boolean;
   evidence: string[];
@@ -79,6 +80,7 @@ export type Offer = {
   sourceTitle: string;
   price: number;
   listedPrice?: number | null;
+  buyerFee?: {bps:number;amount:number;estimated:boolean};
   status: OfferStatus;
   stockCount: number | null;
   /** 非计件库存文案（如 Kami「非常多」「充足」）；有数字件数时可不填 */

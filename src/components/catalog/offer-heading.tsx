@@ -20,6 +20,7 @@ export function OfferHeading({ product, offers, children, demo, totals }: {
   const live = offers.filter(o => o.status !== "out_of_stock" && (demo || (isOfferLive(o) && o.source.collectStatus !== "failed")));
   const priced = live.filter(o => canSetPrice(o, product.slug, o.source, demo));
   const primary = cheapest(trial ? priced : priced.filter(o => !o.warranty));
+  const ordinary = trial ? cheapest(priced.filter(o=>!o.comparison?.restricted)) : null;
   const long = cheapest(priced.filter(o => o.warranty));
   const monthly = trial ? cheapest(priced.filter(o => o.comparison?.monthlyExclusive)) : null;
   return (
@@ -68,7 +69,7 @@ export function OfferHeading({ product, offers, children, demo, totals }: {
             className={cn(
               // 默认格宽 ≈ 原 5.5rem；价格变长时整组按内容加宽，避免 ¥1,800 挤出
               "inline-grid w-max max-w-full items-stretch max-md:w-full gap-1.5 sm:gap-2",
-              monthly != null && long != null
+              ordinary && monthly && long ? "grid-cols-2 xl:grid-cols-4" : ordinary ? "grid-cols-2" : monthly != null && long != null
                 ? "grid-cols-3" : monthly != null || primary != null &&
                 long != null
                 ? "grid-cols-2 md:grid-cols-[repeat(2,minmax(5.5rem,max-content))]"
@@ -77,12 +78,15 @@ export function OfferHeading({ product, offers, children, demo, totals }: {
           >
             {primary != null ? (
               <CompareBlock
-                label={trial ? "试用成品最低" : "非长保最低"}
+                label={trial ? (primary.comparison?.restricted ? "全部最低·受限" : "全部最低") : "非长保最低"}
                 labelTone="ink"
                 soft="border-[color-mix(in_oklab,var(--apr-ink)_28%,var(--border))] bg-[var(--apr-ink-soft)]"
                 valueClass="text-[var(--apr-price)]"
                 value={formatCny(primary.price)} reminder={!demo && isOfferStale(primary)}
               />
+            ) : null}
+            {ordinary ? (
+              <CompareBlock label="普通成品" soft="border-border bg-muted/40" valueClass="text-foreground" value={formatCny(ordinary.price)} reminder={!demo && isOfferStale(ordinary)} />
             ) : null}
             {monthly != null ? (
               <CompareBlock label="月度独享" soft="border-border bg-muted/40" valueClass="text-foreground" value={formatCny(monthly.price)} reminder={!demo && isOfferStale(monthly)} />

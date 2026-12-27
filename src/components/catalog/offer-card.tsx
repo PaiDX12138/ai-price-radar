@@ -179,7 +179,12 @@ export function OfferCard({ offer, preferences, busy, onMark }: OfferCardProps) 
             >
               {warrantyLabel}
             </Badge>
-            {comparison?.unit === "试用成品" && comparison.status === "eligible" && comparison.term == null && (
+            {comparison?.restricted && (
+              <Badge variant="secondary" className="h-5 shrink-0 px-1.5 text-[11px]">
+                {comparison.restricted==="proxy"?"仅反代":"仅网页"}
+              </Badge>
+            )}
+            {!comparison?.restricted && comparison?.unit === "试用成品" && comparison.status === "eligible" && comparison.term == null && (
               <Badge variant="secondary" className="h-5 shrink-0 px-1.5 text-[11px]">非明确月卡</Badge>
             )}
             {comparison?.status === "excluded" && (
@@ -282,7 +287,7 @@ export function OfferCard({ offer, preferences, busy, onMark }: OfferCardProps) 
             offer.listedPrice != null &&
             offer.listedPrice !== offer.price ? (
               <div className="text-[11px] text-muted-foreground">
-                标价 {formatCny(offer.listedPrice)}
+                标价 {formatCny(offer.listedPrice)}{offer.buyerFee && (offer.buyerFee.estimated?" · 预估含费":" · 已含费")}
               </div>
             ) : null}
           </div>
