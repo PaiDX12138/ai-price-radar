@@ -12,6 +12,9 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { ExclusionFilter } from "./exclusion-filter";
+import { SectionPicker } from "./section-picker";
+import type { BoardSection } from "@/lib/catalog/board-sections";
+import type { PlatformId } from "@/lib/catalog/types";
 import { parseExclusions } from "@/lib/catalog/exclusions";
 import { navigateTransitFilter } from "@/lib/transit/use-page-search";
 import { cn } from "@/lib/utils";
@@ -25,6 +28,7 @@ function typeLabel(value: string): string {
 }
 
 type CatalogToolbarProps = {
+  sections?: BoardSection[];
   deliveryTypes: string[];
   className?: string;
   searchPlaceholder?: string;
@@ -33,10 +37,16 @@ type CatalogToolbarProps = {
 };
 
 function readFilters(params: Pick<URLSearchParams, "get" | "getAll">) {
-  return { type: params.get("type") ?? "", q: params.get("q") ?? "", exclude: parseExclusions(params.getAll("exclude")) };
+  return {
+    type: params.get("type") ?? "",
+    section: params.get("section") ?? "",
+    product: params.get("product") ?? "",
+    q: params.get("q") ?? "",
+    exclude: parseExclusions(params.getAll("exclude")),
+  };
 }
 
-export function CatalogToolbar({ deliveryTypes, className, searchPlaceholder = "搜索商品 / 类型 / 标题", searchLabel = "搜索商品", clientNavigation }: CatalogToolbarProps) {
+export function CatalogToolbar({ sections, deliveryTypes, className, searchPlaceholder = "搜索商品 / 类型 / 标题", searchLabel = "搜索商品", clientNavigation }: CatalogToolbarProps) {
   const router = useRouter();
   const pathname = usePathname() || "/";
   const searchParams = useSearchParams();
@@ -74,7 +84,7 @@ export function CatalogToolbar({ deliveryTypes, className, searchPlaceholder = "
   }, []);
 
   // Commit the entire draft together: fast tag edits cannot overwrite a pending text search.
-  function update(patch: Partial<typeof filters>, debounce = false) {
+  function update(patch: Partial<typeof filters>, debounce = false, platform?: PlatformId) {
     const next = { ...filters, ...patch };
     setFilters(next);
     window.clearTimeout(timer.current);
@@ -82,6 +92,13 @@ export function CatalogToolbar({ deliveryTypes, className, searchPlaceholder = "
     const commit = () => {
       const params = new URLSearchParams(window.location.search);
       params.delete("page");
+      if (sections) {
+        if (platform) params.set("platform", platform);
+        if (next.section) params.set("section", next.section);
+        else params.delete("section");
+        if (next.product) params.set("product", next.product);
+        else params.delete("product");
+      }
       if (next.q.trim()) params.set("q", next.q.trim());
       else params.delete("q");
       if (deliveryTypes.includes(next.type)) params.set("type", next.type);
@@ -107,26 +124,36 @@ export function CatalogToolbar({ deliveryTypes, className, searchPlaceholder = "
         className,
       )}
     >
-      <Select
-        value={typeValue}
-        onValueChange={(value) => {
-          update({ type: !value || value === TYPE_ALL ? "" : String(value) });
-        }}
-      >
-        <SelectTrigger size="sm" className="w-[4.6rem] min-w-0 shrink-0 bg-background/40 max-sm:gap-1 max-sm:px-1.5 max-sm:text-xs sm:w-[7rem]">
-          <SelectValue placeholder="全部">
-            {(value: string | null) => typeLabel(value ?? TYPE_ALL)}
-          </SelectValue>
-        </SelectTrigger>
-        <SelectContent align="start" alignItemWithTrigger={false}>
-          <SelectItem value={TYPE_ALL}>{typeLabel(TYPE_ALL)}</SelectItem>
-          {deliveryTypes.map((t) => (
-            <SelectItem key={t} value={t}>
-              {typeLabel(t)}
-            </SelectItem>
-          ))}
-        </SelectContent>
-      </Select>
+      {sections ? (
+        <SectionPicker
+          sections={sections}
+          allPlatforms={new Set(sections.map(s => s.platform)).size > 1}
+          deliveryTypes={deliveryTypes}
+          value={filters}
+          onChange={(next, platform) => update(next, false, platform)}
+        />
+      ) : (
+        <Select
+          value={typeValue}
+          onValueChange={(value) => {
+            update({ type: !value || value === TYPE_ALL ? "" : String(value) });
+          }}
+        >
+          <SelectTrigger size="sm" className="w-[4.6rem] min-w-0 shrink-0 bg-background/40 max-sm:gap-1 max-sm:px-1.5 max-sm:text-xs sm:w-[7rem]">
+            <SelectValue placeholder="全部">
+              {(value: string | null) => typeLabel(value ?? TYPE_ALL)}
+            </SelectValue>
+          </SelectTrigger>
+          <SelectContent align="start" alignItemWithTrigger={false}>
+            <SelectItem value={TYPE_ALL}>{typeLabel(TYPE_ALL)}</SelectItem>
+            {deliveryTypes.map((t) => (
+              <SelectItem key={t} value={t}>
+                {typeLabel(t)}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+      )}
 
       <div className="relative min-w-0 flex-1">
         <Search

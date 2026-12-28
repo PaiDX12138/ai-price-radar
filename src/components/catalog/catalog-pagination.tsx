@@ -31,6 +31,8 @@ type CatalogPaginationProps = {
   totalPages: number;
   totalItems: number;
   type?: string;
+  section?: string;
+  product?: string;
   q?: string;
   exclude?: string[];
 };
@@ -125,6 +127,8 @@ export function CatalogPagination({
   totalPages,
   totalItems,
   type,
+  section,
+  product,
   q,
   exclude,
 }: CatalogPaginationProps) {
@@ -134,7 +138,7 @@ export function CatalogPagination({
       totalPages={totalPages}
       totalItems={totalItems}
       itemLabel="个商品"
-      hrefForPage={(p) => hrefForCatalog(basePath, { platform, page: p, type, q, exclude })}
+      hrefForPage={(p) => hrefForCatalog(basePath, { platform, page: p, type, section, product, q, exclude })}
     />
   );
 }

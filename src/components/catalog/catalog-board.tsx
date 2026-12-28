@@ -1,4 +1,8 @@
 import { connection } from "next/server";
+import Link from "next/link";
+import { ChevronDown, ChevronRight } from "lucide-react";
+import { boardOverview, boardSections, sectionPages } from "@/lib/catalog/board-sections";
+import { PLATFORM_LABEL, PlatformLogo } from "./platform-logo";
 import { getViewerPreferences } from "@/lib/catalog/viewer";
 import { catalogIndex } from "@/lib/catalog/queries";
 import { parseExclusions } from "@/lib/catalog/exclusions";
@@ -18,6 +22,7 @@ import {
   getCatalogMeta,
   getPlatformTabs,
   listDeliveryTypes,
+  listProducts,
   parsePlatformTab,
   type PlatformId,
   type PlatformTabId,
@@ -28,6 +33,8 @@ type CatalogBoardProps = {
   platformParam?: string;
   pageParam?: string;
   typeParam?: string;
+  sectionParam?: string;
+  productParam?: string;
   qParam?: string;
   excludeParam?: string | string[];
   basePath: string;
@@ -38,6 +45,8 @@ export async function CatalogBoard({
   platformParam,
   pageParam,
   typeParam,
+  sectionParam,
+  productParam,
   qParam,
   excludeParam,
   basePath,
@@ -47,8 +56,10 @@ export async function CatalogBoard({
   await connection();
   const platform: PlatformTabId = parsePlatformTab(platformParam);
   const deliveryTypes = listDeliveryTypes(platform);
-  const type =
-    typeParam && deliveryTypes.includes(typeParam) ? typeParam : undefined;
+  const sections = boardSections(listProducts(), platform);
+  const selected = sections.find(s => s.id === sectionParam);
+  const product = selected?.items.find(item => item.slug === productParam);
+  const type = !selected && typeParam && deliveryTypes.includes(typeParam) ? typeParam : undefined;
   const q = qParam?.trim() || undefined;
   const meta = getCatalogMeta();
   const demo = meta.isDemo;
@@ -73,21 +84,26 @@ export async function CatalogBoard({
   const viewer = await getViewerPreferences("board");
   const blocked = new Set(viewer.blocked);
   const exclude = parseExclusions(excludeParam);
-  const filtered = filterProductSummaries(platform, { type, q, blocked, exclude });
+  const pinned = new Set<string>();
   if (viewer.favorites.length) {
     const { byId } = catalogIndex();
-    const pinned = new Set<string>();
     for (const id of viewer.favorites) {
       const offer = byId.get(id);
       if (offer && !blocked.has(offer.sourceId)) pinned.add(offer.productSlug);
     }
-    filtered.sort((a, b) => Number(pinned.has(b.slug)) - Number(pinned.has(a.slug)));
   }
+  const overview = platform === "all" && !selected && !type && !q && !exclude.length
+    ? boardOverview(sections, pinned) : null;
+  const visible = overview ?? (selected ? [selected] : sections);
+  const slugs = product
+    ? new Set([product.slug])
+    : overview || selected ? new Set(visible.flatMap(s => s.items.map(i => i.slug))) : undefined;
+  const filtered = filterProductSummaries(platform, { type, q, blocked, exclude, slugs });
   const totalItems = filtered.length;
-  const totalPages = Math.max(1, Math.ceil(totalItems / CATALOG_PAGE_SIZE));
+  const pages = sectionPages(visible, filtered, pinned, overview ? Math.max(1, totalItems) : CATALOG_PAGE_SIZE);
+  const totalPages = pages.length;
   const page = parseCatalogPage(pageParam, totalPages);
-  const start = (page - 1) * CATALOG_PAGE_SIZE;
-  const products = filtered.slice(start, start + CATALOG_PAGE_SIZE);
+  const groups = pages[page - 1];
 
   return (
     <div className="mx-auto w-full max-w-[var(--apr-content-max)] px-3 pb-8 pt-4 sm:px-4 lg:px-6">
@@ -137,9 +153,11 @@ export async function CatalogBoard({
         active={platform}
         basePath={basePath}
         deliveryTypes={deliveryTypes}
+        sections={sections}
+        className="mb-4"
       />
 
-      {products.length === 0 ? (
+      {groups.length === 0 ? (
         <p className="py-12 text-center text-sm text-muted-foreground">
           {demo
             ? totalItems === 0
@@ -151,9 +169,46 @@ export async function CatalogBoard({
         </p>
       ) : (
         <>
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 sm:gap-4 lg:grid-cols-3 xl:grid-cols-4">
-            {products.map((product) => (
-              <ProductCard key={product.slug} product={product} q={q} exclude={exclude} />
+          <div className="space-y-5 sm:space-y-7" key={JSON.stringify([platform, page, type, selected?.id, product?.slug, q, exclude])}>
+            {groups.map(group => (
+              <details open key={group.id} className="group/shelf" data-section={group.id}>
+                <summary className="flex min-h-8 cursor-pointer list-none items-center gap-2 rounded-md outline-none focus-visible:ring-2 focus-visible:ring-ring [&::-webkit-details-marker]:hidden">
+                  {platform === "all" ? (
+                    <>
+                      <PlatformLogo platform={group.platform} size={17} />
+                      <span className="text-sm font-semibold sm:text-base">{PLATFORM_LABEL[group.platform]}</span>
+                      {!overview && <span className="h-3.5 w-px bg-border" aria-hidden />}
+                    </>
+                  ) : (
+                    <span className="h-4 w-1 rounded-full bg-[var(--apr-ink)]/80" aria-hidden />
+                  )}
+                  {overview && <ChevronDown aria-hidden className="size-4 shrink-0 -rotate-90 text-muted-foreground transition-transform group-open/shelf:rotate-0" />}
+                  {!overview && (
+                    <>
+                      <h2 className="text-sm font-semibold tracking-tight sm:text-base">{group.label}</h2>
+                      <span className="rounded-md bg-muted px-1.5 py-0.5 text-xs tabular-nums text-muted-foreground">{group.items.length}</span>
+                    </>
+                  )}
+                  <span className="mx-1 h-px flex-1 bg-border/80" aria-hidden />
+                  {overview && (
+                    <Link
+                      href={basePath + "?platform=" + group.platform}
+                      prefetch={false}
+                      aria-label={"查看全部 " + PLATFORM_LABEL[group.platform] + " 分类"}
+                      className="inline-flex min-h-8 items-center gap-0.5 rounded-md px-1 text-xs font-medium text-[var(--apr-ink)] hover:bg-[var(--apr-ink-soft)]"
+                    >
+                      全部 {overview.find(s => s.platform === group.platform)?.total} 项
+                      <ChevronRight className="size-3.5" aria-hidden />
+                    </Link>
+                  )}
+                  {!overview && <ChevronDown aria-hidden className="mr-1 size-4 shrink-0 -rotate-90 text-muted-foreground transition-transform group-open/shelf:rotate-0" />}
+                </summary>
+                <div className={`mt-2 grid grid-cols-1 gap-3 sm:mt-3 sm:grid-cols-2 sm:gap-4 ${group.items.length === 3 ? "lg:grid-cols-3" : "xl:grid-cols-4"}`}>
+                  {group.items.map(item => (
+                    <ProductCard key={item.slug} product={item} q={q} exclude={exclude} />
+                  ))}
+                </div>
+              </details>
             ))}
           </div>
           <CatalogPagination
@@ -163,6 +218,8 @@ export async function CatalogBoard({
             totalPages={totalPages}
             totalItems={totalItems}
             type={type}
+            section={selected?.id}
+            product={product?.slug}
             q={q}
             exclude={exclude}
           />

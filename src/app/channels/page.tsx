@@ -9,7 +9,7 @@ export const metadata: Metadata = {
 };
 
 type PageProps = {
-  searchParams: Promise<{ platform?: string; page?: string; type?: string; q?: string; exclude?: string | string[] }>;
+  searchParams: Promise<{ platform?: string; page?: string; type?: string; section?: string; product?: string; q?: string; exclude?: string | string[] }>;
 };
 
 export default function ChannelsPage({ searchParams }: PageProps) {
@@ -28,6 +28,8 @@ async function ChannelsBoard({ searchParams }: PageProps) {
       platformParam={params.platform}
       pageParam={params.page}
       typeParam={params.type}
+      sectionParam={params.section}
+      productParam={params.product}
       qParam={params.q}
       excludeParam={params.exclude}
       basePath="/channels"

@@ -624,13 +624,13 @@ function productText(product: Product): string {
  */
 export function filterProductSummaries(
   platform: PlatformTabId,
-  opts: { type?: string; q?: string; blocked?: Set<string>; exclude?: string[] } = {},
+  opts: { type?: string; q?: string; blocked?: Set<string>; exclude?: string[]; slugs?: ReadonlySet<string> } = {},
 ): ProductSummary[] {
   const type = opts.type?.trim();
   const needle = opts.q?.trim().toLowerCase();
 
   // 无关键词：沿用全量摘要
-  if (!needle && !opts.blocked?.size && !opts.exclude?.length) {
+  if (!needle && !opts.blocked?.size && !opts.exclude?.length && !opts.slugs) {
     let products = listProductSummaries(platform);
     if (type) {
       products = products.filter((product) => product.deliveryType === type);
@@ -650,6 +650,7 @@ export function filterProductSummaries(
   const excluded = exclusionTest(opts.exclude);
 
   for (const product of baseProducts) {
+    if (opts.slugs && !opts.slugs.has(product.slug)) continue;
     if (type && product.deliveryType !== type) continue;
 
     const meta = productText(product);
