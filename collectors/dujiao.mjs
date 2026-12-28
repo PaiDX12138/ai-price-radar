@@ -1,3 +1,4 @@
+import {itemFee} from "./native-fees.mjs";
 /**
  * 独角数卡采集器。
  * GET {base}/api/v1/public/products
@@ -71,6 +72,7 @@ export async function collectDujiao(source, options = {}) {
           sourceTitle: title,
           price,
           listedPrice: price,
+          ...itemFee(product),...itemFee(sku),
           status,
           stockCount: status === "out_of_stock" ? 0 : stockCount,
           ...(stockCount == null && !["in_stock", "low_stock", "out_of_stock"].includes(stockStatus) && !isSoldOut

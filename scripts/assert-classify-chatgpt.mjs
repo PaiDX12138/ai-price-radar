@@ -285,12 +285,12 @@ const cases = [
   ["【KIRO free】 KIRO 普号 -固定50额度 -kirors导入格式", "kiro-free-account"],
   ["【KIRO】2026/10/10 今日注册 Gmail JSON Free", "kiro-free-account"],
   ["Kiro Pro 1000积分账号（随机超额）源头", "kiro-other-account"],
-  ["【1个月】Kiro Pro 1000额度 质保首登 账密2f或JSON都可", "kiro-pro"],
+  ["【1个月】Kiro Pro 1000额度 质保首登 账密2f或JSON都可", "kiro-other-account"],
   ["kiro 一年学生账号 每月1000额度", "kiro-student"],
   ["Kiro Student---Kiro pro 学生账号，每月1000额度，可持续使用12个月", "kiro-student"],
   ["纯手搓Kiro Pro+ 2000额度，客户反馈质量稳定、可靠，服务到位～～～", "kiro-pro-plus"],
   ["Kiro Pro+ 2000额度 【1个月，质保首登】", "kiro-pro-plus"],
-  ["Kiro pro+成品号(个人账号)", "kiro-pro-plus"],
+  ["Kiro pro+成品号(个人账号)", "kiro-other-account"],
   ["Kiro ProMax 5000 积分账号 源头 稳定大量供应中转", "kiro-credits-5000"],
   ["Kiro ProMax 10000 积分账号 源头 稳定大量供应中转", "kiro-credits-10000"],
   ["【15.48开us 和eu 混合】kiro power 10000 积分 无质保 小白勿拍！！！", "kiro-power"],
@@ -405,7 +405,7 @@ const cases = [
   ["Grok Super 独享成品号 质保首登", "grok-super-account"],
   ["Gro super 15x 1个月", "grok-unspecified"],
   ["SuperGrok Plus 100刀 官方充值", "grok-super"],
-  ["Grok Heavy月卡直充/成品号", "grok-ultra-account"],
+  ["Grok Heavy月卡直充/成品号", "grok-unspecified"],
   ["SuperGrok Heavy月卡", "grok-unspecified"],
   ["【官方会员】SuperGrok Heavy 正价代充，带账单", "grok-ultra"],
   ["Gr0k Ultra （原HEAVY）速刷號", "grok-ultra-account"],
@@ -854,6 +854,7 @@ const smsRequired = [
   "sms-instagram",
   "sms-generic",
   "sms-kyc",
+  "verification-pack",
 ];
 for (const slug of smsRequired) {
   if (!sms.some((p) => p.slug === slug)) {
@@ -861,21 +862,22 @@ for (const slug of smsRequired) {
     console.error("[assert-classify] missing seed", slug);
   }
 }
-if (sms.length !== 9) {
+if (sms.length !== smsRequired.length) {
   fail += 1;
-  console.error("[assert-classify] expected exactly 9 sms seeds, got", sms.length);
+  console.error("[assert-classify] expected exactly 10 sms seeds, got", sms.length);
 }
 if (sms.some((p) => p.slug === "sms-verification")) {
   fail += 1;
   console.error("[assert-classify] unexpected seed sms-verification（已拆为五档）");
 }
-if (!sms.every((p) => p.deliveryType === "接码/验证")) {
+if (!sms.every((p) => p.deliveryType === (p.slug === "verification-pack" ? "短信接码" : "接码/验证"))) {
   fail += 1;
   console.error("[assert-classify] sms deliveryType must be 接码/验证");
 }
 
 const other = PRODUCT_SEED.filter((p) => p.platform === "other");
 const otherRequired = [
+  "github-account", "x-twitter-account", "bulk-accounts",
   "multi-model-mirror",
   "muse-ai-invite",
   "dreamina-credits",
@@ -898,13 +900,13 @@ for (const slug of otherRequired) {
     console.error("[assert-classify] missing seed", slug);
   }
 }
-if (other.some((p) => ["cursor-account", "kiro-account", "windsurf-account", "x-twitter-account"].includes(p.slug))) {
+if (other.some((p) => ["cursor-account", "kiro-account", "windsurf-account"].includes(p.slug))) {
   fail += 1;
-  console.error("[assert-classify] other board must not include cursor/kiro/windsurf/x seeds");
+  console.error("[assert-classify] other board must not include cursor/kiro/windsurf seeds");
 }
-if (other.length !== 15) {
+if (other.length !== otherRequired.length) {
   fail += 1;
-  console.error("[assert-classify] expected exactly 15 other seeds, got", other.length);
+  console.error("[assert-classify] expected exactly 18 other seeds, got", other.length);
 }
 
 if (fail) {

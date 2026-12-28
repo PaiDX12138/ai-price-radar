@@ -55,6 +55,7 @@ export function meta(db,key,value){
 // Must match isStandardOffer in src/lib/catalog/format.ts. Verified via the
 // actual Web query oracle at migration. Keep failed-shop status dynamic.
 export function standard(o){
+  if(o.feeStatus==="unknown"||o.feeStatus==="estimated")return false;
   const c=o.comparison;
   return !!(Number.isFinite(o.price)&&o.price>0&&/^https?:\/\/[^/\s]+/i.test(o.url??"")&&
     c?.version===5&&c.slug===o.productSlug&&c.status==="eligible"&&
@@ -120,6 +121,24 @@ export function feeKey(o){
 }
 import {applyFee as withBuyerFee,digest} from "./fee-policy.mjs";
 export {withBuyerFee};
+import {nativePrice} from "./native-fees.mjs";
+
+// Materialize IDs for one shelf only; never hold a cursor across index changes.
+export function repriceShelf(db,sink,sid,stores,policy,now=Date.now()){
+  const ids=db.prepare("SELECT rid FROM cards WHERE sid=?").pluck().all(sid);
+  const read=db.prepare("SELECT body FROM raw WHERE rid=?").pluck();
+  let changed=0;
+  for(const rid of ids){
+    const old=JSON.parse(read.get(rid));
+    const next=nativePrice(old,stores,policy,now);
+    if(next.price===old.price && old.feeStatus===next.feeStatus &&
+       JSON.stringify(old.buyerFee)===JSON.stringify(next.buyerFee))continue;
+    const o=reclassifyOffer(next);
+    delete o.classified;delete o.goodsKey;
+    sink.write(o,rid);changed++;
+  }
+  return changed;
+}
 export function publisher(db){
   const version=classificationVersion();
   if(getMeta(db,"header").classificationVersion!==version)throw Error("Catalog rules changed: rebuild migration first");
@@ -132,7 +151,10 @@ export function publisher(db){
     const fees=getMeta(db,"buyerFees");
     const withdrawn=new Set(removed);
     let written=0,classified=0;
-    for(const sid of withdrawn){remove.run(sid);removeSource.run(sid)}
+    for(const sid of withdrawn){
+      remove.run(sid);removeSource.run(sid);
+      db.prepare("DELETE FROM meta WHERE key=?").run("fee:"+sid);
+    }
     for(const item of done){
       const sid=item.sourceId;
       if(withdrawn.has(sid)||(!item.offers.length&&!item.collectionComplete))continue;
@@ -145,7 +167,12 @@ export function publisher(db){
       }
       // Reconcile against the last committed shelf, not the one from
       // before a slow HTTP request. Omitted targeted pages are not misses.
-      const fresh=fees?item.offers.map(o=>withBuyerFee(o,fees)):item.offers;
+      const native=fees?.version===60;
+      const key="fee:"+sid,prev=native?getMeta(db,key):null;
+      const policy=item.feePolicy??prev;
+      if(native && item.feePolicy)meta(db,key,policy);
+      const fresh=native?item.offers.map(o=>nativePrice(o,fees.stores,policy)):
+        fees?item.offers.map(o=>withBuyerFee(o,fees)):item.offers;
       const next=item.targeted ? [...new Map(fresh.map(o=>[o.id,o])).values()] : reconcileOffers(old,fresh,{complete:item.collectionComplete===true,at});
       const reusable=new Set();
       classificationChanges({offers:old},next,new Set([sid]),reusable);
@@ -159,6 +186,11 @@ export function publisher(db){
         const body=JSON.stringify(o);
         if(body===p?.body)continue;
         sink.write(o,p?.rid,body);written++;
+      }
+      if(native && item.feePolicy && (item.targeted || !item.collectionComplete || old.length>fresh.length) &&
+        (prev?.bps!==policy.bps || prev?.estimate!==policy.estimate || prev?.until<=Date.now() ||
+         JSON.stringify(prev?.quotes)!==JSON.stringify(policy.quotes))){
+        written+=repriceShelf(db,sink,sid,fees.stores,policy);
       }
       if(next.length||old.length)sink.source({...item.sourceMeta,id:sid,collectStatus:"ok",collectError:undefined});
     }

@@ -157,6 +157,7 @@ export function exclusionTest(terms: string[] = []) {
 
 /** Fail closed on legacy, missing or mismatched classification metadata. */
 export function isStandardOffer(o: Offer, slug: string, demo = false) {
+  if (o.feeStatus === "unknown" || o.feeStatus === "estimated") return false;
   if (o.productSlug !== slug || !(o.price > 0 && Number.isFinite(o.price))) return false;
   if (demo && !o.comparison) return true;
   if (!demo && !/^https?:\/\/[^/\s]+/i.test(o.url ?? "")) return false;

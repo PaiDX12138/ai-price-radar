@@ -99,7 +99,7 @@ if (existsSync(log)) {
       } else if (row.sourceId && Number.isFinite(row.durationMs) && /^(success|partial|withdrawn|failed)$/.test(row.status)) {
         const name = /^[a-z0-9]{1,24}$/.test(row.lane || "") ? row.lane : "legacy";
         const sample = lanes[name] ??= {attempts:0,leaders:0,success:0,failed:0,slow:0,
-          aggregate:0,targeted:0,categories:0,gateway502:0,requests:0,durations:[],
+          aggregate:0,targeted:0,categories:0,gateway502:0,requests:0,feeRequests:0,durations:[],
           responseMs:{info:0,categories:0,goods:0,other:0}};
         if(row.countSource==="info") sample.countVerified=(sample.countVerified??0)+1;
         if(Number.isFinite(row.gapMs))sample.latestGapMs??=row.gapMs;
@@ -124,6 +124,7 @@ if (existsSync(log)) {
         if (["aggregate","targeted","categories"].includes(row.refreshMode)) sample[row.refreshMode]++;
         if (row.httpStatus===502) sample.gateway502++;
         sample.requests+=row.requests || 0;
+        sample.feeRequests+=row.feeRequests || 0;
         sample.durations.push(row.durationMs);
         for (const k of Object.keys(sample.responseMs)) sample.responseMs[k]+=row.timings?.[k]||0;
         sample.attempts++;

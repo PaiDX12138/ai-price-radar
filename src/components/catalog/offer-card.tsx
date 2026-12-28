@@ -279,6 +279,9 @@ export function OfferCard({ offer, preferences, busy, onMark }: OfferCardProps) 
                 "font-mono text-xl font-semibold tabular-nums tracking-tight max-sm:text-lg max-sm:wrap-anywhere",
                 !inStock && "text-muted-foreground line-through"
               )}
+              data-tooltip={offer.feeStatus==="unknown" ? "原站未确认买家手续费，仅展示标价，不计入最低价" :
+                offer.buyerFee ? (offer.buyerFee.estimated?"预估手续费 ":"已含手续费 ")+formatCny(offer.buyerFee.amount) :
+                offer.feeStatus==="free" ? "已确认买家免手续费" : undefined}
               style={priceColor ? { color: priceColor } : undefined}
             >
               {formatCny(offer.price)}

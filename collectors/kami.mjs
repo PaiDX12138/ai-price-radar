@@ -1,3 +1,4 @@
+import {itemFee} from "./native-fees.mjs";
 /**
  * Kami / 异次元类自动发货采集器。
  * GET {base}/user/api/index/commodity?limit=100&page=n
@@ -129,6 +130,7 @@ export async function collectKami(source, options = {}) {
           sourceTitle: title,
           price,
           listedPrice: price,
+          ...itemFee(item),
           status,
           lifecycle: disabled ? "delisted" : unknown ? "pending" : "active",
           lifecycleReason: disabled ? "explicit_listing_status" : unknown ? "unknown_stock" : null,

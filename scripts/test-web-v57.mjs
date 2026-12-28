@@ -89,7 +89,7 @@ try{
   const titles=["反代专用 G Plus Codex","ChatGPT Plus 成品号","G Plus 一个月独享成品号","G PLUS独享成品号.质保15天"];
   const stamp=new Date(seen+100).toISOString();
   const offers=titles.map((sourceTitle,i)=>({sourceId:shop,id:"test-"+i,url:"https://example.org/"+i,
-    sourceTitle,price:40+5*i,listedPrice:40+5*i,status:"in_stock",stockCount:9,capturedAt:stamp}));
+    sourceTitle,itemBuyerBps:0,price:40+5*i,listedPrice:40+5*i,status:"in_stock",stockCount:9,capturedAt:stamp}));
   publish([{sourceId:shop,sourceMeta:{id:shop,name:shop,platform:"shop16688"},offers,collectionComplete:true}],new Map(),{},[],stamp);
   const scoped=await req("/api/catalog/window",{...query,q:shop});
   assert.equal(scoped.live,4);

@@ -1,3 +1,4 @@
+import {itemFee} from "./native-fees.mjs";
 /**
  * 其余公开 JSON 类卡网采集器（对照 参考站 collect-prices 入口）。
  * getgptApi / ikunloveApi / publicProductsApi / xiaoheiwan / shopUserProductsApi
@@ -57,6 +58,7 @@ function toOffer(source, fields, capturedAt) {
     sourceId: source.id,
     sourceTitle: title,
     price,
+    ...itemFee(fields.row),
     listedPrice: numberOrNull(fields.listedPrice) ?? price,
     status: fields.status || "in_stock",
     stockCount: fields.stockCount ?? null,
@@ -106,7 +108,7 @@ export async function collectGetgptApi(source, options = {}) {
           source,
           {
             title: p.title,
-            price: p.price,
+            row: payload, price: p.price,
             status: "in_stock",
             stockCount: null,
             url: absolutize(p.path, base),
@@ -133,7 +135,7 @@ export async function collectIkunloveApi(source, options = {}) {
         {
           id: `${source.id}-${product.id ?? offers.length}`,
           title: product.title,
-          price: cents === null ? null : cents / 100,
+          row: product, price: cents === null ? null : cents / 100,
           stockCount: numberOrNull(product.stockCount),
           status:
             product.isDeleted === true || product.isActive === false
@@ -181,7 +183,7 @@ export async function collectPublicProductsApi(source, options = {}) {
         return toOffer(
           source,
           {
-            id: `${source.id}-${product.id ?? product.slug ?? i}`,
+            row: product, id: `${source.id}-${product.id ?? product.slug ?? i}`,
             title,
             price,
             stockCount,
@@ -215,7 +217,7 @@ export async function collectXiaoheiwan(source, options = {}) {
           {
             id: `${source.id}-${item.id ?? item.sku ?? i}`,
             title: item.name,
-            price: item.price ?? item.original_price,
+            row: item, price: item.price ?? item.original_price,
             stockCount,
             status: active ? statusFromStock(stockCount) : "out_of_stock",
             url: `${base}/purchase`,
@@ -254,7 +256,7 @@ export async function collectShopUserProductsApi(source, options = {}) {
           {
             id: `${source.id}-${product.id}`,
             title: product.productName || product.name || product.title,
-            price: product.price ?? product.salePrice,
+            row: product, price: product.price ?? product.salePrice,
             stockCount,
             status: hidden ? "out_of_stock" : statusFromStock(stockCount),
             url: `${base}/product/${encodeURIComponent(String(product.id))}`,

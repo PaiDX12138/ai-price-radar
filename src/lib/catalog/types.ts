@@ -80,6 +80,7 @@ export type Offer = {
   sourceTitle: string;
   price: number;
   listedPrice?: number | null;
+  feeStatus?: "unknown" | "free" | "charged" | "estimated";
   buyerFee?: {bps:number;amount:number;estimated:boolean};
   status: OfferStatus;
   stockCount: number | null;

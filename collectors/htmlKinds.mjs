@@ -1,3 +1,4 @@
+import {itemFee} from "./native-fees.mjs";
 /**
  * HTML / 专用目录类采集器（改版易失效；失败只记 crawl，不改旧报价）。
  * mooncakeCatalog / blackcatWholesale / genericHtml / unicornHtml / opensora / makerich / beibei
@@ -24,6 +25,7 @@ function pushOffer(offers, source, fields, capturedAt) {
     sourceTitle: title,
     price,
     listedPrice: price,
+    ...itemFee(fields),
     status: fields.status || "in_stock",
     stockCount: fields.stockCount ?? null,
     url: fields.url || source.sourceUrl || source.baseUrl,
@@ -154,6 +156,7 @@ export async function collectGenericHtml(source, options = {}) {
           status: soldOut ? "out_of_stock" : statusFromStock(stockCount),
           url: absolutize(href, source.baseUrl),
           tags: ["html"],
+          buyer_fee_bps:body!==html?body.match(/^<[^>]*\sdata-buyer-fee-bps=["'](\d{1,4})["']/i)?.[1]:undefined,
         },
         capturedAt,
       );

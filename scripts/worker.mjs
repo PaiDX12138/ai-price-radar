@@ -15,7 +15,8 @@
  */
 import { scheduleYunmao } from "../collectors/yunmao-recovery.mjs";
 import {shopTransport} from "../collectors/recovery-v57.mjs";
-import { enabled57,openMarket,inventory as marketInventory,publisher,hotMarket } from "../collectors/catalog-db.mjs";
+import {probeFee} from "../collectors/fee-probe.mjs";
+import { getMeta,enabled57,openMarket,inventory as marketInventory,publisher,hotMarket } from "../collectors/catalog-db.mjs";
 import { classificationChanges, mergeObservation, readPlan, recordPlan, runSlices } from "../collectors/shopapi-plan.mjs";
 import { linkedSlots, collectionLane, createHostPolicy, hostGates, shopHost, startAfter } from "../collectors/collection-scheduler.mjs";
 import { verifyMissingShopApiOffers } from "../collectors/offer-lifecycle.mjs";
@@ -367,6 +368,10 @@ function refreshMarketLeaders(){
 function connectMarket(){
   if(market||!enabled57())return;
   market=openMarket();
+  if(getMeta(market,"buyerFees")?.version!==60){
+    closeMarketPublisher();
+    throw Error("Run V60 native fee migration before starting Worker");
+  }
   publishMarket=publisher(market);
   refreshMarketLeaders();
 }
@@ -554,7 +559,7 @@ export async function runTick(db, pool, opts = {}) {
       limit: opts.pipeline?.rolling ? 1 : CLAIM_LIMIT,
       balance: true, lane:opts.lane, hot, oldestLeader:market?oldestLeader:null, phase:opts.pipeline?.cursor?.phase ?? opts.pipeline?.phase, fastWave,
       deadlines:!!opts.pipeline && opts.lane!=="shop16688",
-      constrained:opts.lane==="liandong" && linkedPace().gap>=1400,
+      constrained:opts.lane==="liandong" && linkedPace().gap>1500,
       leaseMs: fastWave ? 9*SHOP_BUDGET_MS+120000 : LEASE_MS,
       channelCount,
     });
@@ -677,6 +682,15 @@ export async function runTick(db, pool, opts = {}) {
     });
     if (result.deferredMs && !result.ok) return defer(source,"host_cooldown",result.deferredMs);
     if(resident && lane==="liandong" && result.responseHost==="wzyp.cn") linkedPace().observe(result);
+    let feePolicy,feeRequests=0;
+    if(market && result.ok && !result.withdrawDisplay && result.offers?.length && !result.deferredMs){
+      const started=Date.now();
+      feePolicy=await probeFee(source,result,getMeta(market,"fee:"+source.id),
+        {gates,transport,targets:targets.get(source.id),onRequest:()=>{feeRequests++}});
+      const elapsed=Date.now()-started;
+      timings.other+=elapsed;
+      result.durationMs+=elapsed;
+    }
     const finishedAt = new Date().toISOString();
     const withdraw = Boolean(result.withdrawDisplay || closedState(result.displayState));
     const restricted = result.restricted || (!result.ok && (isWafError(result.error) || failureKind(result.error) === "restricted"));
@@ -718,7 +732,7 @@ export async function runTick(db, pool, opts = {}) {
         sourceId: source.id,
         sourceMeta: { ...buildSourceMeta(source, result), lastAttemptAt: finishedAt },
         collectionComplete: result.collectionComplete === true,
-        targeted,offers:market && targeted ? offers : inventory,
+        targeted,feePolicy,offers:market && targeted ? offers : inventory,
       });
     } else {
       failed++;
@@ -735,7 +749,7 @@ export async function runTick(db, pool, opts = {}) {
       slices:result.slices, timings, httpStatus:result.httpStatus, transportCode:result.transportCode,
       countSource:result.countSource,
       gapMs:lane==="liandong"?linkedPace().gap:undefined,
-      offerCount: offers.length, requests: result.requests, retries: result.retries, durationMs: result.durationMs,
+      offerCount: offers.length, requests: result.requests+feeRequests, feeRequests, retries: result.retries, durationMs: result.durationMs,
       message: withdraw ? result.displayState || "closed" : result.ok ? "collected" : failureKind(result.error),
       nextCollectAt: completed.nextCollectAt, finishedAt,
     });
@@ -807,7 +821,7 @@ export async function runTick(db, pool, opts = {}) {
       // host start clock. All page/info/detail requests still use the same
       // throttleHost queue and host gates; each shelf keeps its own lease.
       const overlap=market && channelCount===1 && linkedPace().gap>=1000 &&
-        linkedPace().gap<=1250 && queue.every(s=>shopHost(s)==="wzyp.cn");
+        linkedPace().gap<=1500 && queue.every(s=>shopHost(s)==="wzyp.cn");
       if(overlap)await mapPool(queue,2,s=>run(s,undefined));
       else await runSlices(queue,run);
       if (cooldown) deferShopsOnChannel(db, { channelIndex: index, channelCount, delayMs: cooldown });
@@ -922,10 +936,10 @@ async function main() {
         if(stopping||busy||lowHeadroom())return;
         busy=true;
         try{
-          const {maintain}=await import("./maintenance-v59.mjs");
+          const {maintain}=await import("./maintenance-v60.mjs");
           const result=await maintain(market,db,{afterUpdate:()=>{refreshMarketLeaders();promoteHot(db,hot)}});
-          console.log("[worker] maintenance59",JSON.stringify(result));
-        }catch(e){console.warn("[worker] maintenance59",e.code||e.name)}
+          console.log("[worker] maintenance60",JSON.stringify(result));
+        }catch(e){console.warn("[worker] maintenance60",e.code||e.name)}
         finally{busy=false}
       };
       setTimeout(maintenance,60000).unref();

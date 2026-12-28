@@ -1,3 +1,4 @@
+import {itemFee} from "./native-fees.mjs";
 /**
  * ShopApi collector (链动 / 云猫 / QXVX). Lean Phase-1 port of verified POST shapes.
  * Failure of one shop must not mark other shops' offers out of stock.
@@ -374,7 +375,7 @@ export async function collectShopApi(source, options = {}) {
         const status = disabled ? "out_of_stock" : statusFromStock(stockCount);
         const categoryName = cleanText(item.category?.name || "");
         const old=goodsKey && prior.get(`${source.id}-${goodsKey}`);
-        const reuse=old?.comparison?.version===5 && old.sourceTitle===title && old.price===listedPrice &&
+        const reuse=old?.comparison?.version===5 && old.sourceTitle===title && (old.listedPrice??old.price)===listedPrice &&
           old.url===itemUrl && (old.tags?.[0] || "")===categoryName;
         const { productSlug, warranty, classified } = reuse ? old :
           classifyCatalogTitle(title, { price: listedPrice, url: itemUrl, category: categoryName });
@@ -386,6 +387,7 @@ export async function collectShopApi(source, options = {}) {
           sourceTitle: title,
           price: listedPrice,
           listedPrice,
+          ...itemFee(item),
           status,
           lifecycle: disabled ? "delisted" : stockCount == null ? "pending" : "active",
           lifecycleReason: disabled ? "explicit_listing_status" : stockCount == null ? "unknown_stock" : null,
@@ -410,6 +412,7 @@ export async function collectShopApi(source, options = {}) {
     const cardCount = adaptive && /^(?:0|[1-9]\d{0,4})$/.test(String(shopInfo.card_count))
       ? Number(shopInfo.card_count) : null;
     const info = {
+      feePayer:shopInfo.params?.default_fee_payer,
       name:storeName,link:sourceUrl,nickname:shopInfo.nickname || null,host:new URL(base).host,
       customStatus:display.customStatus,customStatusMsg:display.customStatusMsg,displayState:"open",
     };

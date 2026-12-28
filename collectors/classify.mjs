@@ -4891,7 +4891,7 @@ const families = /^(chatgpt|gemini|claude|cursor|grok|kiro)-/;
 const restrictedBlock = /非反代|不支持反代|不限反代|非仅|不仅|并非|非网页|免费|资格|链接|代充|直充|充值|自号|续费|代开|拼车|合租|共享|team|团队|席位|中转|镜像|号池|套餐|余额|额度|积分包|点数|流量|令牌|卡密|cdk|激活码|api|接口|源码|源代码|工具|教程|脚本|程序|安装包|软件|服务|补款|押金|定金|差价|半成品|未开通|无账密|无帐密|不带[帐账]密|仅发|只发|仅提供|仅rt|仅json|接[码马]平台|短信|验证服务|代绑|接[码马]次数|单次|分钟|测试|非plus|不含plus|非会员|无会员/;
 export function classifyTitle(title, opts = {}) {
   const raw=String(title??"").normalize("NFKC");
-  const canonical=raw.replace(/(?<![a-z])gr[kк][o0](?![a-z])/ig,"Grok")
+  const canonical=raw.replace(/(?:无需|不用|不需|不必)\s*补(?:交)?差价/g,"").replace(/(?<![a-z])gr[kк][o0](?![a-z])/ig,"Grok")
     .replace(/(?:🍎|苹果)\s*[li1]\s*d(?=\s|[^a-z]|$)/ig," Apple ID ");
   const result=baseClassification(canonical,opts,title);
   const text=String(normalizeAliases(canonical)??"").normalize("NFKC").toLowerCase();
@@ -4914,6 +4914,48 @@ export function classifyTitle(title, opts = {}) {
   // as a login provider, registration method, prerequisite or potential use.
   const name=canonical.toLowerCase().replace(/[\s\p{P}\p{S}]/gu,"");
   const route=(target,reason)=>display(target,reason);
+  if(/(?:gpt|codex|openai).{0,18}(?:单次接[码马]|单次短信验证)/.test(name) &&
+    !/已接[码马]|已验证|附赠|赠送|不含单次/.test(name))
+    return route("sms-openai","交付单次验证码，不是订阅成品");
+  if(/(?:gpt|g)plus/.test(name) && /短效接[码马]/.test(name) &&
+    /json格式|未绑定邮箱|没有绑定邮箱/.test(name) && /渠道/.test(name) &&
+    !/中转|短信服务|代接|单次|次数|接码平台|教程|仅json|仅发/.test(name))
+    return route("chatgpt-plus","短效接码版本，登录能力未确认");
+  // A seller may name a competing tier for comparison, or an eligibility
+  // window instead of a duration. Do not infer a different plan from price.
+  if(slug==="claude-pro-account" && /claude/.test(name) && /max|ultra/.test(name) &&
+    !/非max|非ultra|不是max|不含max/.test(name))
+    return route("claude-unspecified","Max 或多档账号，未确认 Pro 交付");
+  if(/^(?:chatgpt-pro|other-product)/.test(slug) && /gptpro10x100(?:刀|美元)?cdk/.test(name) &&
+    !/非10x|不是10x|教程|脚本|中转|反代/.test(name))
+    return route("chatgpt-unspecified","未设 Pro 10x 对应档位，不并入 5x 或 20x");
+  if(slug==="chatgpt-pro-limited" && /gptpro20x/.test(name) && /临期续费专用|临期续订专用/.test(name) &&
+    /卡充|自号|直充/.test(name) && !/成品号|共享|仅限使用/.test(name))
+    return route("chatgpt-pro-20x","限临期账号续费，非短时账号");
+  if(slug==="chatgpt-plus" && /(?:短时体验|运气体验版|体验时长|租用|限时使用)\d+分钟/.test(name) &&
+    !/质保|售后|分钟内开通/.test(name))
+    return route("chatgpt-unspecified","分钟体验权，不是完整试用成品");
+  if(slug==="grok-premium" && /groksuper(?:直充|代充|自号|充值)/.test(name) &&
+    !/premium|成品|共享/.test(name))
+    return route("grok-super","明确 Super 直充，套餐时长或版本待核");
+  if(slug==="other-product" && /^\d{6}验证试用0美元卡/.test(name))
+    return route("virtual-card","验证用途虚拟卡");
+  if(/(?:专用邮箱|注册邮箱|临时邮箱)(?:接码|收信|收件)|邮箱(?:收信|收件)(?:cdk|按次|\d+次)/.test(name) &&
+    !/邮箱账号密码|邮箱成品|永久使用/.test(name))return route("email-code","交付收信次数而非邮箱账号");
+  if(/(?:gemini|双子星|谷歌学生)/.test(name) && /验证专用卡|一次性验证卡|验证卡\d+次/.test(name))
+    return route("gemini-service","验证服务不是 Gemini 会员");
+  if(/github(?:成品账号|成品号|账号|帐号|老号)(?:可|能|用于)注册/.test(name) &&
+    !/已开通|已注册|代注册|教程/.test(name))return route("github-account","注册用途不改变交付账号");
+  if(/^kiro-/.test(slug) && /kiro/.test(name) && /个人号|独享开发账号|学生教育账号/.test(name) &&
+    !/充值|代充|直充|续费|自号|代开|共享|教程|非个人号|中转|反代/.test(name)){
+    if(/学生教育账号/.test(name))return route("kiro-student","学生资格账号");
+    const fixed=name.match(/(?<!\d)(1000|2000|5000|10000)积分/);
+    if(fixed && !/每月|年卡|超额|学生|剩余|随机|赠|送|pro|power/.test(name) &&
+       !/\d\s*[-~至到]/.test(canonical) && (name.match(/\d+积分/g)||[]).length===1)
+      return route("kiro-credits-"+fixed[1],"固定额度账号");
+    if(/^kiro-(?:pro|power|quota-recharge)/.test(slug))
+      return route("kiro-other-account","交付个人账号，非自号充值");
+  }
   if(/(?:一键|自动|自助|代客|代为)换绑(?:邮箱|手机)|(?:更换|换绑)邮箱(?:服务|工具|按次)|(?:仅成功扣次|成功扣费)/.test(name) &&
     /换绑|改绑|换邮/.test(name) && !/支持换绑|可换绑|自带换绑/.test(name)){
     const service=family==="chatgpt"||/gpt|plus|codex/.test(name)?"chatgpt-codex-service":family+"-service";

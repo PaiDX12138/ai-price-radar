@@ -59,6 +59,7 @@ export function deadlineQueue(rows, hot, phase=0, now=Date.now(), constrained=fa
     let q;
     if(slot===3&&peek(first))q=first;
     else if(slot%4===3 && o)q=cold;
+    else if(pressure && slot===2 && o && o.age>=55*minute && (!h||h.age<210000))q=cold;
     else if(pressure && slot===6 && o && o.age>=30*minute && (!h||h.age<240000) && (!b||b.age<10*minute))q=cold;
     else if(h && (h.age>=240000 || slot%4<2 || !b))q=heads;
     else if(b && (b.age>=265000 || !o || o.age<55*minute))q=backups;
@@ -169,7 +170,7 @@ export function createHostPolicy() {
 
 // One shared cursor for both consumers. Both still use the same host clock.
 export function linkedSlots(gap,lowMemory){
-  return !lowMemory && gap>=1000 && gap<=1250 ? 2 : 1;
+  return !lowMemory && gap>=1000 && gap<=1500 ? 2 : 1;
 }
 
 // A limit belongs to the *actual* responding host (including fallback hosts).

@@ -25,7 +25,7 @@ export function refreshInterval(offers, previous, partial = false) {
     if (o.lifecycle === "delisted") continue;
     if (o.lifecycle === "pending") { missing = true; continue; }
     const old = before.get(o.id);
-    if (old && (old.price !== o.price || old.status !== o.status || old.stockCount !== o.stockCount)) return 15 * minute;
+    if (old && ((old.buyerFee ? old.listedPrice : old.price) !== (o.buyerFee ? o.listedPrice : o.price) || old.status !== o.status || old.stockCount !== o.stockCount)) return 15 * minute;
     if (o.status === "low_stock") low = true;
     if (o.status !== "out_of_stock") available = true;
   }
@@ -180,6 +180,7 @@ export function priceCandidates(now) {
   function add(o) {
     const age = now - Date.parse(o.lastSeenAt || o.capturedAt);
     const c = o.comparison;
+    if (o.feeStatus==="unknown" || o.feeStatus==="estimated") return;
     if (!(age >= 0 && age < 86400000) || c?.version !== 5 || c.slug !== o.productSlug ||
         c.status !== "eligible" || !(o.price > 0) || !["in_stock","low_stock"].includes(o.status) ||
         (o.stockCount != null && o.stockCount <= 0) || ["pending","delisted"].includes(o.lifecycle)) return;

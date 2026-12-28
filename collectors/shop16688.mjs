@@ -50,7 +50,7 @@ function statusFrom16688(item) {
  * @param {object} body
  * @param {{ fetchImpl?: typeof fetch, timeoutMs?: number, referer?: string }} [opts]
  */
-async function postJson(url, body, opts = {}) {
+export async function postJson(url, body, opts = {}) {
   const fetchImpl = opts.fetchImpl || transport16688();
   if (!fetchImpl) throw new Error("fetch is unavailable");
   const timeoutMs = opts.timeoutMs ?? Number(process.env.COLLECTOR_TIMEOUT_MS || 20000);
@@ -170,7 +170,7 @@ export async function collectShop16688(source, options = {}) {
       if (!title || price === null || price <= 0 || !goodsNo) continue;
 
       const { status, stockCount, unknown } = statusFrom16688(item);
-      const { productSlug, warranty } = classifyCatalogTitle(title, { price, url: `${base}/goods/${goodsNo}` });
+      const { productSlug, warranty, comparison } = classifyCatalogTitle(title, { price, url: `${base}/goods/${goodsNo}` });
       // 已探针：1=自动发货；2/3=人工发货（代充/现做常见，qty 多为 -1）
       const dm = Number(item?.delivery_method);
       const delivery = dm === 1 ? "自动发货" : dm === 2 || dm === 3 ? "人工发货" : null;
@@ -180,7 +180,7 @@ export async function collectShop16688(source, options = {}) {
 
       offers.push({
         id: `${source.id}-${goodsNo}`,
-        productSlug,
+        productSlug,comparison,
         sourceId: source.id,
         sourceTitle: title,
         price,
@@ -215,6 +215,7 @@ export async function collectShop16688(source, options = {}) {
       offers,
       meta: {
         shopName,
+        feePayer:shopPayload.data.params?.fee_payer,
         shopNo:canonical,
         baseUrl: base,
         offerCount: offers.length,

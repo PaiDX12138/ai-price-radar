@@ -245,3 +245,12 @@ pm2 logs quote-worker --lines 50 --nostream
 - 每小时按游标核验最多 3 个遗漏候选、每域最多 1 个失败复查（总计最多 8 个），最多检查 4 个明确的适配器错配。已禁用店铺不自动恢复。内存不足或上一轮未结束时跳过维护。只在本地公开商品可核实后补录。
 - 部署后执行 bash scripts/check-catalog-v59.sh，回传 report.json。scheduledDue 含被挡住的到期店；due 仅可领取，hostBlockedDue 为主机暂停子集。leased 与 shopCooling 可重叠。结合 notChecked60m、distinctPerMinute、同 SKU 间隔、当前覆盖率判断；minSweepMinutes 为按最近去重速度外推的乐观下界，非承诺。不要仅凭发布心跳或 due=0 判断达标。内核 OOM 为 null 表示日志不可用。
 - 本地执行 node scripts/test-v59.mjs --pressure 做无网络模拟，node scripts/test-shop-refresh.mjs --paced 验证实际共享时钟；Web 生产构建后 test-web-v57.mjs 可传测试库与 --public-api，需具备官方、转站和两种验证码平台的本地快照。严禁使用线上写库做压力测试。
+
+## V6.0 原站费率与增量调度（替代上面的 V5.9 计价规则）
+
+- 升级基线 c7a7f0b。使用 scripts/deploy-catalog-v60.sh 的目标提交版本，勿先在运行目录 pull 或直接替换 market-v57.sqlite。先停 Worker、备份、预采一批热门店原站费率；没有可用证据则停止，保留旧站。构建和全库重分类时暂停 Web，校验 131 组后换库、恢复 Web，再快进 Worker。切换提交前失败尝试回滚，提交后不能覆盖新采集的数据。
+- V6 计价从未加费的原价开始；旧版外部价格推断全部作废。优先顺序：自有核实的 data/catalog/buyer-fees.json（店 ID → 0–2000 整数基点，0 表示免收）；显式商品买家费率；原站同商品、同标价的单件无券报价；店铺渠道。禁止把商户成本、标题或 PriceAI 报价当作买家手续费。费率单独更新不刷新商品观测时间。
+- 联动 wzyp.cn、云猫 catfk.com：读取 Shop/info 的承担方及 getUserChannel 的可用渠道费率，6 小时刷新，渠道冲突不选最低，失联最多保留 24 小时；承担方变化即时重查。16688 只请求公开支付方式和首选渠道的单件预报价，不下单；总额校验后按 SKU 及原价保存 6 小时，每店单轮最多新增一次预报价，轮换最多 32 份；其他商品外推仅展示。同店不同报价可能采用不同费率，不能把某家店样本作为平台费率。
+- JSON 和通用 HTML 仅接受明确的买家基点字段；无证据时仍显示原价，但 unknown 和 estimated 不参与四档最低价，供应商未公开费用时可用本地核实表。首轮恢复期间可比商品少于全部商品。保持提醒 15 分钟、最低价有效期 60 分钟。
+- 共享主机时钟仍生效；低内存降为单槽。热门首位目标 3–4 分钟，备选 5 分钟。普通店用标价比较变动，避免含费差额触发重复采集。限流和主机暂停优先于时效目标。
+- 15 分钟后及一小时后运行 bash scripts/check-catalog-v60.sh。报告的 feeCoverage 显示各平台费用状态；lanes15mSample 包含 feeRequests；priceLeaders15m 是同一商品的实测间隔。PriceAI 只比对公开快照中的头部报价及提名店铺，不是全量商品真值。feedAvailable=false 时查看 error、failureStreak 和 lastSuccessAt；如机房无法连接可配置原有的 PRICEAI_HTTPS_PROXY，未恢复前不把本地补录当作远端对账。

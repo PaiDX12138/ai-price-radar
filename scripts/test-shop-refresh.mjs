@@ -278,6 +278,7 @@ try {
   for(const s of priorSources)sink.source(s);
   for(const o of priorRows)sink.write(o);
   meta(market,"header",header);
+  meta(market,"buyerFees",{version:60,stores:{}});
   meta(market,"ready",true);
   market.close();
   writeFileSync(join(dir,"data/catalog/.use-v57"),"57");

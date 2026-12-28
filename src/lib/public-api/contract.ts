@@ -68,6 +68,7 @@ const offer = {
   title: f("店铺商品标题", "Plus 月付"),
   price,
   listedPrice: f("店铺原价", 99, true),
+  feeStatus: f("手续费状态：charged / free / estimated / unknown，后两者不参与最低价", "charged", true),
   currency,
   stock,
   stockCount: f("库存件数，未知时为空", 32, true),
