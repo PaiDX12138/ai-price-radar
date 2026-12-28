@@ -60,7 +60,7 @@ export async function collectDujiao(source, options = {}) {
         const isSoldOut = /^(true|1)$/i.test(String(sku?.is_sold_out ?? product.is_sold_out));
         const stockStatus = String(inventory.stock_status || "").toLowerCase();
         const status =
-          isSoldOut || stockStatus === "out_of_stock" || stockCount === 0 ? "out_of_stock"
+          isSoldOut || /暂停下单|暂停购买|暂不出售|暂停销售|停止出售|暂勿下单/.test(title) || stockStatus === "out_of_stock" || stockCount === 0 ? "out_of_stock"
             : stockStatus === "low_stock" ? "low_stock" : statusFromStock(stockCount);
         const categoryName = localized(product.category?.name);
         const { productSlug, warranty, classified } = classifyCatalogTitle(title, { price, url: `${base}/products/${encodeURIComponent(String(product.slug || product.id))}`, category: categoryName });

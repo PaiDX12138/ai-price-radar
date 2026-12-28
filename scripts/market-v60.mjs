@@ -61,7 +61,13 @@ export function rebuild(input,output,projection,feesFile,warmFile){
       delete o.classified;delete o.goodsKey;
       assert.ok(groups.has(o.productSlug) && o.comparison?.slug===o.productSlug);
       assert.equal(o.comparison.status==="eligible",!o.comparison.reasons.length);
-      for(const key of ["id","sourceId","sourceTitle","stockCount","capturedAt","lastSeenAt","lifecycle","status"])assert.equal(o[key],prev[key]);
+      for(const key of ["id","sourceId","sourceTitle","capturedAt","lastSeenAt","lifecycle"])assert.equal(o[key],prev[key]);
+      for(const key of ["status","stockCount"]){
+        if(o[key]!==prev[key]){
+          assert.equal(o.pausedInventory?.[key],prev[key]);
+          assert.equal(o.status,"out_of_stock");assert.equal(o.stockCount,0);
+        }
+      }
       if(o.price!==prev.price)assert.ok((o.buyerFee||prev.buyerFee) && o.listedPrice===(prev.listedPrice??prev.price));
       audit.total++;
       audit.fees[o.feeStatus]=(audit.fees[o.feeStatus]??0)+1;
@@ -99,5 +105,5 @@ if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href){
   const [input,output,report,projection,feesFile,warmFile]=process.argv.slice(2);
   const {groups,transitions,...summary}=rebuild(input,output,projection,feesFile,warmFile);
   writeFileSync(report,JSON.stringify({...summary,groups,transitions},null,2),{flag:"wx",mode:0o600});
-  console.log("V60_REBUILT",summary,"peakMiB",Math.ceil(process.resourceUsage().maxRSS/1024));
+  console.log("V61_REBUILT",summary,"peakMiB",Math.ceil(process.resourceUsage().maxRSS/1024));
 }

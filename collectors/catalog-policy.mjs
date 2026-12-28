@@ -97,7 +97,7 @@ function termDays(text) {
     .replace(/(?:20\d\d年)?\d{1,2}月\d{1,2}[日号]/g, " ");
   const periods = new Set();
   if (/年卡|包年|年付|年费/.test(clean)) periods.add(365);
-  if (/(?<![半季])月卡|包月|月付|月度|整月|月费|单月/.test(clean)) periods.add(30);
+  if (/(?<![半季])月卡|包月|月付|月度|整月|月费|单月|(?<![半季本当首每次上个\d])月成品(?:号|账号|帐号)/.test(clean)) periods.add(30);
   if (/季卡|季付|季度|半年|半月|周卡|日卡|天卡|日抛|周抛|小时卡/.test(clean)) return null;
   for (const m of clean.matchAll(span)) {
     if (/小时|h|分钟/.test(m[2])) {
@@ -259,7 +259,7 @@ export function comparisonFor(slug, f, audited = false) {
   if ((account && own) || (off && official) || (neg && /正价|官方直充/.test(t))) reasons.push("交付或付款声明冲突");
   const trial = unit === "试用成品";
   if (trial) reasons.push(...trialReasons(f, audited));
-  if (/缺货(?:问|请|联系|登记)|无货(?:勿|请|预)|暂时无货|仅供展示|到货再发|库存占位|下单后排队|预留款/.test(t)) reasons.push("非现货");
+  if (/暂停下单|暂停购买|停止出售|暂不出售|缺货(?:问|请|联系|登记)|无货(?:勿|请|预)|暂时无货|仅供展示|到货再发|库存占位|下单后排队|预留款/.test(t)) reasons.push("非现货");
   if (risky.test(trial ? t.replace(/日抛/g,"") : t) || multiple.test(t) || service || /教程|脚本|安装包|非会员|非订阅/.test(t)) reasons.push("非标准交付或组合商品");
   if (qualifier.test(t) || (!trial && (off || neg || /非代充|非直充|非自号|不可充值|不支持充值/.test(f.raw))) || /不含会员/.test(f.raw)) reasons.push("购买条件或特殊渠道");
   if (/限时使用|使用时长|只保登录|反代专用|仅供|仅支持|需另付|不含订阅|转售|售后补拍|订单补款/.test(t)) reasons.push("使用受限");

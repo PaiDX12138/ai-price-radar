@@ -1,3 +1,4 @@
+import {feeCooldown} from "./collection-scheduler.mjs";
 import {channelRate,directQuote,hour} from "./native-fees.mjs";
 import {postJson as linked} from "./shopApi.mjs";
 import {postJson as shop16688} from "./shop16688.mjs";
@@ -15,10 +16,17 @@ export async function probeFee(source,result,prev={},opts={}){
   const payer=is166?result.meta?.feePayer:result.shopInfo?.feePayer;
   const state=[0,1,"0","1"].includes(payer)?Number(payer):null;
   const same=prev.host===host && prev.payer===state;
-  if(same && now<prev.next && (!prev.until || now<prev.until))return;
+  // A price change invalidates a winning SKU's total immediately. Do
+  // not spend the next interval ranking a stale quote or ignoring the SKU.
+  const repriced=is166 && same && !prev.error && result.offers.some(o=>opts.targets?.has(o.id) &&
+    prev.quotes?.some(q=>q.id===o.id && q.base!==(o.listedPrice??o.price)));
+  if(same && !repriced && now<prev.next && (!prev.until || now<prev.until))return;
   const base={host,payer:state};
   const success=data=>({...base,...data,at:now,until:now+24*hour,next:now+6*hour});
-  const failed=()=>({...(same&&prev.until>now?prev:base),next:now+15*60000});
+  let stage="payer",selectedId;
+  const failed=(error="invalid")=>({...((same&&prev.until>now)?prev:base),
+    ...(selectedId?{failedItem:selectedId,retryItemAt:now+30*60000}:{}),
+    error:stage+":"+error,next:now+(selectedId?5:15)*60000});
   if(!is166 && state===0)return success({bps:0});
   if(!is166 && (state!==1||!source.shopToken))return failed();
   const request=async(url,init)=>{
@@ -26,10 +34,10 @@ export async function probeFee(source,result,prev={},opts={}){
     const transport=opts.transport??(is166?transport16688():fetch);
     opts.onRequest?.();
     const r=await transport(url,{...init,redirect:"error"});
-    const retry=r.headers.get("retry-after");
-    if([429,567].includes(r.status)||(r.status>=400&&retry)){
-      const ms=Number.isFinite(Number(retry))?Number(retry)*1000:Date.parse(retry)-now;
-      opts.gates?.pause(host,Math.max(Math.min(ms||0,7*24*hour),30*60000),"fee_restricted");
+    const cooldown=feeCooldown(host,r);
+    if(cooldown){
+      opts.gates?.pause(host,cooldown,"fee_http_"+r.status);
+      opts.onGate?.(r.status,cooldown);
       await r.body?.cancel();throw Error("paused");
     }
     return r;
@@ -37,33 +45,40 @@ export async function probeFee(source,result,prev={},opts={}){
   const options={fetchImpl:request,timeoutMs:5000};
   try{
     if(!is166){
+      stage="channels";
       const res=await linked(origin+"/shopApi/Shop/getUserChannel",{token:source.shopToken},
         {...options,referer:origin+"/shop/"+encodeURIComponent(source.shopToken)});
       if(res.code!==1)return failed();
       const bps=channelRate(res.data);
       // Explicit ambiguity invalidates the old rate; a timeout does not.
-      return bps===null?{...base,next:now+hour}:success({bps});
+      return bps===null?{...base,error:"channels:ambiguous",next:now+hour}:success({bps});
     }
+    stage="item";
     const shop_no=result.meta?.shopNo;
     // Cache exact default-channel totals by SKU and base price. Rotate
     // through unquoted candidates on subsequent visits, never fan out N calls.
     const quotes=same?(prev.quotes??[]).filter(q=>q.until>now):[];
+    const failedId=prev.error && prev.retryItemAt>now?prev.failedItem:null;
     const priority=o=>opts.targets?.has(o.id)?0:o.productSlug==="chatgpt-plus"?1:2;
     const choices=result.offers.filter(o=>o.price>0 && ["in_stock","low_stock"].includes(o.status)
       && o.url?.startsWith(origin+"/goods/")).sort((a,b)=>priority(a)-priority(b)||a.price-b.price);
     const offered=o=>!quotes.some(q=>q.id===o.id&&q.base===(o.listedPrice??o.price)&&q.until-now>hour);
-    const item=choices.find(o=>offered(o) && (priority(o)===0 || o.comparison?.status==="eligible"))
-      ??choices.find(offered);
-    if(!item && choices.length && quotes.length)return {...prev,next:now+15*60000};
+    const eligible=o=>offered(o) && (priority(o)===0 || o.comparison?.status==="eligible");
+    const item=choices.find(o=>eligible(o)&&o.id!==failedId)
+      ??choices.find(eligible)??choices.find(offered);
+    if(!item && choices.length && quotes.length)return {...prev,error:undefined,next:now+15*60000};
     if(!item || !shop_no)return failed();
+    selectedId=item.id;
     const goods_no=item.url.slice((origin+"/goods/").length);
     if(!/^[\w-]{1,100}$/.test(goods_no))return failed();
     const body={shop_no,goods_no};
     const call=path=>origin+"/shopApi/payment/"+path;
     options.referer=item.url;
+    stage="list";
     const channels=await shop16688(call("list"),body,options);
     const channel_id=channels.data?.list?.[0]?.id;
     if(+channels.code!==1||!(Number(channel_id)>0))return failed();
+    stage="quote";
     const r=await shop16688(call("quotePrice"),{...body,quantity:1,channel_id,coupon_code:""},options);
     const q=+r.code===1?directQuote(item.listedPrice??item.price,r.data):null;
     if(!q || (state!==null && state!==Number(r.data.fee_payer)))return failed();
@@ -71,10 +86,17 @@ export async function probeFee(source,result,prev={},opts={}){
     const bps=stable&&q.bps>0?q.bps:null;
     // A different SKU may carry a fixed charge. Don't drop valid direct
     // quotes, and stop extrapolating when the per-item observations disagree.
-    const retained=quotes.filter(x=>x.id!==item.id);
+    const retained=quotes.filter(x=>x.id!==item.id).sort((a,b)=>
+      Number(!!opts.targets?.has(b.id))-Number(!!opts.targets?.has(a.id)));
     const consistent=retained.every(x=>x.bps===bps);
     return {...success({estimate:true,bps:consistent?bps:null}),payer:Number(r.data.fee_payer),
       quotes:[{id:item.id,...q,until:now+6*hour},...retained].slice(0,32),
       next:now+4*60000};
-  }catch{return failed()}
+  }catch(e){
+    const http=String(e.message).match(/HTTP (\d{3})/);
+    const code=e.cause?.code||e.code;
+    return failed(e.message==="Unexpected 16688 endpoint"?"endpoint":
+      e.message==="paused"?"cooldown":http?"http"+http[1]:
+      e.name==="AbortError"?"timeout":/^[A-Z_0-9]{1,45}$/.test(String(code))?code:"transport");
+  }
 }

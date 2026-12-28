@@ -10,8 +10,12 @@ export function linkedClock(configured) {
     get gap(){return gap;},
     observe(result,now=Date.now()){
       if(fixed)return;
-      if(result.restricted || result.retryAfterMs || [401,403,429,567].includes(result.httpStatus)){
-        hold=now+30*minute;clean=0;gap=3000;
+      // A single forbidden storefront isn't proof that the whole host is
+      // throttled. A confirmed host gate is handled separately by hostGates.
+      if(!result.retryAfterMs && [401,403].includes(result.httpStatus)){clean=0;return}
+      if(result.restricted || result.retryAfterMs || [429,567].includes(result.httpStatus)){
+        const rate=result.httpStatus===429 && !result.challenge;
+        hold=now+(rate?2:30)*minute;clean=0;gap=3000;
       }else if(!result.ok||result.withdrawDisplay||result.durationMs>15000){
         clean=0;
         if(result.httpStatus>=500 || result.transportCode==="ETIMEDOUT")gap=Math.min(3000,gap+250);
@@ -29,7 +33,7 @@ export function startAfter(target, constrained=false) {
   return target===4*minute ? 210000 : target===5*minute ? 240000 : target;
 }
 
-// One in four slots stays available for oldest stores even in overload.
+// Reserve ordinary slots; urgent leaders may borrow one of two slots per eight.
 export function deadlineQueue(rows, hot, phase=0, now=Date.now(), constrained=false) {
   // If the operator has set a long gap or a host is backing off, spend
   // spare slots on expiring ordinary stores, not early backup refreshes.
@@ -57,11 +61,15 @@ export function deadlineQueue(rows, hot, phase=0, now=Date.now(), constrained=fa
     const slot=(phase+out.length)%8;
     const h=peek(heads), b=peek(backups), o=peek(cold);
     let q;
-    if(slot===3&&peek(first))q=first;
+    // Reserve ordinary progress even during catch-up. When leaders are
+    // approaching 5 min, don't let newly due backups displace them.
+    if(h && h.age>=270000 && slot!==7)q=heads;
+    else if(slot===3&&peek(first))q=first;
     else if(slot%4===3 && o)q=cold;
     else if(pressure && slot===2 && o && o.age>=55*minute && (!h||h.age<210000))q=cold;
     else if(pressure && slot===6 && o && o.age>=30*minute && (!h||h.age<240000) && (!b||b.age<10*minute))q=cold;
     else if(h && (h.age>=240000 || slot%4<2 || !b))q=heads;
+    else if(pressure && o?.age>=30*minute && b && b.age<8*minute && slot!==2)q=cold;
     else if(b && (b.age>=265000 || !o || o.age<55*minute))q=backups;
     else if(o)q=cold;
     else q=h?heads:b?backups:first;
@@ -132,11 +140,37 @@ export function orderDue(rows, hot, phase = 0, now = Date.now()) {
 
 // One malformed listing, one slow shop, or repeated failures of the same shop
 // never prove a host outage. Keep the counter bounded and reset on recovery.
+// Rate limits without a server deadline: bounded exponential backoff.
+// An explicit Retry-After always wins; a challenge is not a capacity hint.
+export function rateBackoff(){
+  const last=new Map();
+  return (host,after=0,now=Date.now())=>{
+    const past=last.get(host);
+    const step=past && now-past.end<=15*minute?Math.min(5,past.step+1):0;
+    const delay=Math.max(after,Math.min(30,2**step)*minute);
+    last.set(host,{step,end:now+delay});
+    return delay;
+  };
+}
+const feeDelay=rateBackoff();
+export function feeCooldown(host,response,now=Date.now()){
+  const raw=response.headers?.get("retry-after");
+  if(![429,567].includes(response.status)&&!(response.status>=400&&raw))return 0;
+  const wait=raw && /^\d+$/.test(raw)?Number(raw)*1000:Date.parse(raw)-now;
+  const after=Number.isFinite(wait)?Math.max(0,wait):0;
+  return response.status===429?feeDelay(host,after,now):Math.max(after,30*minute);
+}
+
 export function createHostPolicy() {
+  const rate=rateBackoff();
   const streaks = new Map();
   return (host, result, id, now = Date.now()) => {
     const error = String(result.error || "");
-    const explicit = !result.ok && (result.httpStatus === 429 || result.httpStatus === 567 ||
+    if(result.httpStatus===429 && !/arg1=|人机验证|验证码/i.test(error)){
+      streaks.delete(host);
+      return rate(host,result.retryAfterMs||0,now);
+    }
+    const explicit = !result.ok && (result.httpStatus === 567 ||
       /arg1=|访问频率|频率过快|too many requests|人机验证|验证码/i.test(error));
     if (explicit || result.retryAfterMs > 0) {
       streaks.delete(host);

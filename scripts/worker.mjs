@@ -682,11 +682,15 @@ export async function runTick(db, pool, opts = {}) {
     });
     if (result.deferredMs && !result.ok) return defer(source,"host_cooldown",result.deferredMs);
     if(resident && lane==="liandong" && result.responseHost==="wzyp.cn") linkedPace().observe(result);
-    let feePolicy,feeRequests=0;
+    let feePolicy,feeRequests=0,feeGate;
     if(market && result.ok && !result.withdrawDisplay && result.offers?.length && !result.deferredMs){
       const started=Date.now();
       feePolicy=await probeFee(source,result,getMeta(market,"fee:"+source.id),
-        {gates,transport,targets:targets.get(source.id),onRequest:()=>{feeRequests++}});
+        {gates,transport,targets:targets.get(source.id),onRequest:()=>{feeRequests++},
+          onGate:(status,ms)=>{
+            feeGate={status,ms};
+            if(lane==="liandong")linkedPace().observe({ok:false,httpStatus:status,retryAfterMs:ms});
+          }});
       const elapsed=Date.now()-started;
       timings.other+=elapsed;
       result.durationMs+=elapsed;
@@ -702,7 +706,8 @@ export async function runTick(db, pool, opts = {}) {
     const host = result.responseHost || shopHost(source);
     const pause = result.deferredMs ? 0 : hostPause(host,result,source.id);
     if (pause && host) {
-      const reason = result.retryAfterMs ? "retry_after" : restricted ? "restricted" : "outage";
+      const reason = result.retryAfterMs ? "retry_after" : result.httpStatus===429 ? "http_429" :
+        restricted ? "restricted" : "outage";
       gates.pause(host,pause,reason);
       console.warn("[worker] host cooldown",lane,reason,pause);
     }
@@ -748,6 +753,8 @@ export async function runTick(db, pool, opts = {}) {
       lane, targetMs:hot.get(source.id) || null, refreshMode:result.refreshMode, pageReads:result.pageReads,
       slices:result.slices, timings, httpStatus:result.httpStatus, transportCode:result.transportCode,
       countSource:result.countSource,
+      feeResult:feePolicy?.error??(feePolicy?.until?"confirmed":undefined),
+      pauseMs:pause||feeGate?.ms||undefined,feeHttpStatus:feeGate?.status,
       gapMs:lane==="liandong"?linkedPace().gap:undefined,
       offerCount: offers.length, requests: result.requests+feeRequests, feeRequests, retries: result.retries, durationMs: result.durationMs,
       message: withdraw ? result.displayState || "closed" : result.ok ? "collected" : failureKind(result.error),
@@ -948,22 +955,47 @@ async function main() {
     // Independent one-shop leases: after a short shop finishes, a long
     // multi-page neighbour cannot block admission of the next due shop.
     const linkedCursor={phase:0};
+    // Keep one small observation per slot, even when a host pause yields
+    // no crawl records at all. Never clear leases or Retry-After on a timer.
+    const progress=new Map();
+    if(market)setInterval(()=>{
+      if(stopping)return;
+      const now=Date.now();
+      const state=[...progress.values()].map(({slot,phase,at,success})=>({
+        slot,phase,phaseSeconds:Math.floor((now-at)/1000),
+        lastSuccessAt:success?new Date(success).toISOString():null
+      }));
+      try{
+        const pause=hostGates(db).remaining("wzyp.cn");
+        const event={at:new Date(now).toISOString(),slots:state,hostWaitMs:pause,
+          gapMs:linkedPace().gap,lowMemory:lowHeadroom()};
+        market.prepare("INSERT OR REPLACE INTO meta VALUES('linkedHealth',?)").run(JSON.stringify(event));
+      }catch(e){console.warn("[worker] progress",e.code||e.name)}
+    },30000).unref();
     const rolling=!!market && pool.channelCount===1;
     async function drain(lane,slot=0) {
       const pipeline = rolling && lane==="liandong"
         ? {cursor:linkedCursor,slot,rolling:true,tail:null} : {phase:0,tail:null};
+      const health={slot,phase:"starting",at:Date.now(),success:0};
+      if(lane==="liandong")progress.set(slot,health);
+      const step=phase=>{if(health.phase!==phase){health.phase=phase;health.at=Date.now()}};
       while (!stopping) {
         if(slot && slot>=linkedSlots(linkedPace().gap,lowHeadroom())){
+          step("standby");
           await sleep(3000);
           continue;
         }
         let delay = Math.min(TICK_MS,market && lane==="liandong"?3000:15000);
         try {
+          step("reading");
           const batch = await runTick(db,pool,{lane,pipeline});
+          if(batch.success)health.success=Date.now();
+          step(batch.claimed?"finished":"waiting");
           // Linked requests are already paced by throttleHost. Don't pay an
           // additional fixed sleep after the last response in every wave.
           if (batch.claimed && batch.backlog) delay = lane==="liandong" && batch.success ? 100 : 1000;
         } catch (error) {
+          step("error");
           console.error("[worker] lane tick",lane,error.message);
         }
         await sleep(delay);

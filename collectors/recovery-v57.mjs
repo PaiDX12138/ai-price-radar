@@ -4,7 +4,7 @@ import {marker16688,createTransport} from "./network-16688.mjs";
 const approved=new Set(JSON.parse(readFileSync(new URL("../config/collectors.json",import.meta.url))).kinds
   .filter(k=>k.kind!=="shopApi"&&k.kind!=="shop16688").flatMap(k=>k.hosts??[]));
 export const connectionFailure=e=>/^(?:ENOTFOUND|EAI_AGAIN|ECONNRESET|ENETUNREACH|ETIMEDOUT|UND_ERR_CONNECT_TIMEOUT|TimeoutError)$/
-  .test(e?.cause?.code||e?.codeName||e?.name||"");
+  .test(e?.cause?.code||e?.codeName||(typeof e?.code==="string"?e.code:e?.name)||"");
 
 // Keep the original per-shop retry budget. A retry may use the VPC resolver
 // only after connection failure. No second attempt for an HTTP refusal.

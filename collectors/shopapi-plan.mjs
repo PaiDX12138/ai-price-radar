@@ -77,7 +77,7 @@ export function classificationChanges(previous,rows,changed,reusable) {
     if (!old.has(o.sourceId)) continue;
     present.add(o.sourceId);
     const p=old.get(o.sourceId).get(o.id);
-    if (!o.id || p?.comparison?.version!==5 || p.comparison.slug!==p.productSlug ||
+    if (!o.id || p?.pausedInventory || p?.comparison?.version!==5 || p.comparison.slug!==p.productSlug ||
         p.sourceTitle!==o.sourceTitle || p.price!==o.price || p.url!==o.url ||
         p.collectorKind!==o.collectorKind || JSON.stringify(p.tags)!==JSON.stringify(o.tags)) {
       stable.delete(o.sourceId);

@@ -254,3 +254,9 @@ pm2 logs quote-worker --lines 50 --nostream
 - JSON 和通用 HTML 仅接受明确的买家基点字段；无证据时仍显示原价，但 unknown 和 estimated 不参与四档最低价，供应商未公开费用时可用本地核实表。首轮恢复期间可比商品少于全部商品。保持提醒 15 分钟、最低价有效期 60 分钟。
 - 共享主机时钟仍生效；低内存降为单槽。热门首位目标 3–4 分钟，备选 5 分钟。普通店用标价比较变动，避免含费差额触发重复采集。限流和主机暂停优先于时效目标。
 - 15 分钟后及一小时后运行 bash scripts/check-catalog-v60.sh。报告的 feeCoverage 显示各平台费用状态；lanes15mSample 包含 feeRequests；priceLeaders15m 是同一商品的实测间隔。PriceAI 只比对公开快照中的头部报价及提名店铺，不是全量商品真值。feedAvailable=false 时查看 error、failureStreak 和 lastSuccessAt；如机房无法连接可配置原有的 PRICEAI_HTTPS_PROXY，未恢复前不把本地补录当作远端对账。
+
+### V6.1：部署与观察
+
+- 从 0c0d9a9 的 SQLite 线上版本更新：先 fetch，提取目标提交的 `scripts/deploy-catalog-v61.sh`，传入完整提交号。不要先 pull。脚本暂停 Worker、备份并在 Web 停机前预采原站费用；没有成功的 16688 报价且存在候选时中止。构建及重分类期间 Web 会停机。Worker 快进后不自动覆盖新数据。
+- 16688 使用默认支付渠道单件报价，按 SKU 和标价缓存。估算和未知费用不进入最低价。只读接口，无下单。PriceAI 快照仅用于核对；网络故障下抽样页面用 partial-pages+local 标识，不算完整对账。
+- 执行 `bash scripts/check-catalog-v61.sh` 看最近 15 分钟的价格领先商品间隔、联动成功店次/队列、限流、费用、内存和内核 OOM。linkedHealth 是每 30 秒更新的槽位状态，finished 不表示数据已对外发布。实际发布看 API 的 generatedAt，商品更新看逐商品观测。3～5 分钟是热品目标，限流、容量和低内存降载时以实测为准。只分享 report.json，不分享备份库、私有日志或密钥。

@@ -35,8 +35,14 @@ export function reclassifyOffer(offer, classify) {
   const { productSlug, warranty, comparison } = classifyFn(title, { price: offer.price, url, category: offer.tags });
   const candidate = productSlug ? legacyMap[productSlug] || productSlug : null;
   const resolved = CATALOG_SLUGS.has(candidate) ? candidate : null;
+  // Preserve the source counters for audit. A suspended SKU can still
+  // return positive inventory; don't infer that it has been delisted.
+  const paused=/(?:暂停下单|暂停购买|暂不出售|暂停销售|停止出售|暂勿下单)/.test(title) &&
+    !/解除暂停|恢复下单|已恢复销售/.test(title);
   return {
     ...offer,
+    ...(paused?{pausedInventory:offer.pausedInventory??{status:offer.status,stockCount:offer.stockCount,stockLabel:offer.stockLabel},
+      status:"out_of_stock",stockCount:0,stockLabel:"暂停下单"}:{}),
     ...(url !== offer.url ? { url } : {}),
     productSlug: resolved || "other-product",
     warranty: warranty ?? offer.warranty,

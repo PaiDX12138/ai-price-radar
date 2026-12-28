@@ -1,3 +1,5 @@
+import {pageSample} from "../collectors/reference-pages.mjs";
+import {connectionFailure} from "../collectors/recovery-v57.mjs";
 import {join} from "node:path";
 import {writer,getMeta,meta,repriceShelf,sourceRows} from "../collectors/catalog-db.mjs";
 import {digest,storeRates} from "../collectors/fee-policy.mjs";
@@ -70,13 +72,15 @@ export function refreshFees(db,stores,now=Date.now()){
   }).immediate();
 }
 
-export async function maintain(db,shops,{read=readFeed,rateFile=join(process.cwd(),"data/catalog/buyer-fees.json"),afterUpdate=()=>{}}={}){
+export async function maintain(db,shops,{read=readFeed,fallback=read===readFeed?pageSample:null,rateFile=join(process.cwd(),"data/catalog/buyer-fees.json"),afterUpdate=()=>{}}={}){
   const prev=getMeta(db,"maintenance60")||{};
   const status={...prev,attemptAt:Date.now(),feedAvailable:false,snapshotAt:null};
   const applied=refreshFees(db,storeRates(rateFile));
   if(applied.updated)afterUpdate();
   let ref;
   status.comparison=null;
+  status.pageSample=null;
+  status.pageError=null;
   try{
     const snapshot=await latest(read);
     status.comparison=compareFeed(db,snapshot.feed);
@@ -87,6 +91,15 @@ export async function maintain(db,shops,{read=readFeed,rateFile=join(process.cwd
   }catch(e){
     status.error=String(e.cause?.code||e.code||e.name).slice(0,45);
     status.failureStreak=(prev.failureStreak??0)+1;
+    if(fallback && connectionFailure(e)){
+      try{
+        const sample=await fallback(prev.pageCursor??0);
+        status.pageSample={at:Date.now(),boards:sample.feed.products.map(p=>p.slug),
+          comparison:compareFeed(db,sample.feed)};
+        status.pageCursor=sample.next;
+        ref=sample;
+      }catch(error){status.pageError=String(error.cause?.code||error.name).slice(0,45)}
+    }
   }
   Object.assign(status,applied);
   meta(db,"maintenance60",status);
@@ -94,12 +107,13 @@ export async function maintain(db,shops,{read=readFeed,rateFile=join(process.cwd
   // recovery, but do not report it as a successful remote reconciliation.
   if(!prev.lastReconcile || ref || Date.now()-prev.lastReconcile>=3600000){
     const candidates=nominations(sourceRows(db),ref?.feed);
-    const start=(prev.cursor||0)%Math.max(1,candidates.length);
+    const start=(status.pageSample?0:prev.cursor||0)%Math.max(1,candidates.length);
     const gates=hostGates(shops);
     const {stats,resume}=await reconcile(shops,[...candidates.slice(start),...candidates.slice(0,start)],{
       apply:true,limit:3,delay:2500,onPause:(host,ms)=>gates.pause(host,ms,"restricted")});
-    status.cursor=start+resume;status.lastReconcile=Date.now();status.reconciliation=stats;
-    status.reconciliationSource=ref?"snapshot+local":"local";
+    if(!status.pageSample)status.cursor=start+resume;
+    status.lastReconcile=Date.now();status.reconciliation=stats;
+    status.reconciliationSource=ref?(status.feedAvailable?"snapshot+local":"partial-pages+local"):"local";
   }
   if(!prev.lastRecovery || Date.now()-prev.lastRecovery>=3600000){
     status.recovery={queued:recoverDue(shops),...await repairAdapters(shops,collectByKind)};

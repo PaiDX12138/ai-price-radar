@@ -273,10 +273,10 @@ export function OfferCard({ offer, preferences, busy, onMark }: OfferCardProps) 
       {/* 底栏：价格 | 库存（全宽贴边） */}
       <CardContent className="mt-auto shrink-0 space-y-2 bg-[#f0f5fb] pt-2.5 pb-(--card-spacing)">
         <div className="flex items-baseline gap-2 sm:gap-3">
-          <div className="min-w-0 flex-[1.25] @max-[21rem]/offer:flex-1">
+          <div className="flex min-w-fit flex-[1.25] items-baseline gap-2 whitespace-nowrap @max-[21rem]/offer:flex-1 @max-[21rem]/offer:gap-1.5">
             <div
               className={cn(
-                "font-mono text-xl font-semibold tabular-nums tracking-tight max-sm:text-lg max-sm:wrap-anywhere",
+                "font-mono text-xl font-semibold tabular-nums tracking-tight max-sm:text-lg",
                 !inStock && "text-muted-foreground line-through"
               )}
               data-tooltip={offer.feeStatus==="unknown" ? "原站未确认买家手续费，仅展示标价，不计入最低价" :
@@ -286,12 +286,10 @@ export function OfferCard({ offer, preferences, busy, onMark }: OfferCardProps) 
             >
               {formatCny(offer.price)}
             </div>
-            {platformId !== "shop16688" &&
-            offer.listedPrice != null &&
-            offer.listedPrice !== offer.price ? (
-              <div className="text-[11px] text-muted-foreground">
-                标价 {formatCny(offer.listedPrice)}{offer.buyerFee && (offer.buyerFee.estimated?" · 预估含费":" · 已含费")}
-              </div>
+            {offer.buyerFee && offer.buyerFee.amount > 0 ? (
+              <span className="text-[13px] leading-none font-normal text-muted-foreground tabular-nums max-sm:text-xs @max-[21rem]/offer:text-[11px]">
+                {offer.buyerFee.estimated ? "预估手续费" : "手续费"} {offer.buyerFee.amount.toFixed(2)} 元
+              </span>
             ) : null}
           </div>
           <span

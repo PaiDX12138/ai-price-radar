@@ -4891,9 +4891,18 @@ const families = /^(chatgpt|gemini|claude|cursor|grok|kiro)-/;
 const restrictedBlock = /非反代|不支持反代|不限反代|非仅|不仅|并非|非网页|免费|资格|链接|代充|直充|充值|自号|续费|代开|拼车|合租|共享|team|团队|席位|中转|镜像|号池|套餐|余额|额度|积分包|点数|流量|令牌|卡密|cdk|激活码|api|接口|源码|源代码|工具|教程|脚本|程序|安装包|软件|服务|补款|押金|定金|差价|半成品|未开通|无账密|无帐密|不带[帐账]密|仅发|只发|仅提供|仅rt|仅json|接[码马]平台|短信|验证服务|代绑|接[码马]次数|单次|分钟|测试|非plus|不含plus|非会员|无会员/;
 export function classifyTitle(title, opts = {}) {
   const raw=String(title??"").normalize("NFKC");
-  const canonical=raw.replace(/(?:无需|不用|不需|不必)\s*补(?:交)?差价/g,"").replace(/(?<![a-z])gr[kк][o0](?![a-z])/ig,"Grok")
+  // Multi-plan listings concatenate the parent and the selected SKU with
+  // " / ". Only use a self-contained child, not a mere option or condition.
+  const split=raw.lastIndexOf(" / ");
+  const child=split>0?raw.slice(split+3).trim():"";
+  const parent=split>0?raw.slice(0,split):"";
+  const sku=child && (opts.category?.includes?.("dujiao") || /[,、，].*(?:pro|max|ultra|plus)/i.test(parent)) &&
+    /^(?:claude|chat\s*gpt|gpt|gemini|grok|kiro|cursor|windsurf|perplexity|gmail|outlook|icloud|telegram|github)/i.test(child) &&
+    /成品|账号|普号|直充|代充|月卡|年卡|激活链接|代开|验证服务|席位/.test(child) &&
+    !/暂停下单|停售|缺货|限购|补差价|仅限|共享|拼车|租用|仅售教程/.test(parent);
+  const canonical=(sku?child:raw).replace(/(?:无需|不用|不需|不必)\s*补(?:交)?差价/g,"").replace(/(?<![a-z])gr[kк][o0](?![a-z])/ig,"Grok")
     .replace(/(?:🍎|苹果)\s*[li1]\s*d(?=\s|[^a-z]|$)/ig," Apple ID ");
-  const result=baseClassification(canonical,opts,title);
+  const result=baseClassification(canonical,opts,sku?canonical:title);
   const text=String(normalizeAliases(canonical)??"").normalize("NFKC").toLowerCase();
   const t=text.replace(/[\s\p{P}\p{S}]/gu,"");
   const slug=result.productSlug||"other-product";
@@ -4914,6 +4923,31 @@ export function classifyTitle(title, opts = {}) {
   // as a login provider, registration method, prerequisite or potential use.
   const name=canonical.toLowerCase().replace(/[\s\p{P}\p{S}]/gu,"");
   const route=(target,reason)=>display(target,reason);
+  if(sku && /^claudepro成品/.test(name) && !/max|ultra|代充|共享|拼车|教程|代开/.test(name)){
+    const target="claude-pro-account";
+    const comparison=comparisonFor(target,analyzeListing(text,opts.category));
+    return {productSlug:target,warranty:result.warranty,comparison};
+  }
+  if(/^kiro-(?:pro(?:-plus|-max)?|power|quota-recharge)$/.test(slug) &&
+    /企业号|企业账号|个人(?:版)?pro|首登|首登录|json直发|交付json|json发货|首保登录|账号密钥/.test(name) &&
+    !/自号|代充|直充|充值|续费|自备|代开|你(?:的)?号|共享|中转|反代|教程|非企业号|仅认证/.test(name)){
+    if(/学生|教育/.test(name))return route("kiro-student","学生账号，不是原号充值");
+    if(!/每月|月初|清零|随机|赠送|企业|超额|剩余/.test(name) && !/\d\s*[-~至到]/.test(canonical)){
+      const credits=[...name.matchAll(/(?<!\d)(1000|2000|5000|10000)(?:额度|积分)/g)];
+      if(credits.length===1 && !/月|年|pro|power/.test(name))return route("kiro-credits-"+credits[0][1],"固定积分成品");
+    }
+    return route("kiro-other-account","交付登录账号，非自号充值");
+  }
+  if(slug==="chatgpt-plus" && /半价|折扣|首月专享/.test(name) &&
+    /自助兑换|兑换码|兑换链接|自助激活/.test(name) && !/成品号|交付账密|独享账号/.test(name))
+    return route("chatgpt-plus-flex-recharge","优惠兑换，非交付试用账号");
+  if(/^(?:chatgpt|gemini|grok|claude|kiro|cursor)-/.test(slug) &&
+    /^(?:自营|现货|官方|自动发货)*(?:chatgpt|gpt|gemini|谷歌|grok|claude|kiro|cursor)/.test(name) &&
+    /仅售验证|只卖验证|单次代验证|账号解封服务|只售资格认证|仅售激活教程/.test(name) &&
+    !/附赠|赠送|包含/.test(name)){
+    const target=family==="chatgpt"?"chatgpt-codex-service":family+"-service";
+    return route(priceUnits.has(target)?target:"other-product","单项服务，非会员或成品号");
+  }
   if(/(?:gpt|codex|openai).{0,18}(?:单次接[码马]|单次短信验证)/.test(name) &&
     !/已接[码马]|已验证|附赠|赠送|不含单次/.test(name))
     return route("sms-openai","交付单次验证码，不是订阅成品");

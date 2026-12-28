@@ -101,6 +101,14 @@ if (existsSync(log)) {
         const sample = lanes[name] ??= {attempts:0,leaders:0,success:0,failed:0,slow:0,
           aggregate:0,targeted:0,categories:0,gateway502:0,requests:0,feeRequests:0,durations:[],
           responseMs:{info:0,categories:0,goods:0,other:0}};
+        sample.lastFinishedAt??=row.finishedAt;
+        if(row.status==="success")sample.lastSuccessAt??=row.finishedAt;
+        if(row.pauseMs>0)sample.lastPause??={at:row.finishedAt,ms:row.pauseMs,
+          stage:row.feeHttpStatus?"fees":"inventory",status:row.feeHttpStatus||row.httpStatus||null};
+        if(row.feeResult && /^[a-z]+(?::[a-zA-Z_0-9]{1,45})?$/.test(row.feeResult)){
+          const tally=sample.feeResults??={};
+          tally[row.feeResult]=(tally[row.feeResult]??0)+1;
+        }
         if(row.countSource==="info") sample.countVerified=(sample.countVerified??0)+1;
         if(Number.isFinite(row.gapMs))sample.latestGapMs??=row.gapMs;
         if(row.status==="partial") sample.partial=(sample.partial??0)+1;

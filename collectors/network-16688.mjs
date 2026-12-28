@@ -32,7 +32,6 @@ export function makeLookup(resolve4, clock = Date.now, expectedHost=host) {
   };
 }
 
-let transport;
 export async function createTransport(expectedHost=host) {
   const {Agent, fetch} = await import("undici");
   const resolver = new Resolver({timeout:2500,tries:2});
@@ -49,15 +48,20 @@ export async function createTransport(expectedHost=host) {
   return request;
 }
 
-export async function vpcFetch16688(url,init) {
-  const target = new URL(url);
-  if (target.origin !== origin || target.username || target.password ||
-      !["/shopApi/shop/detail","/shopApi/goods/list"].includes(target.pathname)) {
-    throw new Error("Unexpected 16688 endpoint");
-  }
-  transport ??= createTransport();
-  return (await transport)(url,init);
+// Only anonymous storefront POSTs. No order creation or arbitrary paths.
+const endpoints=new Set(["/shopApi/shop/detail","/shopApi/goods/list",
+  "/shopApi/payment/list","/shopApi/payment/quotePrice"]);
+export function createVpcReader(create=createTransport){
+  let transport;
+  return async function request(url,init) {
+    const target=new URL(url);
+    if(target.origin!==origin || target.username || target.password || target.search || target.hash ||
+      init?.method!=="POST" || !endpoints.has(target.pathname))throw Error("Unexpected 16688 endpoint");
+    transport??=Promise.resolve(create()).catch(error=>{transport=undefined;throw error});
+    return (await transport)(target.href,{...init,redirect:"error"});
+  };
 }
+export const vpcFetch16688=createVpcReader();
 
 export function transport16688() {
   return existsSync(marker16688()) ? vpcFetch16688 : globalThis.fetch;

@@ -289,7 +289,7 @@ const cases = [
   ["kiro 一年学生账号 每月1000额度", "kiro-student"],
   ["Kiro Student---Kiro pro 学生账号，每月1000额度，可持续使用12个月", "kiro-student"],
   ["纯手搓Kiro Pro+ 2000额度，客户反馈质量稳定、可靠，服务到位～～～", "kiro-pro-plus"],
-  ["Kiro Pro+ 2000额度 【1个月，质保首登】", "kiro-pro-plus"],
+  ["Kiro Pro+ 2000额度 【1个月，质保首登】", "kiro-other-account"],
   ["Kiro pro+成品号(个人账号)", "kiro-other-account"],
   ["Kiro ProMax 5000 积分账号 源头 稳定大量供应中转", "kiro-credits-5000"],
   ["Kiro ProMax 10000 积分账号 源头 稳定大量供应中转", "kiro-credits-10000"],
