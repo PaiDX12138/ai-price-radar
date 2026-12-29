@@ -45,16 +45,19 @@ export function CardMetaRow({
 export function CardUpdatedRow({
   updatedAt,
   nowMs,
+  ageLabel,
 }: {
   updatedAt: string | null | undefined;
   nowMs?: number;
+  ageLabel?: string | null;
 }) {
   const iso = updatedAt ?? null;
-  const ago = formatListedAgo(iso, nowMs);
+  const ago = ageLabel ?? formatListedAgo(iso, nowMs);
   return (
     <CardMetaRow label="更新">
       <span
         className="block truncate tabular-nums text-[var(--apr-amber)]"
+        suppressHydrationWarning
         data-tooltip={formatRelativeTime(iso)}
       >
         {formatCardTime(iso)}

@@ -107,7 +107,13 @@ export function CatalogToolbar({ sections, deliveryTypes, className, searchPlace
       for (const term of next.exclude) params.append("exclude", term);
       const href = pathname + (params.size ? "?" + params.toString() : "");
       startTransition(() => {
-        if (clientNavigation) navigateTransitFilter(href, true);
+        // All cards for this platform are already in LiveBoard. Avoid an
+        // RSC round trip unless a keyword, exclusion or platform changed.
+        const local = sections && !platform && sections.length && searchParams.get("platform") === sections[0].platform &&
+          (searchParams.get("q") ?? "").trim() === next.q.trim() &&
+          JSON.stringify(parseExclusions(searchParams.getAll("exclude"))) === JSON.stringify(next.exclude);
+        if (local) window.history.replaceState(null, "", href);
+        else if (clientNavigation) navigateTransitFilter(href, true);
         else router.replace(href, { scroll: false });
       });
     };

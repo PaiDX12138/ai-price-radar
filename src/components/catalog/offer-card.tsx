@@ -30,6 +30,7 @@ import { cn } from "@/lib/utils";
 
 type OfferCardProps = {
   offer: OfferWithSource;
+  ageLabel?: string | null;
   preferences: Preferences;
   busy: boolean;
   onMark: (kind: Mark, id: string, active: boolean) => void;
@@ -55,7 +56,7 @@ function visibleProductTags(tags: string[]): string[] {
 }
 
 /** Shared channel offer card — all platforms. */
-export function OfferCard({ offer, preferences, busy, onMark }: OfferCardProps) {
+export function OfferCard({ offer, preferences, busy, onMark, ageLabel }: OfferCardProps) {
   const favorite = preferences.favorites.includes(offer.id);
   const blocked = preferences.blocked.includes(offer.sourceId);
   const stars = preferences.favoriteCounts[offer.id] ?? 0;
@@ -112,7 +113,7 @@ export function OfferCard({ offer, preferences, busy, onMark }: OfferCardProps) 
   const platformId = resolveSourcePlatform(offer.source.platform, offer.source.host);
   const platformLabel = SOURCE_PLATFORM_LABEL[platformId];
   const listedAgo = formatListedAgo(offer.source.listedAt);
-  const updatedAgo = formatListedAgo(offer.lastSeenAt || offer.capturedAt);
+  const updatedAgo = ageLabel ?? formatListedAgo(offer.lastSeenAt || offer.capturedAt);
   const priceColor = !inStock
     ? undefined
     : offer.warranty
@@ -340,6 +341,7 @@ export function OfferCard({ offer, preferences, busy, onMark }: OfferCardProps) 
             </Badge>
           )}
           <span className="min-w-0 flex-1 truncate text-xs tabular-nums text-[var(--apr-amber)]"
+            suppressHydrationWarning
             data-tooltip={`上次更新 · ${formatRelativeTime(offer.lastSeenAt || offer.capturedAt)}`}>
             <span className="max-[24rem]:sr-only">上次更新 · </span>{formatCardTime(offer.lastSeenAt || offer.capturedAt)}
             {updatedAgo ? ` · ${updatedAgo}` : null}

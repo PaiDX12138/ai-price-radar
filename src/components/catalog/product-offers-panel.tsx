@@ -1,6 +1,6 @@
 "use client";
 
-import { startTransition, useEffect, useRef, useMemo, useState, type ReactNode } from "react";
+import { memo, startTransition, useEffect, useRef, useMemo, useState, type ReactNode } from "react";
 import type { OfferWindow } from "@/lib/catalog/offer-window";
 import { offerHay, matchesDeliveryType } from "@/lib/catalog/offer-match";
 import { ExclusionFilter } from "./exclusion-filter";
@@ -12,6 +12,7 @@ import { usePreferences } from "./use-preferences";
 import { orderOffers, type Mark, type Preferences } from "@/lib/catalog/preferences";
 import { ListPagination } from "@/components/catalog/catalog-pagination";
 import { OFFERS_PAGE_SIZE, parseCatalogPage } from "@/lib/catalog/pagination";
+import { formatListedAgo } from "@/lib/catalog/format";
 import { OfferCard } from "@/components/catalog/offer-card";
 import {
   SOURCE_PLATFORM_LABEL,
@@ -33,6 +34,26 @@ import type { OfferWithSource, Product } from "@/lib/catalog/types";
 import { cn } from "@/lib/utils";
 
 const ALL = "__all__";
+
+// Do not repaint 24 cards for a preference revision elsewhere on the site.
+const LiveOfferCard = memo(OfferCard, (a, b) => {
+  if (a.ageLabel !== b.ageLabel || a.busy !== b.busy || a.onMark !== b.onMark || a.offer !== b.offer) return false;
+  const { id, sourceId } = a.offer;
+  const l = a.preferences, r = b.preferences;
+  return l.favorites.includes(id) === r.favorites.includes(id) &&
+    l.blocked.includes(sourceId) === r.blocked.includes(sourceId) &&
+    l.favoriteCounts[id] === r.favoriteCounts[id] && l.blockCounts[sourceId] === r.blockCounts[sourceId];
+});
+
+function mergeWindow(prev: OfferWindow | undefined, next: OfferWindow) {
+  if (!prev) return next;
+  const existing = new Map(prev.items.map(o => [o.id, o]));
+  const items = next.items.map(o => {
+    const old = existing.get(o.id);
+    return old && JSON.stringify(old) === JSON.stringify(o) ? old : o;
+  });
+  return { ...next, items };
+}
 
 /** GPT：成品账号 / 订阅/会员 / 额度充值 / 辅助服务 / 中转服务 */
 export const GPT_DELIVERY_TYPES = [
@@ -115,7 +136,7 @@ export function ProductOffersPanel({
 }: ProductOffersPanelProps) {
   const { slug, platform, deliveryType } = product;
   const [exclude, setExclude] = useState(initialExclude);
-  const { data, setMark, busy, error, reload } = usePreferences(`product:${slug}`, initialPreferences);
+  const { data, setMark, busy, error, reload } = usePreferences(`product:${slug}`, initialPreferences, !!initialWindow);
   const preferences = data ?? initialPreferences;
   const [order, setOrder] = useState<Mark | null>(null);
   const [type, setType] = useState(ALL);
@@ -218,30 +239,40 @@ export function ProductOffersPanel({
   const [loadError, setLoadError] = useState(false);
   const [loading, setLoading] = useState(false);
   const payload = JSON.stringify({slug,page,type,shopPlatform,warrantyOnly,kycOnly,hideSelfBuilt,minPrice,maxPrice,q,exclude,order});
-  const key = payload + preferences.revision;
-  const initialKey = useRef(key);
+  const revision = preferences.revision;
+  const applied = useRef({ payload, revision });
   useEffect(() => {
     if (!initialWindow) return;
-    if (initialKey.current === key) {
-      setLoading(false);
-      setLoadError(false);
-      return;
-    }
-    const controller = new AbortController();
-    setLoading(true);
+    const background = applied.current.payload === payload;
+    setLoading(!background);
     setLoadError(false);
-    const timer = setTimeout(async()=>{
+    if (background && applied.current.revision === revision) return;
+    const controller = new AbortController();
+    // A catalog tick is not a filter change. Never unmount the grid while
+    // refreshing it: collapsing the document resets native scroll position.
+    let retry: ReturnType<typeof setTimeout> | undefined;
+    const read = async (attempt = 0) => {
       try {
-        const response=await fetch("/api/catalog/window",{method:"POST",body:payload,
-          headers:{"Content-Type":"application/json"},signal:controller.signal});
-        if(!response.ok)throw Error("unavailable");
-        const data=await response.json();
-        if(!controller.signal.aborted){initialKey.current=key;setRemote(data)}
-      } catch {if(!controller.signal.aborted)setLoadError(true)}
-      finally {if(!controller.signal.aborted)setLoading(false)}
-    },180);
-    return ()=>{clearTimeout(timer);controller.abort()};
-  },[initialWindow,key,payload]);
+        const response = await fetch("/api/catalog/window", {
+          method: "POST", body: payload, headers: { "Content-Type": "application/json" },
+          signal: AbortSignal.any([controller.signal, AbortSignal.timeout(12000)]),
+        });
+        if (!response.ok) throw Error("unavailable");
+        const data: OfferWindow = await response.json();
+        if (controller.signal.aborted) return;
+        applied.current = { payload, revision };
+        setRemote(prev => mergeWindow(prev, data));
+      } catch {
+        if (controller.signal.aborted) return;
+        if (!background) setLoadError(true);
+        else if (attempt < 2) retry = setTimeout(() => void read(attempt + 1), 8000);
+      } finally {
+        if (!controller.signal.aborted && !background) setLoading(false);
+      }
+    };
+    const timer = setTimeout(() => void read(), background ? 0 : 140);
+    return () => { clearTimeout(timer); clearTimeout(retry); controller.abort(); };
+  }, [initialWindow, revision, payload]);
   const totalItems = remote?.total ?? filtered.length;
   const totalPages = Math.max(1, Math.ceil(totalItems / OFFERS_PAGE_SIZE));
   const safePage = parseCatalogPage(String(page), totalPages);
@@ -473,7 +504,8 @@ export function ProductOffersPanel({
           <ul className="grid grid-cols-1 items-stretch gap-3 md:grid-cols-2 xl:grid-cols-3">
             {pageOffers.map((offer) => (
               <li key={offer.id} className="flex min-w-0">
-                <OfferCard offer={offer} preferences={preferences} busy={busy} onMark={setMark} />
+                <LiveOfferCard offer={offer} preferences={preferences} busy={busy} onMark={setMark}
+                  ageLabel={formatListedAgo(offer.lastSeenAt || offer.capturedAt)} />
               </li>
             ))}
           </ul>

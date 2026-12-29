@@ -21,13 +21,14 @@ import { cn } from "@/lib/utils";
 
 type ProductCardProps = {
   product: ProductSummary;
+  ageLabel?: string | null;
   /** 列表页搜索词，带入详情「搜索渠道 / 标题」 */
   q?: string;
   exclude?: string[];
 };
 
 /** Summary card — title links to detail; shop name is a sibling external link (no nested anchors). */
-export function ProductCard({ product, q, exclude }: ProductCardProps) {
+export function ProductCard({ product, q, exclude, ageLabel }: ProductCardProps) {
   const params = new URLSearchParams();
   if (q?.trim()) params.set("q", q.trim());
   for (const term of exclude ?? []) params.append("exclude", term);
@@ -51,6 +52,7 @@ export function ProductCard({ product, q, exclude }: ProductCardProps) {
       >
         <CardHeader className="gap-2 border-b border-border/80 pb-(--card-spacing)">
           <Link
+            prefetch={false}
             href={href}
             aria-label={`查看详情：${product.name}`}
             className={cn(
@@ -197,7 +199,7 @@ export function ProductCard({ product, q, exclude }: ProductCardProps) {
                 <span className="text-muted-foreground">—</span>
               )}
             </CardMetaRow>
-            <CardUpdatedRow updatedAt={product.lowestPrice != null ? product.lowestUpdatedAt : product.updatedAt} />
+            <CardUpdatedRow ageLabel={ageLabel} updatedAt={product.lowestPrice != null ? product.lowestUpdatedAt : product.updatedAt} />
           </CardMeta>
         </CardContent>
       </Card>

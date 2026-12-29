@@ -7,7 +7,7 @@ import type { Mark, Preferences, PreferenceView } from "@/lib/catalog/preference
 const channelName = "radar-preferences";
 const differs = (a: string[], b: string[]) => a.length !== b.length || a.some((id, i) => b[i] !== id);
 
-export function usePreferences(view: PreferenceView, initial?: Preferences) {
+export function usePreferences(view: PreferenceView, initial?: Preferences, silent = false) {
   const router = useRouter();
   const url = "/api/preferences?view=" + encodeURIComponent(view);
   const [update, setUpdate] = useState<{ base?: Preferences; data: Preferences }>();
@@ -20,12 +20,12 @@ export function usePreferences(view: PreferenceView, initial?: Preferences) {
 
   const apply = useCallback((next: Preferences) => {
     setUpdate({ base: initial, data: next });
-    if (initial && (next.catalog !== initial.catalog ||
+    if (!silent && initial && (next.catalog !== initial.catalog ||
         differs(initial.blocked, next.blocked) ||
         (view === "board" && differs(initial.favorites, next.favorites)))) {
       router.refresh();
     }
-  }, [initial, router, view]);
+  }, [initial, router, view, silent]);
 
   const reload = useCallback(async () => {
     if (document.hidden || writing.current) return;
@@ -66,7 +66,7 @@ export function usePreferences(view: PreferenceView, initial?: Preferences) {
     };
   }, [view]);
 
-  async function setMark(kind: Mark, target: string, active: boolean) {
+  const setMark = useCallback(async (kind: Mark, target: string, active: boolean) => {
     if (writing.current) return;
     writing.current = true;
     ++request.current;
@@ -100,12 +100,7 @@ export function usePreferences(view: PreferenceView, initial?: Preferences) {
       writing.current = false;
       setBusy(false);
     }
-  }
+  }, [apply, url]);
 
   return { data, busy, error, setMark, reload };
-}
-
-export function CatalogSync({ initial }: { initial: Preferences }) {
-  usePreferences("board", initial);
-  return null;
 }

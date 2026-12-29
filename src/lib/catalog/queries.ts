@@ -630,12 +630,14 @@ export function filterProductSummaries(
   const needle = opts.q?.trim().toLowerCase();
 
   // 无关键词：沿用全量摘要
-  if (!needle && !opts.blocked?.size && !opts.exclude?.length && !opts.slugs) {
-    let products = listProductSummaries(platform);
-    if (type) {
-      products = products.filter((product) => product.deliveryType === type);
-    }
-    return products;
+  if (!needle && !opts.blocked?.size && !opts.exclude?.length) {
+    // Apply category constraints before the SQLite walk. In particular, a
+    // section-only selection needs neither titles/tags nor a per-row predicate.
+    const catalog = resolveCatalog();
+    const products = catalog.products.filter(p =>
+      (platform === "all" || p.platform === platform) && (!type || p.deliveryType === type) &&
+      (!opts.slugs || opts.slugs.has(p.slug)));
+    return sortProductSummaries(products.map(p => summarizeProduct(p, catalog)), platform);
   }
 
   const catalog = resolveCatalog();

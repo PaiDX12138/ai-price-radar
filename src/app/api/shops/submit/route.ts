@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { join } from "node:path";
+import { getProduct } from "@/lib/catalog/queries";
 import {
   fetchDetailPageTitle,
   friendlyHomepageFailure,
@@ -22,6 +23,7 @@ type SubmitBody = {
   url?: string;
   productLine?: string;
   deliveryType?: string;
+  productSlug?: string;
 };
 
 function json(data: Record<string, unknown>, status = 200) {
@@ -48,7 +50,6 @@ export async function POST(req: Request) {
   const mode = String(body.mode || "homepage");
   const url = String(body.url || "").trim();
   const productLine = String(body.productLine || "").trim();
-  const deliveryType = String(body.deliveryType || "").trim();
   const normalizedUrl = normalizeShopUrl(url) || url;
 
   if (!url) {
@@ -65,6 +66,13 @@ export async function POST(req: Request) {
   }
 
   if (mode === "other") {
+    const slug = String(body.productSlug ?? "").trim();
+    const selected = slug ? getProduct(slug) : undefined;
+    if (slug && (!selected || selected.platform !== productLine)) {
+      return json({ ok: false, code: "invalid_selection", title: "商品分类不匹配", fieldHint: "请重新选择分类" }, 400);
+    }
+    // Older clients send only deliveryType. New clients select the exact SKU.
+    const deliveryType = selected?.deliveryType ?? String(body.deliveryType || "").trim();
     if (!productLine || !deliveryType) {
       return json(
         {
@@ -78,12 +86,15 @@ export async function POST(req: Request) {
       );
     }
 
+    let duplicate = false;
     try {
       const db = openShopsDb(process.env.SHOPS_DB_PATH || join(process.cwd(),"data","shops.sqlite"));
       const prior = findSuccessfulProbeByInputUrl(db, normalizedUrl, {
         detectedKind: DETAIL_VERIFY_KIND,
       });
-      if (prior) {
+      duplicate = !!prior;
+      // A legacy verification by URL alone is not evidence for this SKU.
+      if (duplicate && !selected) {
         return json({
           ok: true,
           code: "detail_duplicate",
@@ -117,6 +128,13 @@ export async function POST(req: Request) {
       deliveryType,
     });
 
+    if (selected && verified.productSlug && verified.productSlug !== selected.slug) {
+      return json({
+        ok: false, code: "product_mismatch", title: "商品分类不匹配",
+        detail: verified.productName ? "识别为「" + verified.productName + "」" : "请重新选择分类",
+        fieldHint: "请核对商品分类",
+      }, 422);
+    }
     if (!verified.ok) {
       return json(
         {
@@ -133,6 +151,9 @@ export async function POST(req: Request) {
       );
     }
 
+    if (duplicate) {
+      return json({ ok: true, duplicate: true, code: "detail_duplicate", title: "已核对过", detail: verified.productName });
+    }
     try {
       const db = openShopsDb(process.env.SHOPS_DB_PATH || join(process.cwd(),"data","shops.sqlite"));
       appendShopProbeRun(db, {
