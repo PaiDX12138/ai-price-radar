@@ -114,6 +114,8 @@ export type ProductSummary = Product & {
   /** Distinguish explicit empty stock from unconfirmed/missing quotes. */
   nonWarrantyAvailability: "in_stock" | "out_of_stock" | "unconfirmed" | "unavailable";
   warrantyAvailability: "in_stock" | "out_of_stock" | "unconfirmed" | "unavailable";
+  /** Non-ranking range of visible, in-stock quotes. Never used for comparison. */
+  referenceRange?: { low: number; high: number; shops: number; seen: string };
   /** Lowest confirmed, comparable offer. */
   lowestPrice: number | null;
   lowestUpdatedAt?: string | null;

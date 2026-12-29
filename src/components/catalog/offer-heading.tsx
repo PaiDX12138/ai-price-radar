@@ -1,13 +1,14 @@
 import type { ReactNode } from "react";
 import { Badge } from "@/components/ui/badge";
-import { TextBand, type TextBandTone } from "@/components/catalog/text-band";
 import { ProductLogo } from "@/components/catalog/product-logo";
 import { PLATFORM_LABEL } from "@/components/catalog/platform-logo";
-import { canSetPrice, cheapest, formatCny, formatRelativeTime, isOfferLive, isOfferStale, OFFER_REMINDER_HINT } from "@/lib/catalog/format";
+import { PriceTrendButton } from "./price-trend-button";
+import type { Data as TrendData } from "./trend-series";
+import { canSetPrice, cheapest, hasStock, isOfferLive } from "@/lib/catalog/format";
 import type { Product, OfferWithSource } from "@/lib/catalog/types";
-import { cn } from "@/lib/utils";
 
-export function OfferHeading({ product, offers, children, demo, totals }: {
+export function OfferHeading({ product, offers, children, demo, totals, initialTrend }: {
+  initialTrend?: TrendData;
   product: Product;
   offers: OfferWithSource[];
   totals?: { live: number; total: number };
@@ -15,11 +16,9 @@ export function OfferHeading({ product, offers, children, demo, totals }: {
   demo: boolean;
 }) {
   const platformLabel = PLATFORM_LABEL[product.platform] ?? product.platform;
-  // The comparison strip follows the entire filtered set, not just this page.
-  const trial = product.slug === "chatgpt-plus";
-  const live = offers.filter(o => o.status !== "out_of_stock" && (demo || (isOfferLive(o) && o.source.collectStatus !== "failed")));
+  const live = offers.filter(o => hasStock(o) && (demo || (isOfferLive(o) && o.source.collectStatus !== "failed")));
   const priced = live.filter(o => canSetPrice(o, product.slug, o.source, demo));
-  const primary = cheapest(trial ? priced : priced.filter(o => !o.warranty));
+  const none = cheapest(priced.filter(o => o.comparison?.warranty.kind === "none"));
   const long = cheapest(priced.filter(o => o.warranty));
   return (
     <div className="flex flex-col gap-3 rounded-xl border border-border/80 bg-card px-3 py-2.5 xl:flex-row xl:items-center sm:gap-4 sm:px-3.5">
@@ -48,7 +47,7 @@ export function OfferHeading({ product, offers, children, demo, totals }: {
             </Badge>
             {product.priceUnit && <Badge variant="outline">{product.priceUnit === "仅展示" ? "不同规格，仅展示" : "比价：" + product.priceUnit}</Badge>}
             {product.summary ? (
-              <p className="basis-full text-xs leading-5 text-muted-foreground wrap-anywhere">
+              <p className="basis-full text-pretty text-xs leading-5 text-muted-foreground wrap-anywhere">
                 {product.summary}
               </p>
             ) : null}
@@ -56,83 +55,11 @@ export function OfferHeading({ product, offers, children, demo, totals }: {
         </div>
       </div>
 
-      <div
-        className="flex w-full min-w-0 flex-col items-stretch gap-1.5 sm:gap-2 md:flex-row md:flex-nowrap md:overflow-x-auto xl:w-auto xl:max-w-[76%]"
-        aria-label="价格对比"
-      >
+      <div className="grid min-w-0 max-w-full grid-cols-1 items-center gap-1.5 min-[36rem]:has-[a]:grid-cols-[1.2fr_1fr] md:flex md:w-fit md:flex-wrap md:gap-2 xl:shrink-0"
+        aria-label="价格对比">
+        <PriceTrendButton product={product} initial={initialTrend} noWarranty={none?.price} longWarranty={long?.price} />
         {children}
-        {primary != null ||
-        long != null ? (
-          <div className="flex shrink-0 items-stretch gap-1.5 sm:gap-2 max-md:w-full max-md:[&>div]:flex-1">
-            {primary != null ? (
-              <CompareBlock
-                label={trial ? (primary.comparison?.restricted ? "全部最低·受限" : "全部最低") : "非长保最低"}
-                labelTone="ink"
-                soft="border-[color-mix(in_oklab,var(--apr-ink)_28%,var(--border))] bg-[var(--apr-ink-soft)]"
-                valueClass="text-[var(--apr-price)]"
-                seenAt={primary.lastSeenAt || primary.capturedAt}
-                value={formatCny(primary.price)} reminder={!demo && isOfferStale(primary)}
-              />
-            ) : null}
-            {long != null ? (
-              <CompareBlock
-                label="长保最低"
-                labelTone="amber"
-                soft="border-[color-mix(in_oklab,var(--apr-amber)_28%,var(--border))] bg-[var(--apr-amber-soft)]"
-                valueClass="text-[var(--apr-price-warranty)]"
-                seenAt={long.lastSeenAt || long.capturedAt}
-                value={formatCny(long.price)} reminder={!demo && isOfferStale(long)}
-              />
-            ) : null}
-          </div>
-        ) : null}
       </div>
-    </div>
-  );
-}
-
-function CompareBlock({
-  label,
-  labelTone = "violet",
-  soft,
-  valueClass,
-  value,
-  reminder,
-  seenAt,
-}: {
-  label: string;
-  labelTone?: TextBandTone;
-  soft: string;
-  valueClass: string;
-  value: ReactNode;
-  reminder: boolean;
-  seenAt: string;
-}) {
-  return (
-    <div
-      data-tooltip={"最低价商品更新：" + formatRelativeTime(seenAt)}
-      className={cn(
-        "flex h-full min-h-[3.75rem] min-w-[5.5rem] flex-col rounded-md border px-2 py-1.5 text-center sm:text-left",
-        soft,
-      )}
-    >
-      <div className="shrink-0 text-[10px] font-medium leading-none text-foreground">
-        <TextBand tone={labelTone}>{label}</TextBand>
-      </div>
-      <div
-        className={cn(
-          "flex flex-1 items-center justify-center sm:justify-start",
-          "whitespace-nowrap font-mono text-sm font-semibold tabular-nums leading-none sm:text-[15px]",
-          valueClass,
-        )}
-      >
-        {value}
-      </div>
-      {reminder && (
-        <span className="text-[10px] font-medium text-[var(--apr-amber)]" data-tooltip={OFFER_REMINDER_HINT}>
-          待更新
-        </span>
-      )}
     </div>
   );
 }

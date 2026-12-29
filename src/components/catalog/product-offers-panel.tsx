@@ -4,6 +4,7 @@ import { memo, startTransition, useEffect, useRef, useMemo, useState, type React
 import type { OfferWindow } from "@/lib/catalog/offer-window";
 import { offerHay, matchesDeliveryType } from "@/lib/catalog/offer-match";
 import { ExclusionFilter } from "./exclusion-filter";
+import type { Data as TrendData } from "./trend-series";
 import { OfferHeading } from "./offer-heading";
 import { exclusionTest } from "@/lib/catalog/exclusions";
 import { Ban, Search, Star } from "lucide-react";
@@ -117,6 +118,7 @@ type ProductOffersPanelProps = {
   initialPreferences: Preferences;
   offers: OfferWithSource[];
   initialWindow?: OfferWindow;
+  initialTrend?: TrendData;
   /** 全站已接入卡网平台；缺省时回退为当前报价里出现的平台 */
   sourcePlatforms?: Array<{ id: SourcePlatformId; label: string }>;
   /** 从列表页带入的搜索词（填入「搜索渠道 / 标题」并立即筛选） */
@@ -130,6 +132,7 @@ export function ProductOffersPanel({
   initialExclude,
   initialPreferences,
   initialWindow,
+  initialTrend,
   offers,
   sourcePlatforms,
   initialQ = "",
@@ -295,7 +298,7 @@ export function ProductOffersPanel({
 
   return (
     <div className="flex flex-col gap-2">
-      <OfferHeading product={product} offers={remote ? (loading || loadError ? [] : remote.leaders) : filtered} totals={remote} demo={demo}>{children}</OfferHeading>
+      <OfferHeading initialTrend={initialTrend} product={product} offers={remote ? (loading || loadError ? [] : remote.leaders) : filtered} totals={remote} demo={demo}>{children}</OfferHeading>
       <StickyPlatformFilter wide>
         <div
           data-slot="product-offer-filter"

@@ -1,4 +1,4 @@
-import { canSetPrice, hasStock, isStandardOffer, exclusionTest, isOfferLive, isOfferVisible, OFFER_REMINDER_MS, OFFER_PRICE_MAX_AGE_MS, OFFER_VISIBLE_MS, isOfferStale, cheapest, comparePrice } from "@/lib/catalog/format";
+import { priceFloors, type Vote, canSetPrice, hasStock, isStandardOffer, exclusionTest, isOfferLive, isOfferVisible, OFFER_REMINDER_MS, OFFER_PRICE_MAX_AGE_MS, OFFER_VISIBLE_MS, isOfferStale, cheapest, comparePrice } from "@/lib/catalog/format";
 import { demoOffers, demoProducts, demoSources, platformTabs } from "@/data/demo/catalog";
 import { loadPersistedCatalogEntry } from "@/lib/catalog/store";
 import type {
@@ -107,42 +107,6 @@ function holdPriceOutliers(bundle: CatalogBundle) {
 function excludeOutlier(o: Offer, floor: number){
   if(o.comparison && o.price<floor) o.comparison={...o.comparison,status:"excluded",reasons:["异常低于同组店铺中位价，待复核"]};
 }
-type Vote=Pick<Offer,"productSlug"|"sourceId"|"price"|"sourceTitle">;
-function priceFloors(samples: Map<string,Map<string,number>>,candidates: Vote[]){
-  const corroborated = new Map<string, number>();
-  const thresholds = new Map<string, number>();
-  for (const [slug, shops] of samples) {
-    // At least five other shops; use the lower median for even sample sizes.
-    if (shops.size < 6) continue;
-    const prices = [...shops.values()].sort((a, b) => a - b);
-    // Commodity accounts can have multiple price bands. Three distinct shops
-    // within 25% of each other support a low band; one shop with many SKUs cannot.
-    if (slug.endsWith("-free-account") || slug === "grok-account" || slug === "claude-account" || slug === "chatgpt-plus") {
-      const distinct = new Map<string,number>();
-      if (slug === "chatgpt-plus") {
-        const voted = new Set<string>();
-        for (const o of candidates.filter(o=>o.productSlug===slug).sort((a,b)=>a.price-b.price)) {
-          if (o.price !== shops.get(o.sourceId) || voted.has(o.sourceId)) continue;
-          const key = o.sourceTitle.normalize("NFKC").toLowerCase().replace(/[\s\p{P}\p{S}]/gu, "");
-          if (!distinct.has(key)) { distinct.set(key,o.price); voted.add(o.sourceId); }
-        }
-      }
-      const bands = slug === "chatgpt-plus" ? [...distinct.values()].sort((a,b)=>a-b) : prices;
-      for (let i = 2; i < bands.length; i++) {
-        if (bands[i] <= bands[i-2] * 1.25) {
-          corroborated.set(slug, bands[i-2]);
-          break;
-        }
-      }
-    }
-    // Trial listings span a much shorter price band. A single anomalous
-    // quote must not replace the market floor. Never use the monthly median.
-    thresholds.set(slug, prices[Math.floor((prices.length - 1) / 2)] * (slug === "chatgpt-plus" ? 0.35 : 0.2));
-  }
-  for(const [slug,value] of thresholds) thresholds.set(slug,Math.min(value,corroborated.get(slug)??Infinity));
-  return thresholds;
-}
-
 /** 旧 slug 兼容（Grok 改名 / Kiro 拆档） */
 const LEGACY_OFFER_SLUG: Record<string, string> = {
   "super-grok": "grok-premium",
@@ -742,6 +706,23 @@ export function listIntegratedSourcePlatforms(): Array<{
   return [...ordered, ...rest].map((id) => ({ id, label: SOURCE_PLATFORM_LABEL[id] }));
 }
 
+function quoteRange() {
+  let low=Infinity,high=0,last=0;
+  const shops=new Set<string>();
+  return {
+    add(id:string,price:number,seen:number) {
+      if (!Number.isFinite(price)||price<=0||!Number.isFinite(seen))return;
+      shops.add(id);
+      low=Math.min(low,price);
+      high=Math.max(high,price);
+      last=Math.max(last,seen);
+    },
+    summary() {
+      return shops.size ? {low,high,shops:shops.size,seen:new Date(last).toISOString()} : undefined;
+    },
+  };
+}
+
 /**
  * @param offersOverride 若传入（如搜索命中的报价子集），用该子集算最低价与渠道数
  */
@@ -755,7 +736,7 @@ export function summarizeProduct(
   const offers = offersOverride ?? bySlug.get(product.slug) ?? [];
   const unconfirmed = (offer: Offer) => !catalog.isDemo && (!isOfferLive(offer) || sources.get(offer.sourceId)?.collectStatus === "failed");
   const confirmed = offers.filter((offer) => !unconfirmed(offer));
-  const inStock = confirmed.filter((offer) => offer.status !== "out_of_stock");
+  const inStock = confirmed.filter(hasStock);
   const outStock = confirmed.filter((offer) => offer.status === "out_of_stock");
   const priced = inStock.filter(o => canSetPrice(o, product.slug, sources.get(o.sourceId), catalog.isDemo));
   const warrantyPriced = priced.filter((offer) => offer.warranty);
@@ -767,6 +748,11 @@ export function summarizeProduct(
   const nonWarrantyLowest = cheapest(nonWarrantyPriced);
   const updatedAt = offers.reduce<string | null>((last, o) => !last || o.capturedAt > last ? o.capturedAt : last, null);
   const lowestSource = lowest ? sources.get(lowest.sourceId) : null;
+  const range=quoteRange();
+  if(!lowest)for(const o of inStock){
+    if(!sources.has(o.sourceId)||o.comparison?.reasons?.includes("异常低于同组店铺中位价，待复核"))continue;
+    range.add(o.sourceId,o.price,Date.parse(o.lastSeenAt||o.capturedAt));
+  }
   const availability = (warranty: boolean): ProductSummary["warrantyAvailability"] => {
     const group = offers.filter(o => o.warranty === warranty && isStandardOffer(o, product.slug, catalog.isDemo));
     if (priced.some((offer) => offer.warranty === warranty)) return "in_stock";
@@ -777,6 +763,7 @@ export function summarizeProduct(
 
   return {
     ...product,
+    referenceRange:range.summary(),
     lowestPrice: lowest?.price ?? null,
     lowestUpdatedAt: lowest?.lastSeenAt || lowest?.capturedAt || null,
     lowestNeedsUpdate: needsUpdate(lowest),
@@ -809,10 +796,16 @@ function marketInfo(catalog:CatalogBundle,db:Market,slug:string,now:number) {
   if(cached&&cached.until>now)return cached;
   const shops=new Map<string,number>(),votes:Vote[]=[];
   let until=Infinity;
-  const rows=db.prepare(`SELECT c.sid,c.price,c.seen,CASE WHEN c.slug='chatgpt-plus' THEN c.title ELSE '' END title
+  const plus=slug==="chatgpt-plus";
+  const columns=plus ? "c.sid,c.price,c.seen,c.title" : "c.sid,min(c.price) price,min(c.seen) seen";
+  const rows=db.prepare(`SELECT ${columns}
     FROM cards c JOIN sources s USING(sid) WHERE c.slug=? AND c.hidden=0 AND c.pending=0
-    AND c.standard=1 AND c.stocked=1 AND s.failed=0 AND c.seen>=? ORDER BY c.rid`);
-  for(const r of rows.iterate(slug,now-OFFER_VISIBLE_MS) as Iterable<Card>){
+    AND c.standard=1 AND c.stocked=1 AND s.failed=0 AND c.seen>=? ${plus?"ORDER BY c.rid":"AND c.seen<=? GROUP BY c.sid"}`);
+  if(!plus){
+    const future=db.prepare("SELECT min(seen) FROM cards WHERE slug=? AND hidden=0 AND seen>?").pluck().get(slug,now);
+    if(typeof future==="number")until=future;
+  }
+  for(const r of rows.iterate(slug,now-OFFER_VISIBLE_MS,...(plus?[]:[now])) as Iterable<Card>){
     if(r.seen>now){until=Math.min(until,r.seen);continue}
     until=Math.min(until,r.seen+OFFER_VISIBLE_MS+1);
     shops.set(r.sid,Math.min(shops.get(r.sid)??Infinity,r.price));
@@ -832,14 +825,18 @@ function marketSummary(p:Product,catalog:CatalogBundle,db:Market,sources:Map<str
   if(!include&&info.summary)return info.summary;
   let inStockCount=0,outStockCount=0,channelCount=0,updatedAt:string|null=null;
   const winners:(Card|undefined)[]=[];
+  const range=quoteRange();
   const availability:ProductSummary["warrantyAvailability"][]=["unavailable","unavailable"];
   function vote(i:number,r:Card){
     const prior=winners[i];
-    if(!prior||prior.price>r.price||prior.price===r.price&&prior.seen<r.seen)winners[i]=r;
+    if(!prior||prior.price>r.price||prior.price===r.price&&(prior.seen<r.seen||prior.seen===r.seen&&prior.rid>r.rid))winners[i]=r;
   }
   const q=db.prepare(`SELECT rid,sid,seen,captured,standard,stocked,price,warranty,monthly,pending,status${include?",title,tags":""}
-    FROM cards WHERE slug=? AND hidden=0 AND seen>=? ORDER BY rid`);
-  for(const r of q.iterate(p.slug,now-OFFER_VISIBLE_MS) as Iterable<Card & {tags:string}>){
+    FROM cards WHERE slug=? AND hidden=0 AND seen>=?`);
+  // Narrow array projection avoids allocating a dictionary for every quote.
+  for(const values of q.raw().iterate(p.slug,now-OFFER_VISIBLE_MS) as Iterable<[number,string,number,string,number,number,number,number,number,number,string,string,string]>){
+    const [rid,sid,seen,captured,standard,stocked,price,warranty,monthly,pending,status,title,tags]=values;
+    const r={rid,sid,seen,captured,standard,stocked,price,warranty,monthly,pending,status,title,tags} as Card & {tags:string};
     if(include&&!include(r))continue;
     channelCount++;
     if(!updatedAt||r.captured>updatedAt)updatedAt=r.captured;
@@ -848,7 +845,13 @@ function marketSummary(p:Product,catalog:CatalogBundle,db:Market,sources:Map<str
     const confirmed=!r.pending&&age>=0&&age<OFFER_PRICE_MAX_AGE_MS&&source?.collectStatus!=="failed";
     info.until=Math.min(info.until,r.seen+(age<0?0:age<OFFER_REMINDER_MS?OFFER_REMINDER_MS:
       age<OFFER_PRICE_MAX_AGE_MS?OFFER_PRICE_MAX_AGE_MS:OFFER_VISIBLE_MS+1));
-    if(confirmed){if(r.status==="out_of_stock")outStockCount++;else inStockCount++}
+    if(confirmed&&source){
+      if(r.status==="out_of_stock")outStockCount++;
+      else if(r.stocked){
+        inStockCount++;
+        if(!r.standard&&!winners[2])range.add(r.sid,r.price,r.seen);
+      }
+    }
     if(!r.standard || (source && source.collectStatus!=="failed" && r.stocked && !r.pending && age>=0 && r.price<info.floor))continue;
     const w=r.warranty;
     if(confirmed&&r.stocked&&source){
@@ -865,6 +868,7 @@ function marketSummary(p:Product,catalog:CatalogBundle,db:Market,sources:Map<str
   const source=lowest?sources.get(lowest.sid):null;
   const detail=lowest?db.prepare("SELECT title,url FROM cards WHERE rid=?").get(lowest.rid) as Card:null;
   const result={...p,inStockCount,outStockCount,channelCount,updatedAt,
+    referenceRange:lowest ? undefined : range.summary(),
     lowestUpdatedAt:lowest ? new Date(lowest.seen).toISOString() : null,
     lowestPrice:lowest?.price??null,nonWarrantyLowestPrice:short?.price??null,warrantyLowestPrice:long?.price??null,
     monthlyExclusiveLowestPrice:monthly?.price??null,lowestNeedsUpdate:needs(lowest),nonWarrantyNeedsUpdate:needs(short),

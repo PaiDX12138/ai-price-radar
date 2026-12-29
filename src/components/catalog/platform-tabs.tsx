@@ -47,6 +47,7 @@ export function PlatformTabs<T extends string = PlatformTabId>({
             key={tab.id}
             href={tabHref(basePath, tab.id)}
             scroll={false}
+            prefetch={clientNavigation && basePath === "/channels" ? false : undefined}
             onClick={clientNavigation ? (event) => {
               if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
               event.preventDefault();

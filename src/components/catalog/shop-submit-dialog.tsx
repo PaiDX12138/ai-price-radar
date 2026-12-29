@@ -163,7 +163,8 @@ export function ShopSubmitDialog({ className, sections, active }: ShopSubmitDial
   const onOpenChange = (next: boolean) => {
     if (pending) return;
     if (next) {
-      const platform = active === "all" ? lines[0] : active;
+      const platform = lines.find(id => id === params.get("platform")) ??
+        (params.has("platform") && active !== "all" ? active : lines[0]);
       const group = sections.find(s => s.platform === platform && s.id === params.get("section"));
       setProductLine(platform);
       setSectionId(group?.id ?? "");

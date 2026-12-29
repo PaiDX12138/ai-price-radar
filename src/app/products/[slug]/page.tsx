@@ -1,3 +1,4 @@
+import { miniTrend } from "@/lib/catalog/trend-history";
 import { offerWindow } from "@/lib/catalog/offer-window";
 import type { Metadata } from "next";
 import Link from "next/link";
@@ -118,17 +119,19 @@ async function ProductDetail({ params, searchParams }: PageProps) {
           initialPreferences={viewer}
           offers={offers}
           initialWindow={initialWindow}
+          initialTrend={miniTrend(slug)}
           sourcePlatforms={sourcePlatforms}
           initialQ={initialQ}
         >
           {officialQuote ? (
             <Link
               href={`/official/${encodeURIComponent(officialQuote.planId)}`}
-              className="flex min-w-0 max-w-full flex-wrap items-stretch md:max-w-none md:shrink-0 md:flex-nowrap max-md:w-full gap-1.5 rounded-md outline-none focus-visible:ring-2 focus-visible:ring-ring sm:gap-2"
+              className="contents outline-none focus-visible:[&>div]:ring-2 focus-visible:[&>div]:ring-ring"
               data-tooltip="查看官网各地区报价"
             >
               {officialQuote.usCny != null ? (
                 <OfficialUsPriceStrip
+                  className="w-full grow justify-between md:w-max max-[390px]:gap-1 max-[390px]:px-1.5 max-[390px]:[&_span]:text-xs"
                   usListUsd={officialQuote.usListUsd}
                   usPriceText={officialQuote.usPriceText}
                   usCny={officialQuote.usCny}
@@ -137,7 +140,7 @@ async function ProductDetail({ params, searchParams }: PageProps) {
               <OfficialLowestStrip
                 row={officialQuote.row}
                 usCny={officialQuote.usCny}
-                className="ml-0"
+                className="ml-0 col-span-full grow justify-between"
               />
             </Link>
           ) : null}

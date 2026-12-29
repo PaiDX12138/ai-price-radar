@@ -188,3 +188,39 @@ export function canSetPrice(o: Offer, slug: string, source: Source | undefined, 
   return isStandardOffer(o, slug, demo) && hasStock(o) &&
     (demo || (!!source && source.collectStatus !== "failed" && isOfferLive(o)));
 }
+
+export type Vote=Pick<Offer,"productSlug"|"sourceId"|"price"|"sourceTitle">;
+export function priceFloors(samples: Map<string,Map<string,number>>,candidates: Vote[]){
+  const corroborated = new Map<string, number>();
+  const thresholds = new Map<string, number>();
+  for (const [slug, shops] of samples) {
+    // At least five other shops; use the lower median for even sample sizes.
+    if (shops.size < 6) continue;
+    const prices = [...shops.values()].sort((a, b) => a - b);
+    // Commodity accounts can have multiple price bands. Three distinct shops
+    // within 25% of each other support a low band; one shop with many SKUs cannot.
+    if (slug.endsWith("-free-account") || slug === "grok-account" || slug === "claude-account" || slug === "chatgpt-plus") {
+      const distinct = new Map<string,number>();
+      if (slug === "chatgpt-plus") {
+        const voted = new Set<string>();
+        for (const o of candidates.filter(o=>o.productSlug===slug).sort((a,b)=>a.price-b.price)) {
+          if (o.price !== shops.get(o.sourceId) || voted.has(o.sourceId)) continue;
+          const key = o.sourceTitle.normalize("NFKC").toLowerCase().replace(/[\s\p{P}\p{S}]/gu, "");
+          if (!distinct.has(key)) { distinct.set(key,o.price); voted.add(o.sourceId); }
+        }
+      }
+      const bands = slug === "chatgpt-plus" ? [...distinct.values()].sort((a,b)=>a-b) : prices;
+      for (let i = 2; i < bands.length; i++) {
+        if (bands[i] <= bands[i-2] * 1.25) {
+          corroborated.set(slug, bands[i-2]);
+          break;
+        }
+      }
+    }
+    // Trial listings span a much shorter price band. A single anomalous
+    // quote must not replace the market floor. Never use the monthly median.
+    thresholds.set(slug, prices[Math.floor((prices.length - 1) / 2)] * (slug === "chatgpt-plus" ? 0.35 : 0.2));
+  }
+  for(const [slug,value] of thresholds) thresholds.set(slug,Math.min(value,corroborated.get(slug)??Infinity));
+  return thresholds;
+}

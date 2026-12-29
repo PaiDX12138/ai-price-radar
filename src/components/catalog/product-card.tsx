@@ -1,3 +1,4 @@
+import { PriceTrendButton } from "./price-trend-button";
 import { CardCornerArrow } from "@/components/catalog/card-corner-arrow";
 import Link from "next/link";
 import Image from "next/image";
@@ -29,6 +30,11 @@ type ProductCardProps = {
 
 /** Summary card — title links to detail; shop name is a sibling external link (no nested anchors). */
 export function ProductCard({ product, q, exclude, ageLabel }: ProductCardProps) {
+  const reference = product.referenceRange;
+  const primary = product.slug === "chatgpt-plus" ? product.lowestPrice : product.nonWarrantyLowestPrice;
+  const long = product.warrantyLowestPrice;
+  const both = primary != null && long != null &&
+    (product.slug !== "chatgpt-plus" || product.nonWarrantyLowestPrice != null);
   const params = new URLSearchParams();
   if (q?.trim()) params.set("q", q.trim());
   for (const term of exclude ?? []) params.append("exclude", term);
@@ -56,7 +62,7 @@ export function ProductCard({ product, q, exclude, ageLabel }: ProductCardProps)
             href={href}
             aria-label={`查看详情：${product.name}`}
             className={cn(
-              "flex min-w-0 items-start gap-2.5 pr-7 rounded-md outline-none",
+              "flex min-w-0 items-start gap-2.5 pr-16 rounded-md outline-none",
               "focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
             )}
           >
@@ -110,25 +116,42 @@ export function ProductCard({ product, q, exclude, ageLabel }: ProductCardProps)
               </div>
             </div>
           </Link>
+          <PriceTrendButton compact product={product} />
           <CardCornerArrow className="absolute right-3 top-3" />
         </CardHeader>
 
         <CardContent className="space-y-3">
-          <div className="grid grid-cols-2 gap-2">
-            <PriceBlock
-              label={product.slug === "chatgpt-plus" ? "最低·含受限" : "非长保最低"}
-              value={product.slug === "chatgpt-plus" ? product.lowestPrice : product.nonWarrantyLowestPrice}
-              reminder={product.slug === "chatgpt-plus" ? product.lowestNeedsUpdate : product.nonWarrantyNeedsUpdate}
-              tone="ink"
-              availability={product.slug === "chatgpt-plus" && product.lowestPrice != null ? "in_stock" : product.nonWarrantyAvailability}
-            />
-            <PriceBlock
-              label="长保最低"
-              value={product.warrantyLowestPrice}
-              reminder={product.warrantyNeedsUpdate}
-              tone="amber"
-              availability={product.warrantyAvailability}
-            />
+          <div className={cn("grid min-h-[3.75rem] gap-2",both?"grid-cols-2":"grid-cols-1")}>
+            {primary != null && (both || long == null) && (
+              <PriceBlock
+                label={product.slug === "chatgpt-plus" ? "最低·含受限" : "非长保最低"}
+                value={primary}
+                reminder={product.slug === "chatgpt-plus" ? product.lowestNeedsUpdate : product.nonWarrantyNeedsUpdate}
+                tone="ink"
+              />
+            )}
+            {long != null && (
+              <PriceBlock label="长保最低" value={long} reminder={product.warrantyNeedsUpdate} tone="amber" />
+            )}
+            {primary == null && long == null && (
+              <div className="flex min-w-0 flex-col justify-center gap-0.5 rounded-lg border border-border/80 bg-muted/30 px-2.5 py-1.5"
+                data-tooltip={reference ? "在售渠道报价含不同规格或待核验费用，不参与最低价和历史走势" : undefined}>
+                <div className="flex items-center justify-between gap-2 text-[11px] text-muted-foreground">
+                  <span>{reference ? "在售报价" : "渠道状态"}</span>
+                  <Badge variant="secondary" className="h-5 text-[10px] font-normal">
+                    {product.priceUnit==="仅展示" ? "规格不一" : product.inStockCount ? "待核验" : "暂无可比"}
+                  </Badge>
+                </div>
+                {reference ? (
+                  <span className="font-mono text-[15px] font-semibold tabular-nums tracking-tight">
+                    {formatCny(reference.low)}{reference.low!==reference.high && " – "+formatCny(reference.high)}
+                  </span>
+                ) : (
+                  <span className="text-sm font-medium">{product.inStockCount ? "暂无符合比价条件的报价" :
+                    product.outStockCount ? "暂无现货" : product.channelCount ? "库存待更新" : "暂无报价"}</span>
+                )}
+              </div>
+            )}
           </div>
 
           <CardMeta>
@@ -147,7 +170,7 @@ export function ProductCard({ product, q, exclude, ageLabel }: ProductCardProps)
                 </span>
               </span>
             </CardMetaRow>
-            <CardMetaRow label="店铺">
+            <CardMetaRow label={product.lowestSourceName ? "店铺" : reference ? "来源" : "比价"}>
               {product.lowestSourceName ? (
                 <span
                   className="flex w-full min-w-0 items-center justify-end gap-1.5"
@@ -196,10 +219,11 @@ export function ProductCard({ product, q, exclude, ageLabel }: ProductCardProps)
                   ) : null}
                 </span>
               ) : (
-                <span className="text-muted-foreground">—</span>
+                <span className="text-muted-foreground">{reference ? reference.shops+" 家在售店铺 · 仅供参考" :
+                  product.inStockCount ? "报价待核验" : "暂无有效报价"}</span>
               )}
             </CardMetaRow>
-            <CardUpdatedRow ageLabel={ageLabel} updatedAt={product.lowestPrice != null ? product.lowestUpdatedAt : product.updatedAt} />
+            <CardUpdatedRow ageLabel={ageLabel} updatedAt={product.lowestPrice != null ? product.lowestUpdatedAt : reference?.seen ?? product.updatedAt} />
           </CardMeta>
         </CardContent>
       </Card>
@@ -212,13 +236,11 @@ function PriceBlock({
   value,
   tone,
   reminder,
-  availability,
 }: {
   label: string;
-  value: number | null;
+  value: number;
   tone: "ink" | "amber";
   reminder: boolean;
-  availability: ProductSummary["warrantyAvailability"];
 }) {
   const soft =
     tone === "amber"
@@ -226,19 +248,14 @@ function PriceBlock({
       : "border-[color-mix(in_oklab,var(--apr-ink)_28%,var(--border))] bg-[var(--apr-ink-soft)]";
   const priceClass =
     tone === "amber" ? "text-[var(--apr-amber)]" : "text-[var(--apr-ink)]";
-  const hasPrice = value !== null && Number.isFinite(value);
-  const showInStock = availability === "in_stock" && hasPrice;
-  const stockLabel = showInStock ? (reminder ? "待更新" : "有货") : availability === "out_of_stock" ? "无货"
-    : availability === "unconfirmed" ? "待核验" : "暂无可比";
-
+  const stockLabel = reminder ? "待更新" : "有货";
   return (
     <div className={cn("relative min-w-0 rounded-lg border px-2.5 py-2 pr-12 max-sm:grid max-sm:grid-cols-[1fr_auto] max-sm:items-center max-sm:gap-x-0.5 max-sm:px-1.5", soft)}>
       <Badge
-        variant={showInStock ? (reminder ? "warning" : "success") : "secondary"}
+        variant={reminder ? "warning" : "success"}
         data-tooltip={reminder ? OFFER_REMINDER_HINT : undefined}
         className={cn(
           "absolute right-1.5 top-1.5 h-5 px-1.5 text-[10px] font-medium max-sm:static max-sm:col-start-2 max-sm:row-start-1 max-sm:px-1",
-          !showInStock && "text-muted-foreground"
         )}
       >
         {stockLabel}
@@ -249,10 +266,10 @@ function PriceBlock({
       <div
         className={cn(
           "mt-0.5 font-mono text-base font-semibold tabular-nums max-sm:col-span-full max-sm:wrap-anywhere",
-          hasPrice ? priceClass : "text-muted-foreground"
+          priceClass
         )}
       >
-        {hasPrice ? formatCny(value) : "—"}
+        {formatCny(value)}
       </div>
     </div>
   );

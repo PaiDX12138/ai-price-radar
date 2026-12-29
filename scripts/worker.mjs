@@ -372,6 +372,12 @@ function connectMarket(){
     closeMarketPublisher();
     throw Error("Run V60 native fee migration before starting Worker");
   }
+  // Cover the narrow board/window reads without loading titles, tags or raw JSON.
+  try {
+    market.exec(`CREATE INDEX IF NOT EXISTS card_window ON cards
+      (slug,seen,sid,standard,stocked,price,warranty,monthly,pending,status,captured)
+      WHERE hidden=0`);
+  }catch(error){console.warn("[worker] optional read index",error.message)}
   publishMarket=publisher(market);
   refreshMarketLeaders();
 }
@@ -938,6 +944,22 @@ async function main() {
     startCatalogPublisher(db);
     console.log("[worker] registry",sync16688(db),"hot shops",hot.size);
     if(market){
+      // One independent, compact daily series per comparable SKU. No web reads
+      // of the whole market and no writes to the live publication database.
+      let sampling=false;
+      const samplePrices=async()=>{
+        if(stopping||sampling||lowHeadroom()||!market)return;
+        sampling=true;
+        try {
+          const {openTrends,recordTrends}=await import("../collectors/catalog-trends.mjs");
+          if(stopping||!market)return;
+          const history=openTrends();
+          try {recordTrends(market,history)} finally {history.close()}
+        } catch(error){console.warn("[worker] trend sample",error.message)}
+        finally {sampling=false}
+      };
+      setTimeout(samplePrices,15000).unref();
+      setInterval(samplePrices,300000).unref();
       let busy=false;
       const maintenance=async()=>{
         if(stopping||busy||lowHeadroom())return;

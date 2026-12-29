@@ -7,7 +7,6 @@ import { catalogIndex } from "@/lib/catalog/queries";
 import { parseExclusions } from "@/lib/catalog/exclusions";
 import { Badge } from "@/components/ui/badge";
 import { CatalogNavState } from "@/components/catalog/catalog-nav-state";
-import { CatalogFilterChrome } from "@/components/catalog/catalog-filter-chrome";
 import { ShopIndexedCard } from "@/components/catalog/shop-indexed-card";
 import { ShopSubmitDialog } from "@/components/catalog/shop-submit-dialog";
 import { SiteSponsors } from "@/components/layout/site-sponsors";
@@ -47,10 +46,11 @@ export async function CatalogBoard({
   await connection();
   const platform: PlatformTabId = parsePlatformTab(platformParam);
   const deliveryTypes = listDeliveryTypes(platform);
-  const sections = boardSections(listProducts(), platform);
-  const selected = sections.find(s => s.id === sectionParam);
+  const sections = boardSections(listProducts(), "all");
+  const tabs = getPlatformTabs();
+  const selected = sections.find(s => s.id === sectionParam && (platform === "all" || s.platform === platform));
   const type = !selected && typeParam && deliveryTypes.includes(typeParam) ? typeParam : undefined;
-  const q = qParam?.trim() || undefined;
+  const q = qParam?.trim().slice(0,512) || undefined;
   const meta = getCatalogMeta();
   const demo = meta.isDemo;
   const shopCount = getIndexedShopCount();
@@ -84,7 +84,7 @@ export async function CatalogBoard({
             <ShopSubmitDialog
               className="shrink-0"
               active={platform}
-              sections={platform === "all" ? sections : boardSections(listProducts(), "all")}
+              sections={sections}
             />
           </div>
         </div>
@@ -107,15 +107,6 @@ export async function CatalogBoard({
         )}
       </div>
 
-      <CatalogFilterChrome
-        tabs={getPlatformTabs()}
-        active={platform}
-        basePath={basePath}
-        deliveryTypes={deliveryTypes}
-        sections={sections}
-        className="mb-4"
-      />
-
       <LiveBoard
         key={JSON.stringify(query)}
         query={query}
@@ -123,7 +114,8 @@ export async function CatalogBoard({
         viewer={viewer}
         basePath={basePath}
         sections={sections}
-        deliveryTypes={deliveryTypes}
+        tabs={tabs}
+        types={Object.fromEntries(tabs.map(t => [t.id, listDeliveryTypes(t.id)]))}
         demo={demo}
       />
       <SiteSponsors />
