@@ -1,5 +1,5 @@
 import {
-  catalogIndex,
+  catalogIndex, catalogAliases, catalogTarget,
   marketFloor,
   filterProductSummaries,
   getPlatformTabs,
@@ -62,10 +62,17 @@ function summary(p: ProductSummary, offers: Offer[]) {
   };
 }
 const desc = (a?: string | null, b?: string | null) => (b ?? "").localeCompare(a ?? "");
+function resolveIds(p: Params, idx: Index) {
+  if (!p.shopId && !p.offerId) return p;
+  const aliases = catalogAliases(idx);
+  return { ...p, shopId: p.shopId && catalogTarget(p.shopId, "block", aliases),
+    offerId: p.offerId && catalogTarget(p.offerId, "favorite", aliases) };
+}
 export function catalogData(key: string, p: Params) {
   const idx = catalogIndex(),
     products = listProducts(),
     sources = [...idx.sources.values()];
+  p = resolveIds(p, idx);
   const productOf = new Map(products.map((v) => [v.slug, v]));
   const platform = parsePlatformTab(p.platform);
   const stock = (o: Offer) =>
@@ -244,6 +251,7 @@ export function offerRows(rows: Offer[]) {
 export function catalogPage(key:string,p:Params){
   if(!["search","productOffers","shopOffers"].includes(key))return null;
   const idx=catalogIndex();
+  p = resolveIds(p, idx);
   if(!("market" in idx))return null;
   const db=idx.market;
   const products=listProducts();

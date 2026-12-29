@@ -2,7 +2,7 @@ import Database from "better-sqlite3";
 import { createHash } from "node:crypto";
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
-import { catalogIndex } from "./queries";
+import { catalogIndex, catalogAliases, catalogTarget } from "./queries";
 import type { Mark, Preferences, PreferenceView } from "./preferences";
 
 export const VISITOR_COOKIE = "radar-visitor";
@@ -33,28 +33,44 @@ export function visitorId(token?: string) {
 
 export function setMark(visitor: string, kind: Mark, target: string, active: boolean) {
   if (!visitor) return false;
-  const { byId, sources } = catalogIndex();
+  const index = catalogIndex();
+  const { byId, sources } = index;
+  const aliases = catalogAliases(index);
+  target = catalogTarget(target, kind, aliases);
   const title = kind === "favorite" ? byId.get(target)?.sourceTitle : sources.get(target)?.name;
   // A withdrawn listing can still be removed from a saved list.
   if (active && title == null) return false;
   const sql = db();
   sql.transaction(() => {
+    let dropped = 0;
+    if (aliases.size) {
+      const saved = sql.prepare("SELECT target FROM marks WHERE visitor=? AND kind=?").pluck().all(visitor, kind) as string[];
+      for (const old of saved) {
+        if (old !== target && catalogTarget(old, kind, aliases) === target)
+          dropped += sql.prepare("DELETE FROM marks WHERE visitor=? AND kind=? AND target=?").run(visitor, kind, old).changes;
+      }
+    }
     const result = active
       ? sql.prepare("INSERT OR IGNORE INTO marks VALUES (?, ?, ?, ?)").run(visitor, kind, target, title)
       : sql.prepare("DELETE FROM marks WHERE visitor=? AND kind=? AND target=?").run(visitor, kind, target);
-    if (result.changes) sql.prepare("UPDATE mark_revision SET value=value+1 WHERE id=1").run();
+    if (result.changes || dropped) sql.prepare("UPDATE mark_revision SET value=value+1 WHERE id=1").run();
   })();
   return true;
 }
 
 type MarkRow = { kind: Mark; target: string; title: string };
-let totals: { version: number; favorite: Map<string, number>; block: Map<string, number> } | undefined;
+let totals: { version: number; keys: string; favorite: Map<string, number>; block: Map<string, number> } | undefined;
 
-function counts(sql: Database.Database, version: number) {
-  if (totals?.version === version) return totals;
-  const rows = sql.prepare("SELECT kind, target, COUNT(*) AS n FROM marks GROUP BY kind, target")
+function counts(sql: Database.Database, version: number, aliases: Map<string,string>) {
+  const keys = JSON.stringify([...aliases]);
+  if (totals?.version === version && totals.keys === keys) return totals;
+  const query = aliases.size
+    ? "SELECT kind, canon AS target, COUNT(DISTINCT visitor) AS n FROM (SELECT kind, visitor, radar_target(kind,target) canon FROM marks) GROUP BY kind, canon"
+    : "SELECT kind, target, COUNT(*) AS n FROM marks GROUP BY kind, target";
+  if (aliases.size) sql.function("radar_target", (kind: Mark, id: string) => catalogTarget(id, kind, aliases));
+  const rows = sql.prepare(query)
     .all() as { kind: Mark; target: string; n: number }[];
-  const next = { version, favorite: new Map<string, number>(), block: new Map<string, number>() };
+  const next = { version, keys, favorite: new Map<string, number>(), block: new Map<string, number>() };
   for (const row of rows) next[row.kind].set(row.target, row.n);
   totals = next;
   return next;
@@ -71,8 +87,11 @@ export function readPreferences(visitor: string, view: PreferenceView, since?: s
 
     const rows = visitor ? sql.prepare("SELECT kind, target, title FROM marks WHERE visitor=? ORDER BY rowid DESC")
       .all(visitor) as MarkRow[] : [];
-    const favorites = rows.filter(row => row.kind === "favorite");
-    const blocked = rows.filter(row => row.kind === "block");
+    const aliases = catalogAliases(index);
+    for (const row of rows) row.target = catalogTarget(row.target, row.kind, aliases);
+    const unique = [...new Map(rows.map(row => [row.kind + ":" + row.target, row])).values()];
+    const favorites = unique.filter(row => row.kind === "favorite");
+    const blocked = unique.filter(row => row.kind === "block");
     const state: Preferences = {
       revision, catalog,
       favorites: favorites.map(row => row.target),
@@ -80,7 +99,7 @@ export function readPreferences(visitor: string, view: PreferenceView, since?: s
       favoriteCounts: {}, blockCounts: {},
     };
     if (view === "board") return state;
-    const all = counts(sql, version);
+    const all = counts(sql, version, aliases);
     const include = (id: string, sourceId: string) => {
       const f = all.favorite.get(id);
       const b = all.block.get(sourceId);

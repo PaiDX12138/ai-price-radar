@@ -267,7 +267,7 @@ export async function probeDetectedShop(detected, opts = {}) {
   try {
     if (kind === "shopApi") {
       const token = detected.shopToken;
-      const bases = [detected.baseUrl, ...LIANDONG_BASE_FAILOVER].filter(
+      const bases = [detected.baseUrl, ...(detected.platform==="liandong"?LIANDONG_BASE_FAILOVER:[])].filter(
         (b, i, arr) => b && arr.indexOf(b) === i,
       );
       const resolved = await resolveWorkingBase(token, bases, { fetchImpl, timeoutMs });
@@ -448,9 +448,13 @@ export function upsertShopFromProbe(probeResult, opts = {}) {
 
   // Preserve operator decisions, leases and failure backoff on duplicate submissions.
   if (shop.collectorKind === "shop16688") {
-    const prior = db.prepare("SELECT id FROM shops WHERE collector_kind='shop16688' AND (shop_no IN (?,?) OR id=?) ORDER BY shop_no=? DESC LIMIT 1")
+    const prior = db.prepare("SELECT id FROM shops WHERE collector_kind='shop16688' AND (shop_no IN (?,?) OR id=?) ORDER BY enabled DESC, shop_no=? DESC, id LIMIT 1")
       .get(shop.shopNo, probeResult.detected?.shopNo ?? shop.shopNo, shop.id, shop.shopNo);
     if (prior) shop.id = prior.id;
+  }
+  if (db.prepare("SELECT 1 FROM sqlite_master WHERE name='shop_alias65'").get()) {
+    const canonical = db.prepare("SELECT canonical FROM shop_alias65 WHERE alias=?").pluck().get(shop.id);
+    if (canonical) return {action:"skipped",id:canonical,listedAt:getShop(db,canonical)?.listed_at};
   }
   const existing = insertShop(db, shop);
   const row = getShop(db, shop.id);

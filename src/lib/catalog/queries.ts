@@ -213,6 +213,29 @@ export function catalogIndex() {
   return { ...indexOf(catalog), version: `${catalog.generatedAt ?? "demo"}:${catalog.offers.length}:${+catalog.degraded}:${cached?.expires ?? 0}` };
 }
 
+// Redirect legacy public IDs without touching personal data or stale snapshots.
+const mappings = new WeakMap<object, Map<string, string>>();
+export function catalogAliases(index = catalogIndex()) {
+  let aliases = mappings.get(index.sources);
+  if (!aliases) {
+    const raw = "market" in index
+      ? index.market.prepare("SELECT value FROM meta WHERE key='aliases65'").pluck().get()
+      : null;
+    aliases = new Map<string, string>(typeof raw === "string" ? Object.entries(JSON.parse(raw) as Record<string,string>) : []);
+    mappings.set(index.sources, aliases);
+  }
+  return aliases;
+}
+export function catalogTarget(id: string, kind: "favorite" | "block", aliases = catalogAliases()) {
+  if (kind === "block") return aliases.get(id) ?? id;
+  // Offer IDs are source-prefixed. Prefer the longest match.
+  let prefix = "";
+  for (const old of aliases.keys()) {
+    if (old.length > prefix.length && id.startsWith(old + "-")) prefix = old;
+  }
+  return prefix ? aliases.get(prefix) + id.slice(prefix.length) : id;
+}
+
 /** True when reading in-repo demo catalog (no persisted snapshot). */
 export function isDemoCatalog(): boolean {
   return resolveCatalog().isDemo;

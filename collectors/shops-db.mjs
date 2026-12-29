@@ -247,7 +247,7 @@ export function countShops(dbPath) {
   if (!existsSync(path)) return null;
   const db = new Database(path, { readonly: true, fileMustExist: true, timeout: 250 });
   try {
-    const n = db.prepare("SELECT COUNT(*) FROM shops").pluck().get();
+    const n = db.prepare("SELECT COUNT(*) FROM shops WHERE coalesce(disabled_reason,'')<>'merged65'").pluck().get();
     return typeof n === "number" && Number.isSafeInteger(n) && n >= 0 ? n : null;
   } finally {
     db.close();

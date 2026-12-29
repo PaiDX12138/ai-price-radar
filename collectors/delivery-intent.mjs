@@ -77,3 +77,77 @@ export function deliveryIntent(slug, title) {
   }
   return slug;
 }
+
+// V6.5: infer the purchased unit from the main offer, not the list of
+// compatible products. null means leave the existing SKU classifier in charge.
+export function explicitUnit(title, slug) {
+  const raw=String(title??"").normalize("NFKC").toLowerCase()
+    .split(/另有|另售|另购|更多商品请|其他套餐请|顺带推荐/)[0]
+    .replace(/接(?:🐎|🐴|馬|马|ma)/gu,"接码")
+    .replace(/帳|帐/g,"账");
+  const t=raw.replace(/[\p{P}\p{S}\s\u200b-\u200f\ufeff]/gu,"");
+  const google=/google|gmail|谷歌|gemini|反重力|antigravity/.test(t);
+  const own=/代[充冲]|直[充冲]|自号|自备账号|自己的?账号|续费|原号开通/.test(t);
+  const account=/交付账密|发货账密|账号密码|账号密钥|账密2fa|已开通会员|已完成验证|已过(?:扫码|验证|二验)|已接码|自带接码|已绑手机|附赠|免费赠送/.test(t);
+  const note=/不含扫码|不提供扫码|无需扫码|不保扫码|不支持扫码|无法扫码|不含接码|不支持接码|无接码|不提供接码|非接码|无需接码|不能接码|不包过|风险提示|售后须知/.test(t);
+  const main=t.slice(0,38);
+  // Mailbox rental in minutes/hours is not a phone number or permanent account.
+  if(/邮箱|gmail|outlook|hotmail|icloud/.test(t) && /邮箱api|邮箱取件|临时邮箱|邮箱收码|邮箱接码/.test(t) &&
+    /临时|短效|分钟|小时|按次|单次/.test(t) && !/手机|短信|永久|成品号|账号密码|账密|质保\d+小时|带邮箱|小时质保|取件链接|账号登录/.test(t))
+    return "email-code";
+  if(!note&&!account){
+    const service=/全能扫码处理|全能过验证|谷歌(?:全系)?扫码(?:解锁|处理|自助过)|极速秒(?:过|解)谷歌验证|扫码(?:二验|三验|登录弹窗)?(?:代过|处理服务|自助代过)|登录弹窗处理|风控人机自助代过/.test(main);
+    if(google&&service&&!/教程|源码|成品号已|包月会员|已通过|非扫码/.test(t))return "gemini-service";
+    const phone=/收不到码|接码.{0,6}换号|换\d+号|接码手机号|短信收码|短信接码|单次接码|接码服务|号码使用|接码次数|收验证码|验证码稳收/.test(t);
+    const perNumber=/免费换|换号|不来码|无码秒退|稳收|按次|单次|一次性|接码专用|短信收码|手机号接码/.test(t);
+    if(phone && perNumber && !/不换号|不支持换号|取件|邮箱api|附带|带接码|注册好的|送接码/.test(t) &&
+        (!/成品号|账号登录|独享账号/.test(t)||/收验证码|专治收不到|稳收/.test(main))){
+      const targets=[
+        [/谷歌|gmail|gemini|google|反重力|youtube/,"sms-google"],
+        [/openai|gpt|codex/,"sms-openai"],[/claude|克劳德/,"sms-claude"],
+        [/cursor/,"sms-cursor"],[/paypal/,"sms-paypal"],[/instagram/,"sms-instagram"],[/facebook|脸书|whatsapp/,"sms-meta"]
+      ].filter(([re])=>re.test(t));
+      if(targets.length===1)return targets[0][1];
+    }
+  }
+  // Google accounts without a paid plan are not AI subscriptions. Preserve
+  // uncertainty for bundles, access challenges and mail/phone rentals.
+  if(!slug||slug==="other-product"){
+    if(/^(?:\d+年以上老|20\d\d年(?:美区)?|2024)谷歌号/.test(main)&&/普号|随机地区|2fa|谷歌号us|包gcp/.test(t)&&
+      !/代过|接码|企业|教育|批发|扫码|解封|代注册|成品包|会员|pro|ultra|gemini|反重力/.test(t))return "gmail-account";
+    if(/^(?:美区|高质量|美国|g)*(?:openai|gpt)codex/.test(main)&&/短效接码/.test(t)&&!/成品|账号|已接码|不支持接码/.test(t))return "sms-openai";
+    if(/^grkheavy代充/.test(t)&&/新版ultra/.test(t)&&!/共享|不含|教程/.test(t))return "grok-ultra";
+    if(/^已购shadowrocket美区成品号/.test(t)&&!/共享|租用/.test(t))return "apple-id-account";
+  }
+  if(slug==="gemini-unspecified"&&/^geminipro12个月激活到自己账号/.test(t)&&!/链接|成品|家庭|共享/.test(t))return "gemini-recharge";
+  if(slug==="gemini-unspecified"&&/^geminiultra20x独享1个月admin/.test(t)&&!own&&!/家庭|共享|拼车/.test(t))return "gemini-ultra-20x-account";
+  if(/^cursor-/.test(slug)&&/supergk/.test(main)&&/cursorsuper/.test(t)&&!/不含|不支持|另购/.test(t))return "grok-bundle";
+  if(slug==="cursor-unspecified"&&/^cursorproauto账号/.test(t)&&!own&&!/非会员|共享|插件|试用/.test(t))return "cursor-pro-account";
+  if(slug==="claude-account"&&/^claude(?:各类)?业务咨询/.test(t)&&!account)return "claude-service";
+  if(slug==="gemini-unspecified"&&/学生认证权益/.test(t)&&/极速通过|通过率|代过/.test(t)&&!account&&!/成品|已认证/.test(t.replace(/不是成品号?|非成品号?/g,"")))return "gemini-service";
+  if(/^kiro-credits-/.test(slug)&&/月初|每月重置/.test(t)&&/积分账号/.test(t)&&!own)return "kiro-other-account";
+  if(/^cursorpro成品账号/.test(t)&&/不含插件计费/.test(t)&&!own&&!/普通号|未开通|试用|共享/.test(t))return "cursor-pro-account";
+  if(/cursor/.test(main)&&/插件计费|插件日卡|不换号插件|插件周卡/.test(t)&&!/成品账号|买断账号/.test(t))return "cursor-service";
+  if(/cursorhub|anycursor/.test(main)&&/充值余额|余额充值|兑换码|额度包|插件计费|原生界面/.test(t)&&!/支持cursorhub|另赠/.test(t))
+    return "cursor-service";
+  if(/^cursor\d+刀/.test(t)&&/账号密码登录/.test(t)&&/小时速刷/.test(t))return "cursor-credits";
+  if(/^kiro-(?:pro|power|quota-recharge)/.test(slug)&&/kiro/.test(t)&&!own&&
+     /月卡账号|会员号|企业版账号|成品账户|专属账号|会员账号|账号密码登录/.test(t)&&
+     !/非会员号|不含账号|不是成品|学生/.test(t))return "kiro-other-account";
+  if(slug==="x-twitter-premium" && /claude5xmax|claudemax5x/.test(main)&&!/(?:twitter|推特|蓝v|20x)/.test(t))
+    return /成品|账号密码/.test(t)&&!own?"claude-max-5x-account":own?"claude-max-5x":"claude-unspecified";
+  if(slug==="chatgpt-team"&&/只能导入反代|仅发json|只发json|仅反代|反代专用|只能反代/.test(t)&&
+    !/非仅|非反代|不仅|不限反代|不支持反代|网页可用|独享席位|可登录/.test(t))return "chatgpt-mirror";
+  if(slug==="gemini-pro"&&/^生图专用/.test(t)&&/模型/.test(t)&&!/会员|账号|订阅/.test(t))return "gemini-service";
+  if(slug==="gemini-pro"&&/普号/.test(t)&&/无法售后|触发二维码/.test(t)&&!/会员|订阅|已开通/.test(t))return "gemini-free-account";
+  if(slug==="chatgpt-plus-recharge"&&/菲区|菲律宾/.test(t)&&/半价|折扣|仅限新号|新号专享/.test(t)&&!/非半价|不是半价|无需资格/.test(t))
+    return "chatgpt-plus-flex-recharge";
+  // Do not interpret an accessory, a how-to or a fee as a subscription.
+  const brand=slug?.split("-")[0];
+  if(services[brand] && !account && !/附带|附赠|赠送|送教程|含教程|非教程|非工具|含会员|不单卖|无需补/.test(t) &&
+    /(?:纯|仅售|单卖|只卖|只售)(?:操作|安装|配置|续费|开通)?(?:教程|说明书|攻略|脚本|源码|工具链)|^(?:claude|grok|kiro|cursor|chatgpt|gemini)(?:pro|plus|max|ultra)?(?:开通|使用|充值)?教程(?:下载|专拍|$)/.test(t))
+    return services[brand];
+  if(/^grok-(plus|super|premium|ultra)(-account)?$/.test(slug)&&/拼车位|共享席位|多人合租|多人共享/.test(t)&&!/非共享|不共享|拒绝共享|非拼车/.test(t))return "grok-shared";
+  if(/^github(?:账号|账户|成品号)/.test(t)&&/注册专用|可注册|用于注册/.test(t)&&!/代注册|copilot/.test(t))return "github-account";
+  return null;
+}

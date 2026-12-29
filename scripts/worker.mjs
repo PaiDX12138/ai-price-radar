@@ -28,6 +28,7 @@ import { hostname } from "node:os";
 import { spawn } from "node:child_process";
 import { loadEnvLocal } from "./load-env-local.mjs";
 import { collectByKind } from "../collectors/dispatch.mjs";
+import { setupGovernance,reconcileRegistry,trackShop,observedName } from "../collectors/governance65.mjs";
 import { sync16688 } from "../collectors/registry16688.mjs";
 import { transport16688 } from "../collectors/network-16688.mjs";
 import { hotShops, leaderIntervals, boundedMs, closedState, failureKind, refreshInterval, runShopRead } from "../collectors/shop-refresh.mjs";
@@ -64,10 +65,7 @@ import {
   getSharedProxyPool,
 } from "../collectors/proxy-pool.mjs";
 import { isWafError, throttleHost,linkedPace } from "../collectors/shopApi.mjs";
-import {
-  looksLikeAgentCodeName,
-  sanitizeShopDisplayName,
-} from "../collectors/sanitize-shop-name.mjs";
+
 import { hostOf } from "../collectors/util.mjs";
 import { openTransitDb, closeTransitDb } from "../collectors/transit-db.mjs";
 import { createTransitDispatcher } from "../collectors/transit/worker.mjs";
@@ -272,18 +270,13 @@ function platformToSourcePlatform(platform) {
 function buildSourceMeta(source, result) {
   const kind = String(source.collectorKind || source.kind || "");
   if (kind === "shop16688") {
-    return { id: source.id, name: sanitizeShopDisplayName(result.meta?.shopName || source.name || source.id),
+    return { id: source.id, name: observedName(result.meta?.shopName) || source.name || source.id,
       platform: "shop16688", collectorKind: kind, host: hostOf(source.baseUrl), listedAt: source.listedAt };
   }
   if (kind === "shopApi") {
     return {
       id: source.id,
-      name: sanitizeShopDisplayName(
-        looksLikeAgentCodeName(result.shopInfo?.name) && !looksLikeAgentCodeName(source.name)
-          ? source.name
-          : result.shopInfo?.name || source.name || source.id,
-        source.shopToken || source.id,
-      ),
+      name: observedName(result.shopInfo?.nickname ?? result.shopInfo?.name) || source.name || source.id,
       platform: platformToSourcePlatform(source.platform),
       collectorKind: "shopApi",
       host: result.shopInfo?.host || source.host || hostOf(source.baseUrl),
@@ -292,7 +285,7 @@ function buildSourceMeta(source, result) {
   }
   return {
     id: source.id,
-    name: source.name || source.id,
+    name: observedName(result.meta?.shopName) || source.name || source.id,
     platform: source.platform || platformToSourcePlatform(source.platform),
     collectorKind: kind,
     host: source.host || hostOf(source.baseUrl),
@@ -656,7 +649,8 @@ export async function runTick(db, pool, opts = {}) {
     const cooling = gates.remaining(shopHost(source));
     if (cooling) return defer(source,"host_cooldown",cooling);
     const old = market ? marketInventory(market,source.id) : previousByShop.get(source.id) ?? [];
-    const plan = resident && opts.lane==="liandong" && old.length && source.failCount===0
+    const plan = resident && opts.lane==="liandong" && source.failCount===0 &&
+      old.some(o=>o.lifecycle!=="delisted" && Date.parse(o.lastSeenAt||o.capturedAt)>=Date.now()-86400000)
       ? readPlan(source.id,new Set([...(claimedTargets.get(source.id)??[]),...(targets.get(source.id)??[])])) : null;
     const timings = {info:0,categories:0,goods:0,other:0};
     const fetchRequest = transport ?? globalThis.fetch;
@@ -729,6 +723,9 @@ export async function runTick(db, pool, opts = {}) {
       return;
     }
 
+    if(resident&&market){
+      try{trackShop(db,source,result,finishedAt)}catch(e){console.warn("[worker] shop-sync",e.code||e.name)}
+    }
     if (resident && lane==="liandong") recordPlan(source.id,result);
     if (lane==="catfk" && result.ok && result.collectionComplete && offers.some(o=>o.lifecycle!=="pending" && o.price>0) && !withdraw && !pause) {
       const count=scheduleYunmao(db,{verified:true});
@@ -894,6 +891,7 @@ export async function runTick(db, pool, opts = {}) {
 export function startCatalogPublisher(db) {
   resident = true;
   connectMarket();
+  if(market && db)setupGovernance(db);
   if(!market){
     latest = loadCatalogSnapshot();
     rankHot(latest);
@@ -944,6 +942,7 @@ async function main() {
     startCatalogPublisher(db);
     console.log("[worker] registry",sync16688(db),"hot shops",hot.size);
     if(market){
+      console.log("[worker] coverage65",reconcileRegistry(db,market));
       // One independent, compact daily series per comparable SKU. No web reads
       // of the whole market and no writes to the live publication database.
       let sampling=false;
@@ -965,6 +964,7 @@ async function main() {
         if(stopping||busy||lowHeadroom())return;
         busy=true;
         try{
+          console.log("[worker] coverage65",reconcileRegistry(db,market));
           const {maintain}=await import("./maintenance-v60.mjs");
           const result=await maintain(market,db,{afterUpdate:()=>{refreshMarketLeaders();promoteHot(db,hot)}});
           console.log("[worker] maintenance60",JSON.stringify(result));

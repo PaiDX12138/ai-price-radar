@@ -149,6 +149,7 @@ export function publisher(db){
   const removeSource=db.prepare("DELETE FROM sources WHERE sid=?");
   const commit=db.transaction((done,failures,stats,removed,at)=>{
     const fees=getMeta(db,"buyerFees");
+    const aliases=getMeta(db,"aliases65")??{};
     const withdrawn=new Set(removed);
     let written=0,classified=0;
     for(const sid of withdrawn){
@@ -157,7 +158,7 @@ export function publisher(db){
     }
     for(const item of done){
       const sid=item.sourceId;
-      if(withdrawn.has(sid)||(!item.offers.length&&!item.collectionComplete))continue;
+      if(Object.hasOwn(aliases,sid)||withdrawn.has(sid)||(!item.offers.length&&!item.collectionComplete))continue;
       const keys=new Map(),old=[];
       const selected=item.targeted ? targetedPrior.iterate(sid,JSON.stringify(item.offers.map(o=>o.id))) : prior.iterate(sid);
       for(const r of selected){
@@ -192,7 +193,7 @@ export function publisher(db){
          JSON.stringify(prev?.quotes)!==JSON.stringify(policy.quotes))){
         written+=repriceShelf(db,sink,sid,fees.stores,policy);
       }
-      if(next.length||old.length)sink.source({...item.sourceMeta,id:sid,collectStatus:"ok",collectError:undefined});
+      if(next.length||old.length||item.collectionComplete)sink.source({...item.sourceMeta,id:sid,collectStatus:"ok",collectError:undefined});
     }
     for(const [sid,f] of failures){
       const row=getSource.get(sid);
