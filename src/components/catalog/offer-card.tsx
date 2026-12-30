@@ -287,7 +287,9 @@ export function OfferCard({ offer, preferences, busy, onMark, ageLabel }: OfferC
             >
               {formatCny(offer.price)}
             </div>
-            {offer.buyerFee && offer.buyerFee.amount > 0 ? (
+            {offer.feeStatus==="unknown" ? (
+              <span className="text-xs text-muted-foreground" data-tooltip="手续费未确认，标价不参与实付比价">标价</span>
+            ) : offer.buyerFee && offer.buyerFee.amount > 0 ? (
               <span className="text-[13px] leading-none font-normal text-muted-foreground tabular-nums max-sm:text-xs @max-[21rem]/offer:text-[11px]">
                 {offer.buyerFee.estimated ? "预估手续费" : "手续费"} {offer.buyerFee.amount.toFixed(2)} 元
               </span>

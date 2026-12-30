@@ -4,7 +4,17 @@
 // change, missing target or a changed host overrides this window immediately.
 export const FULL_PERIOD = 20 * 60000;
 const plans = new Map();
+// No titles or credentials. A matching public count is only a hint: every
+// item and page must be read again before declaring complete coverage.
+const counts=new Map();
 export function recordPlan(id, result, now = Date.now()) {
+  if (!result.ok || result.withdrawDisplay || result.aggregateMismatch || result.countSource==="info" ||
+    (result.collectionComplete && result.infoCount!==counts.get(id)?.info))counts.delete(id);
+  if(result.ok && result.collectionComplete && result.countSource==="categories" &&
+    result.infoCount>0 && result.pageIndex?.size){
+    counts.set(id,{base:result.resolvedBase,info:result.infoCount,total:result.pageIndex.size,until:now+3600000});
+    if(counts.size>1500)counts.delete(counts.keys().next().value);
+  }
   if (result.refreshMode === "targeted" && result.ok && !result.withdrawDisplay) {
     const plan=plans.get(id);
     if(plan?.pages && result.resolvedBase===plan.base){
@@ -30,7 +40,10 @@ export function readPlan(id, targets, now = Date.now()) {
   // Bounded LRU: cold full scans must not evict frequently used large shops.
   if (plan && targets?.size) { plans.delete(id); plans.set(id,plan); }
   if (plan?.skipUntil>now) return {base:plan.base,skip:true};
-  if (!plan?.pages || !targets?.size || now-plan.fullAt>=plan.maxAge) return null;
+  if (!plan?.pages || !targets?.size || now-plan.fullAt>=plan.maxAge){
+    const countsHint=counts.get(id);
+    return countsHint?.until>now ? {base:countsHint.base,countsHint} : null;
+  }
   const pages = new Set([...targets].map(key=>plan.pages.get(key)));
   if (pages.has(undefined)) return null;
   const hints={base:plan.base,fullAt:plan.fullAt,total:plan.pages.size,infoCount:plan.infoCount};

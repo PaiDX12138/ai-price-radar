@@ -97,6 +97,20 @@ try{
   assert.equal(scoped.items[0].comparison.restricted,"proxy");
   assert.equal(scoped.items[2].comparison.monthlyExclusive,true);
   assert.equal(scoped.items[3].warranty,true);
+  // Confirm that restricted accounts survive scoped filtering but cannot
+  // compete as ordinary/monthly. Tests write only to this disposable DB.
+  const sid="fixture-v66",id=sid+"-one", listed=14.96;
+  publish([{sourceId:sid,sourceMeta:{id:sid,name:"翻车测试店",platform:"liandong"},
+    collectionComplete:true,offers:[{sourceId:sid,id,url:"https://example.org/item/one",
+      sourceTitle:"Plus（upi渠道）CPA格式 已接马！ 没有质保！！！",price:listed,listedPrice:listed,
+      status:"in_stock",stockCount:7,capturedAt:stamp}],
+    feePolicy:{until:Date.now()+3600000,quotes:[{id,base:listed,bps:300,total:15.41,payer:1,until:Date.now()+3600000}]}
+  }],new Map(),{},[],stamp);
+  const feeWindow=await req("/api/catalog/window",{...query,q:"翻车测试店"});
+  assert.equal(feeWindow.live,1);
+  assert.deepEqual(feeWindow.leaders.map(x=>x.price),[15.41]);
+  assert.equal(feeWindow.items[0].comparison.restricted,"proxy");
+  assert.equal(feeWindow.items[0].buyerFee.amount,0.45);
   if(process.argv.includes("--public-api")){
     await delay(12000); // Separate the catalog burst from the API suite.
     process.env.TEST_API_ORIGIN=base;

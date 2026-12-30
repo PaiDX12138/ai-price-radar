@@ -12,18 +12,18 @@ const Trend = dynamic(() => import("./price-trend"), {
   loading: () => <><DialogTitle className="sr-only">价格走势</DialogTitle><div role="status" aria-label="加载走势" className="row-span-3 h-[34.3125rem] rounded-lg bg-muted/40 motion-safe:animate-pulse sm:h-[29.6875rem]" /></>,
 });
 
-export function PriceTrendButton({ product, compact = false, initial, noWarranty, longWarranty }: {
+export function PriceTrendButton({ product, compact = false, initial, scoped, currentLow, longWarranty }: {
   product: {slug:string; name:string; priceUnit?:string}; compact?:boolean; initial?:Data;
-  noWarranty?: number; longWarranty?: number;
+  scoped?: boolean; currentLow?: number; longWarranty?: number;
 }) {
   const [open,setOpen] = useState(false);
   const {slug,name,priceUnit} = product;
   const displayOnly=priceUnit==="仅展示";
   const state=useTrendData(slug,!compact,true,!!initial);
   const history=state.data??initial;
-  const points=history?.dates.slice(-7).map(day=>history?.rows.find(r=>r.band===(displayOnly?"reference":"all")&&r.day===day))??[];
+  const points=history?.dates.slice(-7).map(day=>history?.rows.find(r=>r.slug===slug&&r.band===(displayOnly?"reference":"all")&&r.day===day))??[];
   const last=points.filter(p=>p!=null).at(-1);
-  const hint=compact?"价格走势":last?last.day+(displayOnly?" 在售参考 · ":" 采样最低价 · ")+money(last.low):
+  const hint=compact?"价格走势":last?"全站 "+last.day+(displayOnly?" 在售参考 · ":" 采样最低价 · ")+money(last.low):
     displayOnly?"不同规格，不统一比价":state.error?"价格走势加载失败":"近七天暂无可比记录";
   return (
     <Dialog open={open} onOpenChange={setOpen}>
@@ -37,13 +37,18 @@ export function PriceTrendButton({ product, compact = false, initial, noWarranty
             <span className="flex min-w-0 max-w-40 flex-1 flex-col items-stretch justify-center gap-0.5 md:w-[6.25rem] md:flex-none">
               {last ? <>
                 <span className="h-6 w-full [&_svg]:!size-full"><Spark points={points}/></span>
-                <span className="text-right font-mono text-xs leading-4 font-semibold tabular-nums">{displayOnly?"参考 ":""}{money(last.low)}</span>
+                <span className="flex items-baseline justify-end gap-1 text-xs leading-4 tabular-nums">
+                  {scoped ? <span className="text-muted-foreground">全站走势</span> : <>
+                    <span className="text-[10px] font-normal text-muted-foreground">{last.day===history?.dates.at(-1)?"今日":last.day.slice(5).replace("-","/")}</span>
+                    <span className="font-mono font-semibold">{money(last.low)}</span>
+                  </>}
+                </span>
               </> : <ChartSpline className="mx-auto size-5" aria-hidden />}
             </span>
             {!displayOnly && <span className="grid shrink-0 grid-cols-[auto_auto] items-center gap-x-3 gap-y-1 border-l border-[var(--apr-ink)]/20 pl-3 text-left text-[11px] font-normal leading-5 text-muted-foreground">
-              <span>无质保最低</span>
+              <span>{scoped?"筛选最低":"当前最低"}</span>
               <span className="min-w-[4rem] text-right font-mono text-sm font-semibold tabular-nums text-[var(--apr-price)]">
-                {noWarranty != null ? formatCny(noWarranty) : <span className="font-sans text-xs font-normal text-muted-foreground">暂无</span>}
+                {currentLow != null ? formatCny(currentLow) : <span className="font-sans text-xs font-normal text-muted-foreground">暂无</span>}
               </span>
               <span>长保最低</span>
               <span className="text-right font-mono text-sm font-semibold tabular-nums text-[var(--apr-price-warranty)]">

@@ -958,7 +958,7 @@ async function main() {
         finally {sampling=false}
       };
       setTimeout(samplePrices,15000).unref();
-      setInterval(samplePrices,300000).unref();
+      setInterval(samplePrices,60000).unref();
       let busy=false;
       const maintenance=async()=>{
         if(stopping||busy||lowHeadroom())return;

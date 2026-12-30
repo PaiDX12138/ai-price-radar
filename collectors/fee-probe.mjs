@@ -1,5 +1,5 @@
 import {feeCooldown} from "./collection-scheduler.mjs";
-import {channelRate,directQuote,hour} from "./native-fees.mjs";
+import {channelRate,directQuote,linkedQuote,hour} from "./native-fees.mjs";
 import {postJson as linked} from "./shopApi.mjs";
 import {postJson as shop16688} from "./shop16688.mjs";
 import {transport16688} from "./network-16688.mjs";
@@ -16,11 +16,12 @@ export async function probeFee(source,result,prev={},opts={}){
   const payer=is166?result.meta?.feePayer:result.shopInfo?.feePayer;
   const state=[0,1,"0","1"].includes(payer)?Number(payer):null;
   const same=prev.host===host && prev.payer===state;
+  const missingDefault=!is166&&state===null&&origin==="https://wzyp.cn"&&!!source.shopToken;
   // A price change invalidates a winning SKU's total immediately. Do
   // not spend the next interval ranking a stale quote or ignoring the SKU.
-  const repriced=is166 && same && !prev.error && result.offers.some(o=>opts.targets?.has(o.id) &&
+  const repriced=same && !prev.error && prev.quotes?.length && result.offers.some(o=>(!is166||opts.targets?.has(o.id)) &&
     prev.quotes?.some(q=>q.id===o.id && q.base!==(o.listedPrice??o.price)));
-  if(same && !repriced && now<prev.next && (!prev.until || now<prev.until))return;
+  if(same && !(missingDefault && prev.error==="payer:invalid") && !repriced && now<prev.next && (!prev.until || now<prev.until))return;
   const base={host,payer:state};
   const success=data=>({...base,...data,at:now,until:now+24*hour,next:now+6*hour});
   let stage="payer",selectedId;
@@ -28,7 +29,8 @@ export async function probeFee(source,result,prev={},opts={}){
     ...(selectedId?{failedItem:selectedId,retryItemAt:now+30*60000}:{}),
     error:stage+":"+error,next:now+(selectedId?5:15)*60000});
   if(!is166 && state===0)return success({bps:0});
-  if(!is166 && (state!==1||!source.shopToken))return failed();
+  const fallback=missingDefault;
+  if(!is166 && ((!fallback&&state!==1)||!source.shopToken))return failed();
   const request=async(url,init)=>{
     if(new URL(url).origin!==origin || opts.gates?.remaining(host)>0)throw Error("paused");
     const transport=opts.transport??(is166?transport16688():fetch);
@@ -45,10 +47,41 @@ export async function probeFee(source,result,prev={},opts={}){
   const options={fetchImpl:request,timeoutMs:5000};
   try{
     if(!is166){
+      const quotes=same?(prev.quotes??[]).filter(q=>q.until>now):[];
+      let item;
+      if(fallback){
+        // Spend at most one price request per visit. Keep the last confirmed
+        // checkout while rotating through other low, in-stock candidates.
+        const rank=o=>opts.targets?.has(o.id)?0:o.productSlug==="chatgpt-plus"?1:2;
+        const candidates=result.offers.filter(o=>o.price>0 && o.stockCount!==0 &&
+          ["in_stock","low_stock"].includes(o.status) && o.url?.startsWith(origin+"/item/") &&
+          !quotes.some(q=>q.id===o.id&&q.base===(o.listedPrice??o.price)&&q.until>now+15*60000))
+          .sort((a,b)=>rank(a)-rank(b)||a.price-b.price);
+        item=candidates.find(o=>!(o.id===prev.failedItem&&prev.retryItemAt>now));
+        if(!item)return same&&prev.until>now?{...prev,next:now+5*60000}:failed();
+        selectedId=item.id;
+      }
       stage="channels";
       const res=await linked(origin+"/shopApi/Shop/getUserChannel",{token:source.shopToken},
         {...options,referer:origin+"/shop/"+encodeURIComponent(source.shopToken)});
       if(res.code!==1)return failed();
+      if(fallback){
+        const first=Array.isArray(res.data)?res.data[0]:null;
+        const goods_key=item.url.slice((origin+"/item/").length);
+        if(!/^[\w-]{1,100}$/.test(goods_key)||item.id!==source.id+"-"+goods_key||
+           !first||+first.status!==1||+first.custom_status!==1||!(Number(first.id)>0))return failed();
+        stage="quote";
+        const response=await linked(origin+"/shopApi/Shop/getGoodsPrice",
+          {goods_key,quantity:1,coupon_code:"",channel_id:first.id},{...options,referer:item.url});
+        const q=response.code===1?linkedQuote(item.listedPrice??item.price,response.data):null;
+        if(!q)return failed();
+        const rate=channelRate([first]);
+        if(q.payer && rate!=null && Math.round(q.base*rate/100)===Math.round((q.total-q.base)*100))q.bps=rate;
+        const keep=quotes.filter(x=>x.id!==item.id).sort((a,b)=>
+          Number(!!opts.targets?.has(b.id))-Number(!!opts.targets?.has(a.id)));
+        return {...success({bps:null}),next:now+5*60000,
+          quotes:[{id:item.id,...q,until:now+hour},...keep].slice(0,32)};
+      }
       const bps=channelRate(res.data);
       // Explicit ambiguity invalidates the old rate; a timeout does not.
       return bps===null?{...base,error:"channels:ambiguous",next:now+hour}:success({bps});
@@ -81,16 +114,18 @@ export async function probeFee(source,result,prev={},opts={}){
     stage="quote";
     const r=await shop16688(call("quotePrice"),{...body,quantity:1,channel_id,coupon_code:""},options);
     const q=+r.code===1?directQuote(item.listedPrice??item.price,r.data):null;
-    if(!q || (state!==null && state!==Number(r.data.fee_payer)))return failed();
+    if(!q)return failed();
+    const actual=Number(r.data.fee_payer);
     const stable=q.base>=1 && Math.abs(q.base*q.bps/10000-Number(r.data.fee))<0.00011;
     const bps=stable&&q.bps>0?q.bps:null;
     // A different SKU may carry a fixed charge. Don't drop valid direct
     // quotes, and stop extrapolating when the per-item observations disagree.
     const retained=quotes.filter(x=>x.id!==item.id).sort((a,b)=>
       Number(!!opts.targets?.has(b.id))-Number(!!opts.targets?.has(a.id)));
-    const consistent=retained.every(x=>x.bps===bps);
-    return {...success({estimate:true,bps:consistent?bps:null}),payer:Number(r.data.fee_payer),
-      quotes:[{id:item.id,...q,until:now+6*hour},...retained].slice(0,32),
+    const conflict=state!==null&&state!==actual||retained.some(x=>x.payer!=null&&x.payer!==actual);
+    const consistent=!conflict && retained.every(x=>x.bps===bps);
+    return {...success({estimate:true,bps:consistent?bps:null}),conflict,
+      quotes:[{id:item.id,...q,payer:actual,until:now+6*hour},...retained].slice(0,32),
       next:now+4*60000};
   }catch(e){
     const http=String(e.message).match(/HTTP (\d{3})/);

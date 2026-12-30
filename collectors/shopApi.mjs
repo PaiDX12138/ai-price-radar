@@ -490,6 +490,14 @@ export async function collectShopApi(source, options = {}) {
     // of falling all the way back to potentially dozens of category pages.
     const firstPage=direct ? reusableFirst ?? await list(0,1,500) : null;
     const publicCount=numberOrNull(firstPage?.payload?.data?.total);
+    // Shops with a stable private/public count difference: replace the
+    // redundant category lookup with a complete, independently counted read.
+    if(direct && plan?.countsHint?.info===cardCount && plan.countsHint.total===publicCount &&
+        publicCount>0 && publicCount<cardCount && plan.countsHint.until>Date.now()){
+      const full=await scanAll(publicCount,null,firstPage);
+      if(full)return {...full,countSource:"verified-count",infoCount:cardCount};
+      reset();
+    }
     if (direct && publicCount===cardCount) {
       const full=await scanAll(cardCount,null,firstPage);
       if (full) return {...full, countSource:"info"};

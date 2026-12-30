@@ -224,3 +224,37 @@ export function hostGates(db) {
     }
   };
 }
+
+// Linked shelves share one start clock. Under sustained backlog give the
+// cold queue the spare slots instead of treating every runner-up as a head.
+// Small waves and uncongested lanes retain the original deadline ordering.
+export function linkedQueue(rows,hot,phase=0,now=Date.now(),constrained=false){
+  if(rows.length<40)return deadlineQueue(rows,hot,phase,now,constrained);
+  const queues=[[],[],[],[]]; // heads, backups, ordinary, first public checks
+  for(const row of rows){
+    const t=hot.get(row.id),last=Date.parse(row.last_collect_at)||0;
+    const fresh=!last&&row.submitted_by==="user";
+    const band=fresh?3:!t||row.last_collect_ok===0?2:t<=240000?0:1;
+    queues[band].push({row,last,due:last+(t||0)});
+  }
+  if(queues[2].length<24||!queues[2].some(x=>now-x.last>=25*minute))
+    return deadlineQueue(rows,hot,phase,now,constrained);
+  for(const q of queues)q.sort((a,b)=>a.due-b.due);
+  const out=[],pos=[0,0,0,0],peek=i=>queues[i][pos[i]];
+  while(out.length<rows.length){
+    const slot=(phase+out.length)%8;
+    const h=peek(0),b=peek(1),c=peek(2),f=peek(3);
+    const urgent=h&&now-h.last>=250000;
+    // At least one cold turn under overload, two when heads have slack.
+    let i;
+    if(slot===7&&c)i=2;
+    else if(urgent)i=0;
+    else if(slot===3&&f)i=3;
+    else if(h&&(slot%2===0||now>=h.due))i=0;
+    else if(b&&slot===5&&now-b.last>=8*minute)i=1;
+    else if(c)i=2;
+    else i=h?0:b?1:3;
+    out.push(peek(i).row);pos[i]++;
+  }
+  return out;
+}

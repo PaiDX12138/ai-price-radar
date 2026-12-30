@@ -16,6 +16,18 @@ export function channelRate(rows){
   // A different fee by payment method isn't a universal shop rate.
   return rates.size===1?[...rates][0]:null;
 }
+// Public single-unit calculator, not order creation. A missing shop default
+// does not imply either free checkout or a buyer surcharge.
+export function linkedQuote(price,q){
+  if(!Number.isFinite(price)||price<=0||numeric(q?.original_amount)!==price||
+     numeric(q?.coupon_price)!==0)return null;
+  const total=numeric(q.total_amount),fee=numeric(q.fee),payer=numeric(q.fee_payer);
+  if(total==null||fee==null||fee<0||![0,1].includes(payer)||total<price||
+     total>price*1.2+.005||cents(total)!==cents(price+(payer?fee:0)))return null;
+  const bps=payer?Math.round(fee*10000/price):0;
+  return rateOK(bps)?{base:price,total:cents(total)/100,bps,payer}:null;
+}
+
 export function directQuote(price,q){
   if(!q || !(price>0) || numeric(q.quantity)!==1 || numeric(q.unit_price)!==price ||
     numeric(q.goods_amount)!==price || numeric(q.goods_total_amount)!==price ||
@@ -37,17 +49,23 @@ export function nativePrice(input,manual,policy,now=Date.now()){
   if(o.buyerFee && !Number.isFinite(price))throw Error("Missing original listed price");
   o.price=price;
   delete o.buyerFee;
+  delete o.feePayer;
   o.feeStatus="unknown";
   if(!Number.isFinite(price)||price<=0)return o;
   const p=policy?.until>now?policy:null;
   const exact=p?.quotes?.find(q=>q.id===o.id && q.base===price && q.until>now);
   const override=Object.hasOwn(manual,o.sourceId)?manual[o.sourceId]:null;
-  const bps=override??o.itemBuyerBps??exact?.bps??p?.bps;
+  // A verified checkout for this SKU outranks defaults; a seller-paid
+  // commission is never a surcharge, even with a cached manual rate.
+  const seller=p?.payer===0&&!p.conflict;
+  const bps=exact?.bps??(seller?0:override??o.itemBuyerBps??p?.bps);
   if(!rateOK(bps)||!Number.isSafeInteger(cents(price)*2000))return o;
-  const direct=override==null&&o.itemBuyerBps==null&&exact;
+  const direct=!!exact;
+  const payer=exact?.payer??(!p?.conflict?p?.payer:null);
+  if(payer===0||payer===1)o.feePayer=payer;
   const base=cents(price);
   const total=direct?cents(exact.total):base+Math.floor((base*bps+5000)/10000);
-  const estimated=!direct && override==null && o.itemBuyerBps==null && !!p?.estimate;
+  const estimated=!direct && !seller && override==null && o.itemBuyerBps==null && !!p?.estimate;
   o.feeStatus=estimated?"estimated":bps?"charged":"free";
   if(total>base){
     o.listedPrice=price;

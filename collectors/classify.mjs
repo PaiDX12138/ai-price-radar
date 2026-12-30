@@ -1,4 +1,4 @@
-import {explicitUnit} from "./delivery-intent.mjs";
+import {deliveryConflict,explicitUnit} from "./delivery-intent.mjs";
 import { enforceDelivery, specialistGroups } from "./catalog-membership.mjs";
 import { deliveryIntent } from "./delivery-intent.mjs";
 import { ACCOUNT_VARIANTS, analyzeListing, comparisonFor, priceUnits, refineProduct, warrantyInfo } from "./catalog-policy.mjs";
@@ -4924,6 +4924,8 @@ export function classifyTitle(title, opts = {}) {
   // as a login provider, registration method, prerequisite or potential use.
   const name=canonical.toLowerCase().replace(/[\s\p{P}\p{S}]/gu,"");
   const route=(target,reason)=>display(target,reason);
+  const conflict=deliveryConflict(slug,canonical);
+  if(conflict && priceUnits.has(conflict[0]))return route(...conflict);
   if(sku && /^claudepro成品/.test(name) && !/max|ultra|代充|共享|拼车|教程|代开/.test(name)){
     const target="claude-pro-account";
     const comparison=comparisonFor(target,analyzeListing(text,opts.category));
@@ -5046,7 +5048,12 @@ export function classifyTitle(title, opts = {}) {
     return display(unit==="单次短信" ? "verification-pack" : "bulk-accounts","多件装不是单件报价");
   if(/^(?:月度|年度)/.test(unit) && /试用期|订金|体验券|优惠券|升级资格|仅限新户|按天计费|按小时|小时租用|余额抵扣|仅首付|入场费/.test(t))
     return display(/(?:订金|仅首付|入场费|体验券|优惠券|升级资格|余额抵扣)/.test(t) ? "other-product" : slug,"非完整周期或附加付款条件");
-  const clean=text.replace(restrictedUse," ");
+  // A paid, already verified Plus account delivered in CPA format is a
+  // restricted account. CPA alone (tools, files, credits) is not proof.
+  const cpa=slug==="chatgpt-plus" && /cpa格式/.test(t) && /已接[码马]|已绑定手机/.test(t) &&
+    /upi|pix|gpt|codex|openai|gplus/.test(t) &&
+    !/未接[码马]|未绑|非cpa|不支持cpa|不含|仅售|只售|纯文件|json|sub2|转换|转化|提取|提链|授权码|配套|验证专用|不提供账号|无账号|使用权|租用|起购|起拍|起订|起售|至少|批量|教程/.test(t);
+  const clean=(cpa?text.replace(/cpa\s*格式/gi," "):text).replace(restrictedUse," ");
   if(clean!==text && !/无(?:账号|帐号)密码|没有账号密码|网页号池|非仅限|不可反代|不支持网页|不含账号|不提供账号|无账号|不含订阅|非订阅|free|普号|(?:已|未)过期|非成品|账号检测|兑换码|多选一|混售|激活链接|余额|月租|时租/.test(t) && !restrictedBlock.test(t.replace(/非api/g,"")) && !/镜像站|中转站/.test(String(opts.category??""))){
     const marker=/成品|账密|帐密|已接[马码]|未接[马码]|独享号|账号|首登|网页号/.test(t);
     const plus=/plus/.test(t) && (!family||family==="chatgpt") && !/claude|gemini|google|grok|cursor|kiro|perplexity|wps|网盘|京东|telegram|gptpro|pluspro|proplus|gptgo|itunes|icloud会员/.test(t)
@@ -5061,7 +5068,7 @@ export function classifyTitle(title, opts = {}) {
         if(/(?:仅发|发货|提供|只发|交付)(?:json|sub2|rt)|(?:json|sub2)格式|发rt|中专站/.test(t))
           reasons.push("仅凭证或非标准格式，待确认");
         if(!plus && !reasons.length)reasons.push("受限用途不等于完整订阅");
-        return {...probe,comparison:{...c,restricted:/反代/.test(t)?"proxy":"web",monthlyExclusive:false,
+        return {...probe,comparison:{...c,restricted:cpa||/反代/.test(t)?"proxy":"web",monthlyExclusive:false,
           status:reasons.length?"excluded":"eligible",reasons}};
       }
     }

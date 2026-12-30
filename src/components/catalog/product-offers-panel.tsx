@@ -298,7 +298,9 @@ export function ProductOffersPanel({
 
   return (
     <div className="flex flex-col gap-2">
-      <OfferHeading initialTrend={initialTrend} product={product} offers={remote ? (loading || loadError ? [] : remote.leaders) : filtered} totals={remote} demo={demo}>{children}</OfferHeading>
+      <OfferHeading scoped={!!(q.trim() || exclude.length || type!==ALL || shopPlatform!==ALL ||
+        warrantyOnly || kycOnly || hideSelfBuilt || minPrice || maxPrice || preferences.blocked.length)}
+        initialTrend={initialTrend} product={product} offers={remote ? (loading || loadError ? [] : remote.leaders) : filtered} totals={remote} demo={demo}>{children}</OfferHeading>
       <StickyPlatformFilter wide>
         <div
           data-slot="product-offer-filter"

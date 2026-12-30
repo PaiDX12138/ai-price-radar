@@ -131,7 +131,7 @@ export function repriceShelf(db,sink,sid,stores,policy,now=Date.now()){
   for(const rid of ids){
     const old=JSON.parse(read.get(rid));
     const next=nativePrice(old,stores,policy,now);
-    if(next.price===old.price && old.feeStatus===next.feeStatus &&
+    if(next.price===old.price && old.feeStatus===next.feeStatus && old.feePayer===next.feePayer &&
        JSON.stringify(old.buyerFee)===JSON.stringify(next.buyerFee))continue;
     const o=reclassifyOffer(next);
     delete o.classified;delete o.goodsKey;
@@ -189,7 +189,7 @@ export function publisher(db){
         sink.write(o,p?.rid,body);written++;
       }
       if(native && item.feePolicy && (item.targeted || !item.collectionComplete || old.length>fresh.length) &&
-        (prev?.bps!==policy.bps || prev?.estimate!==policy.estimate || prev?.until<=Date.now() ||
+        (prev?.payer!==policy.payer || prev?.conflict!==policy.conflict || prev?.bps!==policy.bps || prev?.estimate!==policy.estimate || prev?.until<=Date.now() ||
          JSON.stringify(prev?.quotes)!==JSON.stringify(policy.quotes))){
         written+=repriceShelf(db,sink,sid,fees.stores,policy);
       }

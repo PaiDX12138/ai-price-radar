@@ -18,16 +18,6 @@ type Key={rid:number;rank:number;price:number;seen:number;pin:number;score:numbe
 // drop at the earliest stock/visibility transition even without a publication.
 const windows = new WeakMap<object, Map<string,{ until:number; data:OfferWindow }>>();
 
-// The cards.warranty bit means long coverage, not the presence of any
-// warranty. Only inspect the already eligible, filtered non-long candidates.
-function noWarrantyId(db: Extract<ReturnType<typeof catalogIndex>, {market: unknown}>["market"], ids:number[]) {
-  if(!ids.length)return;
-  return db.prepare(`SELECT c.rid FROM cards c JOIN raw r USING(rid)
-    WHERE c.rid IN (SELECT value FROM json_each(?))
-    AND json_extract(r.body,'$.comparison.warranty.kind')='none'
-    ORDER BY c.price,c.seen DESC,c.rid LIMIT 1`).pluck().get(JSON.stringify(ids)) as number|undefined;
-}
-
 // Unfiltered browsing is the hot path. Page IDs, counts and band winners
 // stay in SQLite, not thousands of JS objects on every navigation or poll.
 function plainWindow(idx: Extract<ReturnType<typeof catalogIndex>, {market: unknown}>, slug:string,
@@ -51,7 +41,6 @@ function plainWindow(idx: Extract<ReturnType<typeof catalogIndex>, {market: unkn
       WHEN ${qualified} THEN 0 ELSE 1 END,price,seen DESC,rid LIMIT @limit OFFSET @offset`)
     .pluck().all({...params,limit:OFFERS_PAGE_SIZE,offset}) as number[];
   const winners=new Map<number,number>();
-  const nonLong:number[]=[];
   const top=db.prepare(`SELECT rid,warranty,monthly,restricted FROM cards WHERE slug=@slug AND hidden=0
     AND standard=1 AND stocked=1 AND pending=0 AND price>=@floor AND seen>@live AND seen<=@now
     AND sid IN (SELECT sid FROM sources WHERE failed=0) ORDER BY price,seen DESC,rid`);
@@ -59,10 +48,7 @@ function plainWindow(idx: Extract<ReturnType<typeof catalogIndex>, {market: unkn
     if(!winners.has(row.warranty))winners.set(row.warranty,row.rid);
     if(row.monthly&&!winners.has(2))winners.set(2,row.rid);
     if(slug==="chatgpt-plus"&&!row.restricted&&!winners.has(3))winners.set(3,row.rid);
-    if(!row.warranty)nonLong.push(row.rid);
   }
-  const none=noWarrantyId(db,nonLong);
-  if(none!=null)winners.set(4,none);
   const cache=new Map<number,OfferWithSource>();
   const read=(rid:number)=>{
     const hit=cache.get(rid);
@@ -99,7 +85,7 @@ export function offerWindow(p:Product,prefs:Preferences,f:Filter):OfferWindow|un
     const now=Date.now(),floor=marketFloor(p.slug,now);
     if(!text&&!platform&&!f.warrantyOnly&&!f.hideSelfBuilt&&!pins.size&&!blocked.size&&
         !f.order&&min===-Infinity&&max===Infinity) return plainWindow(idx,p.slug,f.page??1,now,floor);
-    const keys:Key[]=[],best=new Map<number,Key>(),nonLong:number[]=[];
+    const keys:Key[]=[],best=new Map<number,Key>();
     const compare=(a:Key,b:Key)=>a.price-b.price||b.seen-a.seen;
     const nominate=(i:number,k:Key)=>{const prior=best.get(i);if(!prior||compare(k,prior)<0)best.set(i,k)};
     let matched=0,available=0,live=0;
@@ -129,7 +115,6 @@ export function offerWindow(p:Product,prefs:Preferences,f:Filter):OfferWindow|un
         pin:+pins.has(r.oid),score:f.order==="favorite"?prefs.favoriteCounts[r.oid]??0:f.order==="block"?prefs.blockCounts[r.sid]??0:0};
       keys.push(key);
       if(priced){
-        if(!r.warranty)nonLong.push(r.rid);
         nominate(r.warranty,key);
         if(r.monthly)nominate(2,key);
         if(p.slug==="chatgpt-plus" && !r.restricted)nominate(3,key);
@@ -141,9 +126,7 @@ export function offerWindow(p:Product,prefs:Preferences,f:Filter):OfferWindow|un
       const o=idx.readRow(rid,now);
       return {...o,source:idx.sources.get(o.sourceId)!};
     };
-    const none=noWarrantyId(db,nonLong);
     const winners=new Set([...best.values()].map(row=>row.rid));
-    if(none!=null)winners.add(none);
     return {available,matched,live,total:keys.length,items:keys.slice(offset,offset+OFFERS_PAGE_SIZE).map(read),
       leaders:[...winners].map(rid=>read({rid}))};
   })();

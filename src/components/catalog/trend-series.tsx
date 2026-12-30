@@ -42,7 +42,7 @@ export function useTrendData(slug:string, enabled:boolean, mini=false, seeded=fa
       finally{busy=false}
     }
     if(!seeded||attempt)queueMicrotask(()=>{if(!controller.signal.aborted)void read()});
-    const timer=setInterval(read,300000);
+    const timer=setInterval(read,60000);
     document.addEventListener("visibilitychange",read);
     return ()=>{controller.abort();clearInterval(timer);document.removeEventListener("visibilitychange",read)};
   },[slug,attempt,enabled,mini,seeded]);

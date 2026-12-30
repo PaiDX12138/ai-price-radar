@@ -3,7 +3,8 @@ import {getMeta,meta,writer} from "./catalog-db.mjs";
 import {sanitizeShopDisplayName,looksLikeAgentCodeName} from "./sanitize-shop-name.mjs";
 
 export function setupGovernance(db){
-  db.exec(`CREATE TABLE IF NOT EXISTS shop_alias65(alias TEXT PRIMARY KEY, canonical TEXT NOT NULL);
+  db.exec(`CREATE TABLE IF NOT EXISTS shop_move66(alias TEXT PRIMARY KEY);
+    CREATE TABLE IF NOT EXISTS shop_alias65(alias TEXT PRIMARY KEY, canonical TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS shop_observation65(sid TEXT PRIMARY KEY, name TEXT, previous TEXT,
       successful TEXT, last_full TEXT, last_count INTEGER, empty_streak INTEGER DEFAULT 0,
       cause TEXT, probed TEXT)`);
@@ -61,11 +62,12 @@ export function trackShop(db,s,r,at){
         last_count=coalesce(@count,last_count),empty_streak=CASE WHEN @empty THEN empty_streak+1
           WHEN @count>0 OR @positive THEN 0 ELSE empty_streak END,cause=@cause`)
       .run({sid:s.id,name,previous:name&&row.name!==name?row.name:null,successful:good?at:null,full:full?at:null,
-        count,empty:+(count===0),positive:+(good&&(r.offers?.length??0)>0),cause});
+        count,empty:+(count===0||cause==="incomplete"),positive:+(good&&(r.offers?.length??0)>0),cause});
     if(name||no)db.prepare("UPDATE shops SET name=coalesce(?,name),shop_no=coalesce(?,shop_no) WHERE id=?").run(name,no,s.id);
     if(count===0 || cause==="incomplete"){
       const streak=db.prepare("SELECT empty_streak FROM shop_observation65 WHERE sid=?").pluck().get(s.id);
-      const mins=streak>=4?120:streak>=2?30:5;
+      // Repeated partial empty responses are not proof of removal.
+      const mins=streak>=6?240:streak>=4?120:streak>=2?30:5;
       db.prepare(`UPDATE shops SET next_collect_at=? WHERE id=? AND lease_owner IS NULL
         AND coalesce(cooldown_until,'')<=?`).run(new Date(Date.parse(at)+mins*60000).toISOString(),s.id,at);
     }
@@ -74,7 +76,7 @@ export function trackShop(db,s,r,at){
 
 // Archive colliding rows, retaining the most recent observation in the canonical
 // shelf. Never reuse a fee policy from a different shop or timestamp a quote now.
-function mergeShelf(db,alias,canonical){
+function mergeShelf(db,alias,canonical,retire){
   db.transaction(()=>{
     const read=db.prepare("SELECT body FROM sources WHERE sid=?").pluck();
     const from=read.get(alias),to=read.get(canonical);
@@ -95,6 +97,8 @@ function mergeShelf(db,alias,canonical){
       for(const r of page){
         last=r.rid;
         if(!r.oid.startsWith(alias+"-"))throw Error("Unsupported duplicate offer identity");
+        // A rotated link has its own authoritative successor inventory.
+        if(retire){archive.run(alias,r.oid,r.body);remove.run(r.rid);continue}
         const o=JSON.parse(r.body);
         o.id=canonical+r.oid.slice(alias.length);o.sourceId=canonical;
         const prev=find.get(canonical,o.id);
@@ -109,6 +113,7 @@ function mergeShelf(db,alias,canonical){
       }
     }
     db.prepare("DELETE FROM sources WHERE sid=?").run(alias);
+    db.prepare("DELETE FROM meta WHERE key=?").run("fee:"+alias);
     const redirects=getMeta(db,"aliases65")??{};
     for(const k of Object.keys(redirects))if(redirects[k]===alias)redirects[k]=canonical;
     redirects[alias]=canonical;
@@ -118,9 +123,41 @@ function mergeShelf(db,alias,canonical){
   }).immediate();
 }
 
+// Only recover an explicitly dead public link with a unique, independently
+// verified successor. No fuzzy match, product title matching or name-only joins.
+function rotations(shops,market,groups,now,at){
+  const candidates=new Map();
+  const observation=shops.prepare("SELECT last_full,last_count,cause FROM shop_observation65 WHERE sid=?");
+  for(const group of groups.values())for(const r of group){
+    if(r.platform!=="liandong"||r.collector_kind!=="shopApi"||!r.shop_token||
+       r.shop_url!=="https://wzyp.cn/shop/"+r.shop_token||!observedName(r.name))continue;
+    if(!candidates.has(r.name))candidates.set(r.name,[]);
+    candidates.get(r.name).push(r);
+  }
+  const current=market.prepare("SELECT oid,json_extract(body,'$.url') url FROM cards JOIN raw USING(rid) WHERE sid=? AND hidden=0 AND seen BETWEEN ? AND ? LIMIT 201");
+  const previous=market.prepare("SELECT json_extract(body,'$.url') FROM cards JOIN raw USING(rid) WHERE sid=? AND oid=?").pluck();
+  const moves=[];
+  for(const pair of candidates.values()){
+    if(pair.length!==2||pair.some(r=>r.lease_owner||r.cooldown_until>at||groups.get(identity(r))?.length!==1))continue;
+    const old=pair.find(r=>r.last_collect_ok===0 && r.fail_count>=2 && /店铺链接不存在/.test(r.last_error));
+    const live=pair.find(r=>r.status==="active"&&r.last_collect_ok===1&&!r.fail_count);
+    if(!old||!live||old.shop_token===live.shop_token)continue;
+    const obs=observation.get(live.id);
+    if(!obs||obs.cause||!(Date.parse(obs.last_full)>=now-3600000)||obs.last_full>at||obs.last_count<3||obs.last_count>200)continue;
+    const items=current.all(live.id,now-3600000,now);
+    if(items.length!==obs.last_count||new Set(items.map(x=>x.url)).size!==items.length)continue;
+    if(items.every(({oid,url})=>{
+      const key=oid.slice(live.id.length+1);
+      return oid===live.id+"-"+key && /^[\w-]{3,100}$/.test(key) &&
+        url==="https://wzyp.cn/item/"+key && previous.get(old.id,old.id+"-"+key)===url;
+    }))moves.push([live,old]);
+  }
+  return moves;
+}
+
 export function reconcileRegistry(shops,market,now=Date.now()){
   setupGovernance(shops);
-  const groups=new Map(),stats={merged:0,queued:0,conflicts:0};
+  const groups=new Map(),stats={merged:0,rotations:0,queued:0,conflicts:0};
   const at=new Date(now).toISOString();
   const rows=shops.prepare("SELECT * FROM shops WHERE enabled=1 AND status NOT IN ('disabled','unsupported') ORDER BY listed_at,id").all();
   const ids=new Map(rows.map(r=>[r.id,r]));
@@ -130,17 +167,19 @@ export function reconcileRegistry(shops,market,now=Date.now()){
     if(!groups.has(key))groups.set(key,[]);
     groups.get(key).push(row);
   }
+  for(const pair of rotations(shops,market,groups,now,at))groups.set("move:"+pair[1].id,pair);
   // Persist the intent first. A crash between databases is repaired on
   // restart before taking new leases. Operator-disabled rows are never revived.
   shops.transaction(()=>{
     for(const [key,group] of groups){
       if(group.length<2||group.some(r=>r.lease_until>at))continue;
-      const main=group.find(r=>r.id==="16688-"+key.slice(6).toLowerCase())??group[0];
+      const main=key.startsWith("move:")?group[0]:group.find(r=>r.id==="16688-"+key.slice(6).toLowerCase())??group[0];
       for(const row of group){
         if(row.id===main.id)continue;
         if(market.prepare("SELECT 1 FROM cards WHERE sid=? AND substr(oid,1,?)<>? LIMIT 1").get(row.id,row.id.length+1,row.id+"-")){
           stats.conflicts++;continue;
         }
+        if(key.startsWith("move:"))shops.prepare("INSERT OR IGNORE INTO shop_move66 VALUES(?)").run(row.id);
         shops.prepare("UPDATE shop_alias65 SET canonical=? WHERE canonical=?").run(main.id,row.id);
         shops.prepare("INSERT OR REPLACE INTO shop_alias65 VALUES(?,?)").run(row.id,main.id);
         shops.prepare("UPDATE shops SET enabled=0,status='disabled',disabled_reason='merged65',lease_owner=NULL,lease_until=NULL WHERE id=?").run(row.id);
@@ -152,19 +191,22 @@ export function reconcileRegistry(shops,market,now=Date.now()){
   const registered=getMeta(market,"aliases65")??{};
   for(const {alias,canonical} of shops.prepare("SELECT * FROM shop_alias65").all()){
     if(registered[alias]===canonical&&!market.prepare("SELECT 1 FROM sources WHERE sid=?").get(alias))continue;
-    mergeShelf(market,alias,canonical);stats.merged++;
+    const moved=shops.prepare("SELECT 1 FROM shop_move66 WHERE alias=?").get(alias);
+    mergeShelf(market,alias,canonical,!!moved);stats.merged++;
+    if(moved)stats.rotations++;
   }
   // One bounded recovery wave. Never cancel a lease, host cooldown or
   // operator decision; do not turn permanent failures into a busy loop.
   const visible=new Set(market.prepare("SELECT DISTINCT sid FROM cards WHERE hidden=0 AND seen>=?").pluck().all(now-86400000));
   const update=shops.prepare(`UPDATE shops SET next_collect_at=? WHERE id=? AND enabled=1 AND status='active'
     AND lease_owner IS NULL AND coalesce(cooldown_until,'')<=? AND coalesce(next_collect_at,'')>? AND fail_count=0`);
+  const retryOrder=[...ids.values()].sort((a,b)=>(Date.parse(a.last_collect_at)||0)-(Date.parse(b.last_collect_at)||0));
   shops.transaction(()=>{
-    for(const row of ids.values()){
+    for(const row of retryOrder){
       if(stats.queued>=20)break;
-      if(visible.has(row.id)||row.status!=="active"||row.last_collect_ok===0||Date.parse(row.last_collect_at)>now-1800000)continue;
-      const last=shops.prepare("SELECT probed,empty_streak FROM shop_observation65 WHERE sid=?").get(row.id);
-      if(last?.empty_streak>=2||Date.parse(last?.probed)>now-21600000)continue;
+      if(visible.has(row.id)||row.status!=="active"||row.last_collect_ok===0||Date.parse(row.last_collect_at)>now-900000)continue;
+      const last=shops.prepare("SELECT probed,empty_streak,cause FROM shop_observation65 WHERE sid=?").get(row.id);
+      if(last?.cause==="restricted"||last?.empty_streak>=2||Date.parse(last?.probed)>now-21600000)continue;
       const due=new Date(now+stats.queued*12000).toISOString();
       if(update.run(due,row.id,at,due).changes){
         shops.prepare("INSERT INTO shop_observation65(sid,probed) VALUES(?,?) ON CONFLICT(sid) DO UPDATE SET probed=excluded.probed").run(row.id,at);

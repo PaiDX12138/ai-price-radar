@@ -7,7 +7,8 @@ import type { Data as TrendData } from "./trend-series";
 import { canSetPrice, cheapest, hasStock, isOfferLive } from "@/lib/catalog/format";
 import type { Product, OfferWithSource } from "@/lib/catalog/types";
 
-export function OfferHeading({ product, offers, children, demo, totals, initialTrend }: {
+export function OfferHeading({ product, offers, children, demo, totals, scoped, initialTrend }: {
+  scoped?: boolean;
   initialTrend?: TrendData;
   product: Product;
   offers: OfferWithSource[];
@@ -18,7 +19,7 @@ export function OfferHeading({ product, offers, children, demo, totals, initialT
   const platformLabel = PLATFORM_LABEL[product.platform] ?? product.platform;
   const live = offers.filter(o => hasStock(o) && (demo || (isOfferLive(o) && o.source.collectStatus !== "failed")));
   const priced = live.filter(o => canSetPrice(o, product.slug, o.source, demo));
-  const none = cheapest(priced.filter(o => o.comparison?.warranty.kind === "none"));
+  const lowest = cheapest(priced);
   const long = cheapest(priced.filter(o => o.warranty));
   return (
     <div className="flex flex-col gap-3 rounded-xl border border-border/80 bg-card px-3 py-2.5 xl:flex-row xl:items-center sm:gap-4 sm:px-3.5">
@@ -57,7 +58,7 @@ export function OfferHeading({ product, offers, children, demo, totals, initialT
 
       <div className="grid min-w-0 max-w-full grid-cols-1 items-center gap-1.5 min-[36rem]:has-[a]:grid-cols-[1.2fr_1fr] md:flex md:w-fit md:flex-wrap md:gap-2 xl:shrink-0"
         aria-label="价格对比">
-        <PriceTrendButton product={product} initial={initialTrend} noWarranty={none?.price} longWarranty={long?.price} />
+        <PriceTrendButton product={product} initial={initialTrend} scoped={scoped} currentLow={lowest?.price} longWarranty={long?.price} />
         {children}
       </div>
     </div>

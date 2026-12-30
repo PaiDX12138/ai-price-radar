@@ -151,3 +151,47 @@ export function explicitUnit(title, slug) {
   if(/^github(?:账号|账户|成品号)/.test(t)&&/注册专用|可注册|用于注册/.test(t)&&!/代注册|copilot/.test(t))return "github-account";
   return null;
 }
+
+// V6.6: the deliverable wins over a possible upgrade or a supported service.
+// A missing exact unit belongs in the platform's unpriced group, never the
+// monthly ladder. A short warranty is NOT a short subscription.
+export function deliveryConflict(slug, title) {
+  const raw=String(title).normalize("NFKC").toLowerCase();
+  const t=raw.replace(/[\s\p{P}\p{S}\u200b-\u200f\ufeff]/gu,"")
+    .replace(/[帳帐]/g,"账").replace(/接[马馬]/g,"接码");
+  const main=t.slice(0,36);
+  if(/^chatgpt-/.test(slug) && /g[\W_]+ok/i.test(raw) && /gokplus/.test(t) &&
+      /三合一|grok|xai/.test(t) && !/chatgpt|openai|codex/.test(t))
+    return ["grok-bundle","三合一套餐，非 GPT Plus"];
+  if(slug==="chatgpt-team"){
+    if(/(?:codex|openai|chatgpt|gpt|g)(?:free|普号|白号)/.test(main) &&
+       /(?:可开通?|可以开通?|可升级至?|支持升级)(?:\d+x)?team/.test(t) &&
+       !/已开通|含席位|已升级|含team|赠送team/.test(t))
+      return ["chatgpt-free-account","仅有升级资格，交付普通账号"];
+    if(/母号|母账号|主账号|管理者账号/.test(t)&&/代充|开通|充值/.test(t)&&
+      !/非母号|不是母号|子席位|单席位|车位|邀请进组/.test(t))
+      return ["chatgpt-unspecified","团队母号充值，非单席位"];
+    if(/json/.test(t)&&/反代|sub2|仅发json|只发json|json格式|json直发/.test(t)&&
+       !/非反代|不限反代|不支持反代|拒绝反代|不发json|不含json|可直登|网页可用|可登录|账密|邮箱密码|邀请链接|可选json|附送json|附带json|赠送json/.test(t))
+      return /反代|sub2|仅发json|只发json/.test(t)
+        ? ["chatgpt-mirror","文件交付，非网页席位"]
+        : ["chatgpt-unspecified","只有 JSON 格式说明，未确认席位"];
+  }
+  if(/谷歌|google|gmail|gemini|反重力/.test(t) &&
+     /秒解谷歌(?:全系)?扫码|全系扫码(?:二验|处理)|(?:二验|三验)扫码处理|扫码(?:解锁|处理)服务/.test(main) &&
+     !/成品号|已解锁|无需扫码|不含扫码|已通过扫码|非扫码|教程|附赠|赠送|会员账号/.test(t))
+    return ["gemini-service","交付扫码辅助，非订阅"];
+  if(/^sms-/.test(slug)&&!/手机接码|短信接码|手机号接码|带手机号|手机短信|sim卡|电话卡|手机收码/.test(t)){
+    if(/短效临时收码邮箱|临时(?:收信|接码|收码)邮箱|邮箱与收件|收码邮箱.{0,8}(?:分钟|小时|半小时)/.test(t)&&
+      !/赠送邮箱|自带邮箱|成品号|非临时/.test(t))return ["email-code","邮箱收信，非手机短信"];
+    if(/^(?:g|gpt|chatgpt|openai|codex)free/.test(t)&&/邮箱.{0,5}密码.{0,4}2fa/.test(t)&&
+      /未过手机验证|未接码|未绑手机/.test(t))return ["chatgpt-free-account","账密交付，未验证并不表示出售短信"];
+  }
+  if(/^(?:cursor|claude|grok|gemini|chatgpt)-(?:pro|plus|super|ultra|max|premium|month|go)(?:-[\w-]+)?-account$/.test(slug)){
+    const term=raw.replace(/(?:质保|首保|售后|包换|补换|保修|保)\s*(?:期|订阅)?\s*[:：]?\s*\d+\s*(?:天|日|小时|h)/g,"");
+    const short=/(?:^|pro|会员|仅剩|剩余|时长|有效期|期限|速刷号|订阅|体验|短租|周卡|成品号)[\s(：:]*([1-9]|1\d|2[0-7])(?:\s*[-~至]\s*(?:[1-9]|1\d|2[0-7]))?\s*天(?:会员|成品号|体验|短租|订阅|[)\s]|$)/.test(term);
+    if(short && !/整月|足月|包月|月卡|一个月|1个月|30天|首登后|补齐|并非短期/.test(t))
+      return [slug.split("-")[0]+"-unspecified","短期交付，非月度成品"];
+  }
+  return null;
+}
