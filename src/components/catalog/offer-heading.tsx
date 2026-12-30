@@ -2,6 +2,7 @@
 
 import { useTransition, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
+import { cn } from "@/lib/utils";
 import { Badge } from "@/components/ui/badge";
 import { PLATFORM_LABEL } from "@/components/catalog/platform-logo";
 import { Picker } from "./catalog-picker";
@@ -66,7 +67,7 @@ export function OfferHeading({ product, sections, offers, children, demo, totals
   initialTrend?: TrendData;
   product: Product;
   offers: OfferWithSource[];
-  totals?: { live: number; total: number };
+  totals?: { live: number; total: number; referenceRange?: { low: number; high: number } };
   children: ReactNode;
   demo: boolean;
 }) {
@@ -74,9 +75,21 @@ export function OfferHeading({ product, sections, offers, children, demo, totals
   const priced = live.filter(o => canSetPrice(o, product.slug, o.source, demo));
   const lowest = cheapest(priced);
   const long = cheapest(priced.filter(o => o.warranty));
+  // SQLite supplies a range across all pages; the local path has all matches.
+  let low = Infinity, high = 0;
+  if (!totals && product.priceUnit === "仅展示") {
+    for (const { price } of live) {
+      if (!Number.isFinite(price) || price <= 0) continue;
+      low = Math.min(low, price);
+      high = Math.max(high, price);
+    }
+  }
+  const range = totals?.referenceRange ?? (high > 0 ? { low, high } : undefined);
   return (
     <div aria-busy={loading} className="@container rounded-xl border border-border/80 bg-card px-3 py-3 sm:px-4">
-      <div className="flex min-w-0 flex-col gap-2 @min-[74rem]:flex-row @min-[74rem]:items-center">
+      <div className={cn("min-w-0 gap-2", children
+        ? "flex flex-col @min-[74rem]:flex-row @min-[74rem]:items-center"
+        : "grid grid-cols-1 @min-[44rem]:grid-cols-[minmax(0,1fr)_clamp(19rem,30%,25rem)]")}>
         <ProductPath product={product} sections={sections}>
           <span aria-busy={loading} className="col-start-2 row-start-2 ml-1 flex items-center gap-1 whitespace-nowrap text-[11px] text-muted-foreground tabular-nums motion-safe:transition-opacity aria-busy:opacity-40 @min-[29rem]/identity:row-span-2 @min-[29rem]/identity:row-start-1 @min-[29rem]/identity:ml-3 @min-[29rem]/identity:grid @min-[29rem]/identity:grid-cols-[auto_auto] @min-[29rem]/identity:gap-x-2 @min-[29rem]/identity:gap-y-0.5 @min-[29rem]/identity:border-l @min-[29rem]/identity:pl-3">
             有货 <strong className="text-right font-mono text-[13px] font-semibold text-[var(--apr-price)]">{totals?.live ?? live.length}</strong>
@@ -84,9 +97,11 @@ export function OfferHeading({ product, sections, offers, children, demo, totals
             渠道 <span className="text-right font-mono text-[13px] font-medium text-foreground">{totals?.total ?? offers.length}</span>
           </span>
         </ProductPath>
-        <div className="grid min-w-0 max-w-full grid-cols-1 items-center gap-1.5 min-[36rem]:has-[a]:grid-cols-[1.2fr_1fr] md:flex md:w-fit md:flex-wrap md:gap-2 @min-[74rem]:shrink-0"
+        <div className={cn("grid min-w-0 max-w-full grid-cols-1 items-center gap-1.5", children
+          ? "min-[36rem]:grid-cols-[1.2fr_1fr] md:flex md:w-fit md:flex-wrap md:gap-2 @min-[74rem]:shrink-0"
+          : "[&>button]:w-full")}
           aria-label="价格对比">
-          <PriceTrendButton loading={loading} product={product} initial={initialTrend} scoped={scoped} currentLow={lowest?.price} longWarranty={long?.price} />
+          <PriceTrendButton range={range} loading={loading} product={product} initial={initialTrend} scoped={scoped} currentLow={lowest?.price} longWarranty={long?.price} />
           {children}
         </div>
       </div>

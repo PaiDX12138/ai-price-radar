@@ -7,7 +7,7 @@ import {resolveSourcePlatform} from "@/components/catalog/source-platform-logo";
 import {OFFERS_PAGE_SIZE} from "./pagination";
 import type {Preferences,Mark} from "./preferences";
 import type {Product,OfferWithSource} from "./types";
-export type OfferWindow={items:OfferWithSource[];leaders:OfferWithSource[];total:number;live:number;matched:number;available:number};
+export type OfferWindow={referenceRange?:{low:number;high:number};items:OfferWithSource[];leaders:OfferWithSource[];total:number;live:number;matched:number;available:number};
 type Filter={page?:number;type?:string;shopPlatform?:string;warrantyOnly?:boolean;kycOnly?:boolean;
   hideSelfBuilt?:boolean;minPrice?:string;maxPrice?:string;q?:string;exclude?:string[];order?:Mark|null};
 type Row={rid:number;oid:string;sid:string;title:string;tags:string;price:number;seen:number;warranty:number;
@@ -20,8 +20,9 @@ const windows = new WeakMap<object, Map<string,{ until:number; data:OfferWindow 
 
 // Unfiltered browsing is the hot path. Page IDs, counts and band winners
 // stay in SQLite, not thousands of JS objects on every navigation or poll.
-function plainWindow(idx: Extract<ReturnType<typeof catalogIndex>, {market: unknown}>, slug:string,
+function plainWindow(idx: Extract<ReturnType<typeof catalogIndex>, {market: unknown}>, product:Product,
   page:number, now:number, floor:number) {
+  const {slug}=product;
   const db=idx.market;
   const pages=windows.get(idx.sources);
   const cached=pages?.get(slug);
@@ -32,9 +33,14 @@ function plainWindow(idx: Extract<ReturnType<typeof catalogIndex>, {market: unkn
   const unknown="(pending=1 OR sid IN (SELECT sid FROM sources WHERE failed=1))";
   const active=`(NOT ${unknown} AND seen>@live AND seen<=@now AND stocked=1 AND status!='out_of_stock')`;
   const qualified=`(${active} AND standard=1 AND stocked=1 AND price>=@floor)`;
-  const totals=db.prepare(`SELECT count(*) n,count(*) FILTER(WHERE ${active}) live,
+  // Display-only products have no comparable winners. Compute the range over
+  // the same live rows as the count, before LIMIT, without another query.
+  const rangeFields=product.priceUnit==="仅展示" ? `
+    min(price) FILTER(WHERE ${active} AND standard=0 AND price>0) low,
+    max(price) FILTER(WHERE ${active} AND standard=0 AND price>0) high,` : "";
+  const totals=db.prepare(`SELECT count(*) n,count(*) FILTER(WHERE ${active}) live,${rangeFields}
     min(CASE WHEN seen>@now THEN seen WHEN seen>@live THEN seen+@valid ELSE seen+@visible+1 END) expiry ${from}`)
-    .get({...params,valid:OFFER_PRICE_MAX_AGE_MS,visible:OFFER_VISIBLE_MS}) as {n:number;live:number;expiry:number|null};
+    .get({...params,valid:OFFER_PRICE_MAX_AGE_MS,visible:OFFER_VISIBLE_MS}) as {n:number;live:number;low?:number|null;high?:number|null;expiry:number|null};
   const offset=(Math.max(1,Math.min(page,Math.ceil(totals.n/OFFERS_PAGE_SIZE)))-1)*OFFERS_PAGE_SIZE;
   const ids=db.prepare(`SELECT rid ${from}
     ORDER BY CASE WHEN ${unknown} THEN 3 WHEN status='out_of_stock' THEN 2
@@ -59,6 +65,7 @@ function plainWindow(idx: Extract<ReturnType<typeof catalogIndex>, {market: unkn
     return value;
   };
   const data={available:totals.n, matched:totals.n, total:totals.n, live:totals.live,
+    referenceRange:totals.low!=null && totals.high!=null ? {low:totals.low,high:totals.high} : undefined,
     items:ids.map(read),leaders:[...new Set(winners.values())].map(read)};
   if(page===1){
     const entries=pages??new Map();
@@ -84,11 +91,12 @@ export function offerWindow(p:Product,prefs:Preferences,f:Filter):OfferWindow|un
   return db.transaction(()=>{
     const now=Date.now(),floor=marketFloor(p.slug,now);
     if(!text&&!platform&&!f.warrantyOnly&&!f.hideSelfBuilt&&!pins.size&&!blocked.size&&
-        !f.order&&min===-Infinity&&max===Infinity) return plainWindow(idx,p.slug,f.page??1,now,floor);
+        !f.order&&min===-Infinity&&max===Infinity) return plainWindow(idx,p,f.page??1,now,floor);
     const keys:Key[]=[],best=new Map<number,Key>();
     const compare=(a:Key,b:Key)=>a.price-b.price||b.seen-a.seen;
     const nominate=(i:number,k:Key)=>{const prior=best.get(i);if(!prior||compare(k,prior)<0)best.set(i,k)};
     let matched=0,available=0,live=0;
+    let low=Infinity,high=0;
     const fields=text?",title,tags":"";
     const sql=db.prepare(`SELECT rid,oid,sid,price,seen,warranty,standard,stocked,pending,status,monthly,restricted`+fields+
       " FROM cards WHERE hidden=0 AND slug=? AND seen>=? ORDER BY rid");
@@ -109,7 +117,13 @@ export function offerWindow(p:Product,prefs:Preferences,f:Filter):OfferWindow|un
       if(blocked.has(r.sid))continue;
       const unknown=source.collectStatus==="failed"||!!r.pending;
       const inStock=!!r.stocked&&!unknown&&r.seen<=now&&now-r.seen<OFFER_PRICE_MAX_AGE_MS&&r.status!=="out_of_stock";
-      if(inStock)live++;
+      if(inStock){
+        live++;
+        if(p.priceUnit==="仅展示"&&!r.standard&&r.price>0&&Number.isFinite(r.price)){
+          low=Math.min(low,r.price);
+          high=Math.max(high,r.price);
+        }
+      }
       const priced=inStock&&r.standard&&r.stocked&&r.price>=floor;
       const key={rid:r.rid,price:r.price,seen:r.seen,rank:unknown?3:r.status==="out_of_stock"?2:priced?0:1,
         pin:+pins.has(r.oid),score:f.order==="favorite"?prefs.favoriteCounts[r.oid]??0:f.order==="block"?prefs.blockCounts[r.sid]??0:0};
@@ -128,6 +142,7 @@ export function offerWindow(p:Product,prefs:Preferences,f:Filter):OfferWindow|un
     };
     const winners=new Set([...best.values()].map(row=>row.rid));
     return {available,matched,live,total:keys.length,items:keys.slice(offset,offset+OFFERS_PAGE_SIZE).map(read),
+      referenceRange:high>0 ? {low,high} : undefined,
       leaders:[...winners].map(rid=>read({rid}))};
   })();
 }
