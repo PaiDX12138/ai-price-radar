@@ -126,7 +126,7 @@ function RelatedCards({group,slug,dates,rows,onSelect,selected}:{
   return (
     <div ref={list} role="group" aria-label={group.label+"二级分类"}
       className={cn("grid min-w-0 grid-cols-2 auto-rows-[3.625rem] gap-2 overflow-y-auto overscroll-contain sm:auto-rows-fr sm:overflow-visible",
-        count<=2&&"max-sm:grid-cols-1",count===1?"grid-cols-1":count===3?"sm:grid-cols-3":count>=4&&"sm:grid-cols-4",
+        count<=2&&"max-sm:grid-cols-1",count===1?"grid-cols-1 auto-rows-fr":count===3?"sm:grid-cols-3":count>=4&&"sm:grid-cols-4",
         count>4&&"sm:gap-y-1.5")}>
       {group.items.map(item=>{
         const active=item.slug===slug;
@@ -136,23 +136,27 @@ function RelatedCards({group,slug,dates,rows,onSelect,selected}:{
         const hint=latest?latest.day+" · "+bands[band]+" "+money(latest.low):"暂无记录";
         return (
           <Button key={item.slug} variant="outline" aria-pressed={active} aria-label={item.name}
-            data-tooltip={item.name+" · "+hint}
+            data-tooltip-anchor="element" data-tooltip={item.name+" · "+hint}
             onClick={()=>{if(!active)onSelect(item)}}
-            className={cn("h-full min-h-0 min-w-0 cursor-pointer flex-col items-stretch gap-1 rounded-lg border px-2 py-2 text-left font-normal shadow-none transition-colors sm:px-2.5",
-              count>4?"sm:gap-0 sm:py-0.5":"sm:gap-2 sm:px-3",
+            className={cn("grid h-full min-h-0 min-w-0 cursor-pointer grid-cols-1 grid-rows-[0.875rem_1rem_minmax(0,1fr)] items-center justify-items-stretch gap-0 rounded-lg border px-2 py-1 text-left font-normal shadow-none transition-colors sm:px-2.5",
+              count<=2 ? cn("grid-rows-2 gap-x-2 sm:gap-x-4 sm:px-4 sm:py-4",latest&&"grid-cols-[minmax(0,1fr)_minmax(0,1.25fr)]") :
+              count<=4 ? "sm:grid-rows-[1.125rem_1.5rem_minmax(0,1fr)] sm:px-3 sm:pt-2 sm:pb-1.5" :
+                "sm:grid-cols-[auto_minmax(0,1fr)] sm:grid-rows-[1rem_1.25rem] sm:gap-x-2 sm:py-0.5",
               active?"border-[var(--apr-ink)]/40 bg-[var(--apr-ink-soft)] text-[var(--apr-ink)] hover:bg-[var(--apr-ink-soft)] hover:text-[var(--apr-ink)]":
                 "border-border/80 bg-card hover:border-[var(--apr-ink)]/30 hover:bg-[var(--apr-ink-soft)]/60")}>
-            <span className="flex min-w-0 items-center justify-between gap-1 text-[11px] font-medium sm:text-xs">
+            <span className={cn("flex min-w-0 items-center justify-between gap-1 text-[11px] leading-none font-medium sm:text-xs",count>4&&"sm:col-span-full")}>
               <span className="truncate">{label}</span>{active&&<Check className="size-3 shrink-0" aria-hidden/>}
             </span>
-            {latest?<span className={cn("flex min-h-5 min-w-0 items-center justify-between gap-1.5",count<=4&&"sm:min-h-7")}>
-              <span className={cn("shrink-0 font-mono text-[13px] font-semibold tracking-tight tabular-nums",count<=4&&"sm:text-base")}>
+            {latest ? <>
+              <span className={cn("min-w-0 font-mono text-[13px] leading-none font-semibold tracking-tight tabular-nums",count<=4&&"sm:text-base")}>
                 {money(latest.low)}
               </span>
-              <span className={cn("block h-5 min-w-0 max-w-28 flex-1 [&_svg]:!size-full",count<=4&&"sm:h-7",active?"text-[var(--apr-ink)]":"text-muted-foreground/80")}>
+              <span className={cn("block h-full min-h-0 w-full min-w-0 [&_svg]:!size-full",
+                count<=2&&"col-start-2 row-span-2 row-start-1",
+                active?"text-[var(--apr-ink)]":"text-muted-foreground/85")}>
                 <Spark points={points}/>
               </span>
-            </span>:<span className={cn("flex min-h-5 items-center text-[11px] text-muted-foreground",count<=4&&"sm:min-h-7")}>暂无记录</span>}
+            </> : <span className={cn("self-center text-[11px] text-muted-foreground",count>2&&"row-span-2",count>4&&"sm:col-span-full sm:row-span-1")}>暂无记录</span>}
           </Button>
         );
       })}

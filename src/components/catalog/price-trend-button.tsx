@@ -27,28 +27,25 @@ export function PriceTrendButton({ product, compact = false, initial, scoped, lo
   const state=useTrendData(slug,!compact,true,!!initial);
   const history=state.data??initial;
   const points=history?.dates.slice(-7).map(day=>history?.rows.find(r=>r.slug===slug&&r.band===(displayOnly?"reference":"all")&&r.day===day))??[];
-  const last=points.filter(p=>p!=null).at(-1);
+  const last=points.findLast(p=>p!=null);
   const hint=compact?"价格走势":last?"全站 "+last.day+(displayOnly?" 在售参考 · ":" 采样最低价 · ")+money(last.low):
     displayOnly?"不同规格，不统一比价":state.error?"价格走势加载失败":"近七天暂无可比记录";
   return (
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogTrigger render={
         <Button type="button" variant="ghost" size={compact ? "icon-sm" : "sm"}
+          data-tooltip-anchor={compact ? undefined : "element"}
           aria-label={name + "价格走势"} data-tooltip={compact?hint:hint+" · 点击查看走势"}
           className={compact
             ? "absolute right-12 top-3 z-10 size-7 cursor-pointer rounded-lg text-muted-foreground hover:bg-[var(--apr-ink-soft)] hover:text-[var(--apr-ink)]"
-            : "group/trend h-[3.75rem] min-w-0 w-full cursor-pointer gap-2 sm:gap-3 rounded-md border border-[var(--apr-ink)]/20 bg-[var(--apr-ink-soft)] px-2.5 py-1.5 sm:px-3 text-[var(--apr-ink)] transition-[background-color,border-color,box-shadow,transform] duration-200 hover:border-[var(--apr-ink)]/50 hover:bg-[var(--apr-ink)]/10 hover:text-[var(--apr-ink)] hover:shadow-sm motion-safe:hover:-translate-y-0.5 motion-safe:active:translate-y-0 md:shrink-0" + (displayOnly ? " md:w-[19rem]" : " md:w-auto")}>
+            : "group/trend h-[3.75rem] min-w-0 w-full cursor-pointer gap-2 sm:gap-3 rounded-md border border-[var(--apr-ink)]/20 bg-[var(--apr-ink-soft)] px-2.5 py-1.5 sm:px-3 text-[var(--apr-ink)] transition-[background-color,border-color,box-shadow] duration-200 hover:border-[var(--apr-ink)]/50 hover:bg-[var(--apr-ink)]/10 hover:text-[var(--apr-ink)] hover:shadow-sm md:shrink-0" + (displayOnly ? " md:w-[19rem]" : " md:w-auto")}>
           {compact ? <ChartSpline className="size-4" aria-hidden /> : <>
             <span className={"flex min-w-0 max-w-40 flex-col items-stretch justify-center gap-0.5 " +
-              (displayOnly ? "w-[38%] shrink-0" : "flex-1 md:w-[6.25rem] md:flex-none")}>
+              (displayOnly ? "w-[38%] shrink-0" : "flex-1 md:w-[6.25rem] md:flex-auto")}>
               {last ? <>
-                <span className="h-6 w-full [&_svg]:!size-full"><Spark points={points}/></span>
-                <span className="flex items-baseline justify-end gap-1 text-xs leading-4 tabular-nums">
-                  {scoped ? <span className="text-muted-foreground">全站走势</span> : <>
-                    <span className="text-[10px] font-normal text-muted-foreground">{last.day===history?.dates.at(-1)?"今日":last.day.slice(5).replace("-","/")}</span>
-                    <span className="font-mono font-semibold">{money(last.low)}</span>
-                  </>}
-                </span>
+                <span className="h-7 w-full [&_svg]:!size-full"><Spark points={points}/></span>
+                <AutoFitPrice text={money(last.low)} maxPx={13} tooltip={hint+" · 点击查看走势"}
+                  className="pointer-events-none text-right font-mono leading-4 font-semibold tabular-nums" />
               </> : <ChartSpline className="mx-auto size-5" aria-hidden />}
             </span>
             {displayOnly ? (
@@ -57,7 +54,7 @@ export function PriceTrendButton({ product, compact = false, initial, scoped, lo
                   {loading ? "查询中" : scoped ? "筛选报价" : "在售报价"}
                 </span>
                 {rangePrice ? (
-                  <AutoFitPrice text={rangePrice} className="font-mono font-semibold tracking-tight text-[var(--apr-price)] tabular-nums" />
+                  <AutoFitPrice text={rangePrice} className="pointer-events-none font-mono font-semibold tracking-tight text-[var(--apr-price)] tabular-nums" />
                 ) : <span className="text-xs font-normal text-muted-foreground">暂无报价</span>}
               </span>
             ) : <span aria-busy={loading} className="grid shrink-0 motion-safe:transition-opacity aria-busy:opacity-40 grid-cols-[auto_auto] items-center gap-x-3 gap-y-1 border-l border-[var(--apr-ink)]/20 pl-3 text-left text-[11px] font-normal leading-5 text-muted-foreground">

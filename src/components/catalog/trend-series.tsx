@@ -107,11 +107,14 @@ export function trendScale(points:Point[]) {
 
 export function Spark({points}:{points:Point[]}) {
   const id=useId();
-  const values=points.flatMap(p=>p?[p.low]:[]);
-  const ref=useReveal<SVGSVGElement>(String(points.length)+":"+values.join(","));
-  if(!values.length)return null;
+  const ref=useReveal<SVGSVGElement>(points.map(p=>p?.low).join(","));
+  const first=points.findIndex(p=>p!=null);
+  if(first<0)return null;
+  // Expand just the sampled time span. Keep missing days inside it as gaps,
+  // and use the main chart's full price domain, including the hidden means.
+  const last=points.findLastIndex(p=>p!=null);
   const scale=trendScale(points);
-  const x=(i:number)=>4+92*scale.x(i);
+  const x=(i:number)=>first===last ? 50 : 4+92*(i-first)/(last-first);
   const ys=points.map(p=>p?3+18*scale.y(p.low):undefined);
   const path=curve(ys,x,21);
   return <svg ref={ref} viewBox="0 0 100 24" preserveAspectRatio="none" className="block h-full w-full" aria-hidden>
