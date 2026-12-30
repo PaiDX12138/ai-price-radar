@@ -277,7 +277,7 @@ export function comparisonFor(slug, f, audited = false) {
   if (unit === "10亿额度成品" && (!account || !/(?<!\d)10亿(?:token|额度|(?= |$))/.test(t) || !/muse/.test(t) || /邀请码|邀请链接|领取|免费拿/.test(t))) reasons.push("非指定额度成品");
   if (slug === "gmail-account" && /edu|教育|校友|学校|workspace/.test(t)) reasons.push("非个人邮箱");
   if (unit === "单个邮箱" && (!/邮箱|mail|outlook|hotmail|icloud|谷歌号/.test(t) || /临时|转发|别名|隐私|接[码马]|接信|租用|秒邮|分钟邮|取件|自定义域|转寄|api|github|专用|free|带注册|自助平台|自动注册/.test(t))) reasons.push("非标准邮箱");
-  if (unit === "单个账号" && (!/账号|帐号|成品号|直登|苹果id|appleid/.test(t) || /已购|会员|协议号|接码/.test(t))) reasons.push("非标准账号");
+  if (unit === "单个账号" && (!/账号|帐号|成品号|直登|苹果id|appleid|idicloud密保号|icloud密保号|飞机号|telegram号/.test(t) || /已购|会员|协议号|接码|租用|资料包|仅邮箱|验证码|空号|无密码|未激活/.test(t))) reasons.push("非标准账号");
   if (unit === "单次短信" && (!/一次码|一次性|单次|(?<!\d)1次|一次接|一号一码/.test(t) || /长效|长期|重复|多次|包月|租|成品/.test(t))) reasons.push("未明确单次短信");
   if (unit === "250点直充" && (!/(?<!\d)250(?:点|额度|积分)/.test(t) || !recharge || account || /加赠|赠送|额外/.test(t))) reasons.push("额度或交付不符");
   if (/月度|年度/.test(unit)) {

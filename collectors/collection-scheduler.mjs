@@ -251,10 +251,29 @@ export function linkedQueue(rows,hot,phase=0,now=Date.now(),constrained=false){
     else if(urgent)i=0;
     else if(slot===3&&f)i=3;
     else if(h&&(slot%2===0||now>=h.due))i=0;
-    else if(b&&slot===5&&now-b.last>=8*minute)i=1;
+    else if(b&&slot===5&&now-b.last>=8*minute&&
+            (!c||now-c.last<30*minute||now-b.last>=15*minute))i=1;
     else if(c)i=2;
     else i=h?0:b?1:3;
     out.push(peek(i).row);pos[i]++;
   }
   return out;
+}
+
+export function prioritizeCheck(rows,opts,nowIso){
+  // Candidate work never overrides a lease, host gate or imminent head.
+  // Consume one rolling slot per eight, not another competing worker.
+  if(opts.checks?.size && rows.length){
+    const head=rows[0],hotMs=opts.hot?.get(head.id);
+    const urgent=hotMs<=240000 && Date.parse(nowIso)-Date.parse(head.last_collect_at)>=250000;
+    if(!urgent && ((opts.phase??0)===1 || opts.lane!=="liandong")){
+      const priorities=new Map([...opts.checks.keys()].map((id,i)=>[id,i]));
+      let best=-1;
+      for(let i=0;i<rows.length;i++){
+        if(!priorities.has(rows[i].id)||rows[i].last_collect_ok===0)continue;
+        if(best<0||priorities.get(rows[i].id)<priorities.get(rows[best].id))best=i;
+      }
+      if(best>0)rows.unshift(rows.splice(best,1)[0]);
+    }
+  }
 }

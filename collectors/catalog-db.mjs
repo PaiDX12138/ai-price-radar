@@ -54,8 +54,11 @@ export function meta(db,key,value){
 }
 // Must match isStandardOffer in src/lib/catalog/format.ts. Verified via the
 // actual Web query oracle at migration. Keep failed-shop status dynamic.
+import {watchWriter} from "./fee-watch.mjs";
 export function standard(o){
-  if(o.feeStatus==="unknown"||o.feeStatus==="estimated")return false;
+  return o.feeStatus!=="unknown" && o.feeStatus!=="estimated" && standardShape(o);
+}
+export function standardShape(o){
   const c=o.comparison;
   return !!(Number.isFinite(o.price)&&o.price>0&&/^https?:\/\/[^/\s]+/i.test(o.url??"")&&
     c?.version===5&&c.slug===o.productSlug&&c.status==="eligible"&&
@@ -64,6 +67,7 @@ export function standard(o){
     (c.warranty.kind==="long")===o.warranty&&(!o.warranty||c.warranty.days>=15));
 }
 export function writer(db){
+  const watch=watchWriter(db);
   const source=db.prepare("INSERT OR REPLACE INTO sources VALUES(?,?,?)");
   const insert=db.prepare("INSERT INTO raw(body) VALUES(?)");
   const update=db.prepare("UPDATE raw SET body=? WHERE rid=?");
@@ -71,11 +75,13 @@ export function writer(db){
   const key=db.prepare("INSERT OR REPLACE INTO fee_keys VALUES(?,?,?)");
   const card=db.prepare("INSERT INTO cards VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)");
   return {
+    watch(rid,o){watch(rid,o,standardShape(o))},
     source(s){source.run(s.id,+(s.collectStatus==="failed"),JSON.stringify(s))},
     write(o,rid,body=JSON.stringify(o)){
       if(!o.sourceId||!o.id||!o.productSlug)throw Error("Invalid offer key");
       if(rid==null)rid=insert.run(body).lastInsertRowid;
       else { update.run(body,rid); drop.run(rid); }
+      watch(rid,o,standardShape(o));
       key.run(rid,digest(o.url,o.sourceTitle),+!!o.buyerFee);
       const seen=Date.parse(o.lastSeenAt||o.capturedAt);
       card.run(rid,o.sourceId,o.id,o.productSlug,Number.isFinite(seen)?seen:0,o.capturedAt??"",

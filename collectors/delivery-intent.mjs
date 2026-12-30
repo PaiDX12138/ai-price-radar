@@ -160,6 +160,39 @@ export function deliveryConflict(slug, title) {
   const t=raw.replace(/[\s\p{P}\p{S}\u200b-\u200f\ufeff]/gu,"")
     .replace(/[帳帐]/g,"账").replace(/接[马馬]/g,"接码");
   const main=t.slice(0,36);
+  // Distinguish the thing delivered from the platform mentioned in a title.
+  // Replacement terms, warranties and account age are not subscription terms.
+  if(/^(?:gmail-account|outlook-account|icloud-email|education-email)$/.test(slug)){
+    if(/隐私邮箱|临时子邮箱|转发别名|分裂子邮箱|仅收件|一次性邮箱/.test(t)&&
+      !/非(?:隐私|临时|分裂)|不是(?:隐私|临时|分裂)|不支持转发|主邮箱|完整账号|独立账号|[0-9]{2,}个/.test(t))
+      return ["email-account","别名或临时邮箱，不是独立邮箱"];
+  }
+  // A long-term branded SMS service belongs on its brand shelf. The
+  // single-message comparison policy independently rejects the term.
+  if(slug==="chatgpt-team" && /母号|母账号|团队所有者|管理员主号|整车|整组出售/.test(t)&&
+    !/非母号|不是母号|不含母号|母号被|母号封|母号不保|母号邀请|子席位|子号|邀请进组|单席位/.test(t))
+    return ["chatgpt-unspecified","管理权或整组，不等于一个席位"];
+  if(/^claude-team-/.test(slug)&&/母号|整车|整组|母账号|管理员账号|多席打包/.test(t)&&
+    !/非母号|单席位|不含母号|邀请进组|子席位|母号被|母号封|母号出问题|母号不保/.test(t))
+    return ["claude-unspecified","不是单席位交付"];
+  if(/^kiro-(?:pro|pro-plus|pro-max|power)$/.test(slug)&&
+     /纯手搓|企业号|企业kiro|github登录|账号密码|附带密钥/.test(t)&&
+     !/充|冲自己|代开|开通自己|原号|自号|学生/.test(t))
+    return ["kiro-other-account","未交付自号充值"];
+  if(/^cursor-(?:pro|ultra)/.test(slug)&&/仅插件|插件专用|仅提供插件|只提供插件|插件激活码/.test(t)&&
+     !/附带插件|非插件|独享账号/.test(t))return ["cursor-service","插件不是订阅"];
+  if(/^grok-(?:super|premium|plus|ultra)/.test(slug)&&/只发接口|仅发api|纯中转|仅镜像站/.test(t)&&
+    !/非镜像|账号密码|可直登/.test(t))return ["grok-mirror","仅接口或镜像"];
+  if(/^gemini-(?:plus-account|month-account|ultra-.*-account)$/.test(slug)&&
+     /家庭组车位|邀请入组|仅子号|家庭组成员/.test(t)&&!/非家庭组|不是家庭组/.test(t))
+    return ["gemini-family","家庭成员席位"];
+  if(/^(?:chatgpt-go-account|gemini-plus-account|gemini-month-account)$/.test(slug)){
+    const duration=raw.replace(/(?:质保|保修|售后|号龄|已稳定|已养|注册满|补换|保)\s*(?:期|订阅)?\s*[:：]?\s*\d+\s*个?月/g,"");
+    if(/(?:^|[^\d])(?:[2-9]|1[0-2])\s*个月(?:会员|成品|订阅|使用|$)|(?:成品号|会员|订阅)\s*(?:[2-9]|1[0-2])\s*个月/.test(duration)&&
+      !/老号|号龄|注册|月卡|一个月|1个月|30天/.test(t))
+      return [slug.startsWith("gemini")?"gemini-other-account":"chatgpt-unspecified","多月商品，不是月度成品"];
+  }
+
   if(/^chatgpt-/.test(slug) && /g[\W_]+ok/i.test(raw) && /gokplus/.test(t) &&
       /三合一|grok|xai/.test(t) && !/chatgpt|openai|codex/.test(t))
     return ["grok-bundle","三合一套餐，非 GPT Plus"];

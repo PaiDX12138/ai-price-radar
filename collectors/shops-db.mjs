@@ -4,7 +4,7 @@
  *
  * listed_at: set once on INSERT, never overwritten by upsert.
  */
-import { collectionLane, deadlineQueue, linkedQueue, orderDue, shopHost } from "./collection-scheduler.mjs";
+import { collectionLane, deadlineQueue, linkedQueue, prioritizeCheck, orderDue, shopHost } from "./collection-scheduler.mjs";
 import Database from "better-sqlite3";
 import { closedState, nextOpeningCheck } from "./shop-refresh.mjs";
 import { existsSync, mkdirSync, readFileSync, statSync } from "node:fs";
@@ -829,6 +829,7 @@ export function claimDueShops(db, opts) {
       const order = !opts.deadlines ? orderDue : opts.lane==="liandong" ? linkedQueue : deadlineQueue;
       rows = order(rows,opts.hot,opts.phase,Date.parse(nowIso),opts.constrained);
     }
+    prioritizeCheck(rows,opts,nowIso);
     const lanes = new Map();
     const hosts = new Map();
     for (const candidate of rows) {

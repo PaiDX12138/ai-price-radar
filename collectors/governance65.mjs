@@ -67,7 +67,8 @@ export function trackShop(db,s,r,at){
     if(count===0 || cause==="incomplete"){
       const streak=db.prepare("SELECT empty_streak FROM shop_observation65 WHERE sid=?").pluck().get(s.id);
       // Repeated partial empty responses are not proof of removal.
-      const mins=streak>=6?240:streak>=4?120:streak>=2?30:5;
+      const mins=cause==="incomplete" ? (streak>=4?60:streak>=2?30:5)
+        : streak>=6?240:streak>=4?120:streak>=2?30:5;
       db.prepare(`UPDATE shops SET next_collect_at=? WHERE id=? AND lease_owner IS NULL
         AND coalesce(cooldown_until,'')<=?`).run(new Date(Date.parse(at)+mins*60000).toISOString(),s.id,at);
     }
@@ -197,7 +198,7 @@ export function reconcileRegistry(shops,market,now=Date.now()){
   }
   // One bounded recovery wave. Never cancel a lease, host cooldown or
   // operator decision; do not turn permanent failures into a busy loop.
-  const visible=new Set(market.prepare("SELECT DISTINCT sid FROM cards WHERE hidden=0 AND seen>=?").pluck().all(now-86400000));
+  const visible=new Set(market.prepare("SELECT DISTINCT sid FROM cards WHERE hidden=0 AND seen>=? AND seen<=?").pluck().all(now-3600000,now));
   const update=shops.prepare(`UPDATE shops SET next_collect_at=? WHERE id=? AND enabled=1 AND status='active'
     AND lease_owner IS NULL AND coalesce(cooldown_until,'')<=? AND coalesce(next_collect_at,'')>? AND fail_count=0`);
   const retryOrder=[...ids.values()].sort((a,b)=>(Date.parse(a.last_collect_at)||0)-(Date.parse(b.last_collect_at)||0));
@@ -206,7 +207,7 @@ export function reconcileRegistry(shops,market,now=Date.now()){
       if(stats.queued>=20)break;
       if(visible.has(row.id)||row.status!=="active"||row.last_collect_ok===0||Date.parse(row.last_collect_at)>now-900000)continue;
       const last=shops.prepare("SELECT probed,empty_streak,cause FROM shop_observation65 WHERE sid=?").get(row.id);
-      if(last?.cause==="restricted"||last?.empty_streak>=2||Date.parse(last?.probed)>now-21600000)continue;
+      if(last?.cause==="restricted"||last?.cause==="closed"||last?.empty_streak>=2||Date.parse(last?.probed)>now-21600000)continue;
       const due=new Date(now+stats.queued*12000).toISOString();
       if(update.run(due,row.id,at,due).changes){
         shops.prepare("INSERT INTO shop_observation65(sid,probed) VALUES(?,?) ON CONFLICT(sid) DO UPDATE SET probed=excluded.probed").run(row.id,at);
@@ -215,4 +216,40 @@ export function reconcileRegistry(shops,market,now=Date.now()){
     }
   })();
   return stats;
+}
+
+// Operator-selected link rotation on PRIVATE deployment clones. Require
+// independent storefront evidence in addition to the operator's mapping.
+export async function verifyRotation(shops,db,from,to,probe){
+  setupGovernance(shops);
+  if(from===to||![from,to].every(x=>/^https:\/\/wzyp\.cn\/shop\/[\w-]{1,80}$/.test(x)))return "invalid";
+  const find=shops.prepare("SELECT * FROM shops WHERE platform='liandong' AND collector_kind='shopApi' AND (shop_url=? OR shop_token=?)");
+  const match=url=>find.all(url,url.split("/").pop());
+  const a=match(from),b=match(to);
+  if(a.length!==1||b.length!==1)return "ambiguous";
+  const old=a[0],live=b[0];
+  if(old.id===live.id||!old.enabled||!live.enabled||!observedName(live.name)||
+     old.name!==live.name||[old,live].some(x=>x.status==="disabled"||x.status==="unsupported"||
+      x.lease_until>new Date().toISOString()||x.cooldown_until>new Date().toISOString()))return "protected";
+  if(old.last_collect_ok!==0||!/店铺链接不存在/.test(old.last_error))return "unconfirmed";
+  const prev=await probe(from,{timeoutMs:7000}).catch(()=>null);
+  if(!prev||prev.ok||!/店铺链接不存在/.test(prev.error)||/429|captcha|forbidden|受限|限制|timeout/i.test(prev.error))return "not_retired";
+  const next=await probe(to,{timeoutMs:7000}).catch(()=>null);
+  if(!next?.ok||next.name!==live.name)return "not_verified";
+  const rows=db.prepare(`SELECT oid,url FROM cards WHERE sid=? AND hidden=0 AND seen>? LIMIT 201`).all(live.id,Date.now()-86400000);
+  const prior=db.prepare("SELECT 1 FROM cards WHERE sid=? AND oid=? AND url=?");
+  if(rows.length<3||rows.length>200||new Set(rows.map(o=>o.url)).size!==rows.length||
+     !rows.every(o=>{
+       const key=o.oid.slice(live.id.length+1);
+       return o.oid===live.id+"-"+key && /^[\w-]+$/.test(key) && o.url==="https://wzyp.cn/item/"+key &&
+         prior.get(old.id,old.id+"-"+key,o.url);
+     }))return "inventory_mismatch";
+  shops.transaction(()=>{
+    shops.prepare("INSERT OR IGNORE INTO shop_move66 VALUES(?)").run(old.id);
+    shops.prepare("UPDATE shop_alias65 SET canonical=? WHERE canonical=?").run(live.id,old.id);
+    shops.prepare("INSERT OR REPLACE INTO shop_alias65 VALUES(?,?)").run(old.id,live.id);
+    shops.prepare("UPDATE shops SET enabled=0,status='disabled',disabled_reason='merged65' WHERE id=?").run(old.id);
+    shops.prepare("UPDATE shops SET listed_at=min(listed_at,?),next_collect_at=? WHERE id=?").run(old.listed_at,new Date().toISOString(),live.id);
+  }).immediate();
+  return "confirmed";
 }

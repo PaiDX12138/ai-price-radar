@@ -436,18 +436,24 @@ export async function collectShopApi(source, options = {}) {
     }
     // 500 is verified on the linked public shelf. Do not assume every store
     // honors that size. Count unique keys, reject truncation and total drift.
+    // Reuse at most two verified aggregate pages within this single visit
+    // when a target moved. A full read still verifies count + unique keys.
+    const attempted=new Map();
     async function scanAll(expected, target, firstPage) {
       const pageKeys=new Set(), pageIndex=new Map();
       const pages=target?.pages || null;
       let total = expected;
       for(let i=0;i<(pages?.length ?? 20);i++) {
         const page=pages ? pages[i] : i+1;
-        const {payload,observedAt}=page===1 && firstPage ? firstPage : await list(0,page,500);
+        const response=page===1 && firstPage ? firstPage :
+          (!pages && attempted.get(page)?.payload?.data?.total===total ? attempted.get(page) : await list(0,page,500));
+        const {payload,observedAt}=response;
         const items=payload?.data?.list;
         const count=numberOrNull(payload?.data?.total);
         if (payload?.code!==1 || !Array.isArray(items) || !items.length || items.length>500 ||
             !Number.isSafeInteger(count) || count<=0 || (total!=null && total!==count)) return null;
         total=count;
+        if(pages && page>1 && attempted.size<2)attempted.set(page,response);
         const offset=offers.length;
         consume(items,pageKeys,observedAt);
         if (!collectionComplete || offers.length-offset!==items.length || offers.length>total) return null;

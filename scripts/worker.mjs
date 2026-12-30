@@ -15,6 +15,7 @@
  */
 import { scheduleYunmao } from "../collectors/yunmao-recovery.mjs";
 import {shopTransport} from "../collectors/recovery-v57.mjs";
+import {watchQueue,promoteChecks,deferCheck} from "../collectors/fee-watch.mjs";
 import {probeFee} from "../collectors/fee-probe.mjs";
 import { getMeta,enabled57,openMarket,inventory as marketInventory,publisher,hotMarket } from "../collectors/catalog-db.mjs";
 import { classificationChanges, mergeObservation, readPlan, recordPlan, runSlices } from "../collectors/shopapi-plan.mjs";
@@ -347,6 +348,14 @@ let lastWarm = 0;
 // Only the resident daemon retains a snapshot. Keep exactly one active
 // writer and one coalescing wave even when serialization yields to HTTP.
 let market, publishMarket, oldestLeader=new Map();
+let checks=new Map();
+function refreshChecks(db){
+  if(!market||lowHeadroom())return;
+  try{
+    checks=watchQueue(market,Date.now(),db);
+    promoteChecks(db,checks);
+  }catch(e){console.warn("[worker] fee candidates",e.code||e.name)}
+}
 function refreshMarketLeaders(){
   const prior=leaders;
   const ranked=hotMarket(market);
@@ -556,7 +565,7 @@ export async function runTick(db, pool, opts = {}) {
     claimed = claimDueShops(db, {
       owner: WORKER_OWNER,
       limit: opts.pipeline?.rolling ? 1 : CLAIM_LIMIT,
-      balance: true, lane:opts.lane, hot, oldestLeader:market?oldestLeader:null, phase:opts.pipeline?.cursor?.phase ?? opts.pipeline?.phase, fastWave,
+      balance: true, lane:opts.lane, checks, hot, oldestLeader:market?oldestLeader:null, phase:opts.pipeline?.cursor?.phase ?? opts.pipeline?.phase, fastWave,
       deadlines:!!opts.pipeline && opts.lane!=="shop16688",
       constrained:opts.lane==="liandong" && linkedPace().gap>1500,
       leaseMs: fastWave ? 9*SHOP_BUDGET_MS+120000 : LEASE_MS,
@@ -648,10 +657,11 @@ export async function runTick(db, pool, opts = {}) {
     const lane = collectionLane(source);
     const cooling = gates.remaining(shopHost(source));
     if (cooling) return defer(source,"host_cooldown",cooling);
+    const check=checks.get(source.id);
     const old = market ? marketInventory(market,source.id) : previousByShop.get(source.id) ?? [];
     const plan = resident && opts.lane==="liandong" && source.failCount===0 &&
       old.some(o=>o.lifecycle!=="delisted" && Date.parse(o.lastSeenAt||o.capturedAt)>=Date.now()-86400000)
-      ? readPlan(source.id,new Set([...(claimedTargets.get(source.id)??[]),...(targets.get(source.id)??[])])) : null;
+      ? readPlan(source.id,new Set([...(claimedTargets.get(source.id)??[]),...(targets.get(source.id)??[]),...(check?[check]:[])])) : null;
     const timings = {info:0,categories:0,goods:0,other:0};
     const fetchRequest = transport ?? globalThis.fetch;
     const timedTransport = async (url,init)=>{
@@ -686,7 +696,7 @@ export async function runTick(db, pool, opts = {}) {
     if(market && result.ok && !result.withdrawDisplay && result.offers?.length && !result.deferredMs){
       const started=Date.now();
       feePolicy=await probeFee(source,result,getMeta(market,"fee:"+source.id),
-        {gates,transport,targets:targets.get(source.id),onRequest:()=>{feeRequests++},
+        {gates,transport,budgeted:resident,targets:targets.get(source.id),check,onRequest:()=>{feeRequests++},
           onGate:(status,ms)=>{
             feeGate={status,ms};
             if(lane==="liandong")linkedPace().observe({ok:false,httpStatus:status,retryAfterMs:ms});
@@ -724,6 +734,10 @@ export async function runTick(db, pool, opts = {}) {
     }
 
     if(resident&&market){
+      if(check){
+        try{deferCheck(market,source.id,check);checks.delete(source.id)}
+        catch(e){console.warn("[worker] defer check",e.code||e.name)}
+      }
       try{trackShop(db,source,result,finishedAt)}catch(e){console.warn("[worker] shop-sync",e.code||e.name)}
     }
     if (resident && lane==="liandong") recordPlan(source.id,result);
@@ -755,7 +769,7 @@ export async function runTick(db, pool, opts = {}) {
       status: withdraw ? "withdrawn" : incomplete ? "partial" : result.ok ? "success" : "failed",
       lane, targetMs:hot.get(source.id) || null, refreshMode:result.refreshMode, pageReads:result.pageReads,
       slices:result.slices, timings, httpStatus:result.httpStatus, transportCode:result.transportCode,
-      countSource:result.countSource,
+      countSource:result.countSource,feeCandidate:!!check,
       feeResult:feePolicy?.error??(feePolicy?.until?"confirmed":undefined),
       pauseMs:pause||feeGate?.ms||undefined,feeHttpStatus:feeGate?.status,
       gapMs:lane==="liandong"?linkedPace().gap:undefined,
@@ -942,7 +956,9 @@ async function main() {
     startCatalogPublisher(db);
     console.log("[worker] registry",sync16688(db),"hot shops",hot.size);
     if(market){
-      console.log("[worker] coverage65",reconcileRegistry(db,market));
+      console.log("[worker] coverage67",reconcileRegistry(db,market));
+      refreshChecks(db);
+      setInterval(()=>refreshChecks(db),60000).unref();
       // One independent, compact daily series per comparable SKU. No web reads
       // of the whole market and no writes to the live publication database.
       let sampling=false;

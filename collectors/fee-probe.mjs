@@ -21,7 +21,9 @@ export async function probeFee(source,result,prev={},opts={}){
   // not spend the next interval ranking a stale quote or ignoring the SKU.
   const repriced=same && !prev.error && prev.quotes?.length && result.offers.some(o=>(!is166||opts.targets?.has(o.id)) &&
     prev.quotes?.some(q=>q.id===o.id && q.base!==(o.listedPrice??o.price)));
-  if(same && !(missingDefault && prev.error==="payer:invalid") && !repriced && now<prev.next && (!prev.until || now<prev.until))return;
+  const needsCheck=opts.check&&!prev.error&&(!prev.bps||prev.estimate)&&
+    (missingDefault||is166||state===1)&&!prev.quotes?.some(q=>q.id===opts.check&&q.until>now);
+  if(same && !needsCheck && !(missingDefault && prev.error==="payer:invalid") && !repriced && now<prev.next && (!prev.until || now<prev.until))return;
   const base={host,payer:state};
   const success=data=>({...base,...data,at:now,until:now+24*hour,next:now+6*hour});
   let stage="payer",selectedId;
@@ -30,6 +32,11 @@ export async function probeFee(source,result,prev={},opts={}){
     error:stage+":"+error,next:now+(selectedId?5:15)*60000});
   if(!is166 && state===0)return success({bps:0});
   const fallback=missingDefault;
+  // A warm, unranked shop need not spend another pair of catalog slots
+  // every five minutes. Price changes and nominated SKUs bypass this budget.
+  if(opts.budgeted && fallback && same && !prev.error && prev.quotes?.length &&
+     !repriced && !opts.targets?.size && !opts.check && prev.at>now-15*60000 &&
+     prev.quotes.some(q=>q.until>now))return;
   if(!is166 && ((!fallback&&state!==1)||!source.shopToken))return failed();
   const request=async(url,init)=>{
     if(new URL(url).origin!==origin || opts.gates?.remaining(host)>0)throw Error("paused");
@@ -49,10 +56,10 @@ export async function probeFee(source,result,prev={},opts={}){
     if(!is166){
       const quotes=same?(prev.quotes??[]).filter(q=>q.until>now):[];
       let item;
-      if(fallback){
+      if(fallback || (opts.check && origin==="https://wzyp.cn")){
         // Spend at most one price request per visit. Keep the last confirmed
         // checkout while rotating through other low, in-stock candidates.
-        const rank=o=>opts.targets?.has(o.id)?0:o.productSlug==="chatgpt-plus"?1:2;
+        const rank=o=>o.id===opts.check?-1:opts.targets?.has(o.id)?0:o.productSlug==="chatgpt-plus"?1:2;
         const candidates=result.offers.filter(o=>o.price>0 && o.stockCount!==0 &&
           ["in_stock","low_stock"].includes(o.status) && o.url?.startsWith(origin+"/item/") &&
           !quotes.some(q=>q.id===o.id&&q.base===(o.listedPrice??o.price)&&q.until>now+15*60000))
@@ -65,8 +72,8 @@ export async function probeFee(source,result,prev={},opts={}){
       const res=await linked(origin+"/shopApi/Shop/getUserChannel",{token:source.shopToken},
         {...options,referer:origin+"/shop/"+encodeURIComponent(source.shopToken)});
       if(res.code!==1)return failed();
-      if(fallback){
-        const first=Array.isArray(res.data)?res.data[0]:null;
+      if(fallback || (item && channelRate(res.data)===null)){
+        const first=Array.isArray(res.data)?res.data.find(x=>+x?.status===1&&+x.custom_status===1):null;
         const goods_key=item.url.slice((origin+"/item/").length);
         if(!/^[\w-]{1,100}$/.test(goods_key)||item.id!==source.id+"-"+goods_key||
            !first||+first.status!==1||+first.custom_status!==1||!(Number(first.id)>0))return failed();
@@ -92,11 +99,11 @@ export async function probeFee(source,result,prev={},opts={}){
     // through unquoted candidates on subsequent visits, never fan out N calls.
     const quotes=same?(prev.quotes??[]).filter(q=>q.until>now):[];
     const failedId=prev.error && prev.retryItemAt>now?prev.failedItem:null;
-    const priority=o=>opts.targets?.has(o.id)?0:o.productSlug==="chatgpt-plus"?1:2;
+    const priority=o=>o.id===opts.check?-1:opts.targets?.has(o.id)?0:o.productSlug==="chatgpt-plus"?1:2;
     const choices=result.offers.filter(o=>o.price>0 && ["in_stock","low_stock"].includes(o.status)
       && o.url?.startsWith(origin+"/goods/")).sort((a,b)=>priority(a)-priority(b)||a.price-b.price);
     const offered=o=>!quotes.some(q=>q.id===o.id&&q.base===(o.listedPrice??o.price)&&q.until-now>hour);
-    const eligible=o=>offered(o) && (priority(o)===0 || o.comparison?.status==="eligible");
+    const eligible=o=>offered(o) && (priority(o)<=0 || o.comparison?.status==="eligible");
     const item=choices.find(o=>eligible(o)&&o.id!==failedId)
       ??choices.find(eligible)??choices.find(offered);
     if(!item && choices.length && quotes.length)return {...prev,error:undefined,next:now+15*60000};

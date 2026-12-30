@@ -1,6 +1,7 @@
 /**
  * kind → collector 分发（卡网全量；shopApi 仍走 collectors/shopApi.mjs）。
  */
+import {collectOachong} from "./oachong.mjs";
 import { collectDujiao } from "./dujiao.mjs";
 import {
   collectBeibeiHtml,
@@ -30,6 +31,7 @@ import { hostOf, kindToPlatform } from "./util.mjs";
 export async function collectByKind(target, options = {}) {
   const kind = String(target.kind || target.collectorKind || "");
   switch (kind) {
+    case "oachong":return collectOachong(target,options);
     case "kami":
       return collectKami(target, options);
     case "dujiao":

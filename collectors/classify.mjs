@@ -4479,6 +4479,8 @@ const GROK_SUPER_MIN_MONTHLY_CNY = 350;
 function isGrokSuperOldNamePremium(value, price) {
   if (matches(value, ["super grok plus", "supergrok plus", "supergrokplus"])) return false;
   if (/(?:^|[^0-9])15\s*x(?:$|[^0-9a-z])/.test(value)) return false;
+  // Explicit old/new branding wins over a temporary promo price.
+  if(/(?:新版|新套餐|新款)/.test(value)&&!/旧版|老版|非新版/.test(value))return false;
   const p = Number(price);
   if (!Number.isFinite(p) || p <= 0) return false;
   return p / grokMonths(value) < GROK_SUPER_MIN_MONTHLY_CNY;
