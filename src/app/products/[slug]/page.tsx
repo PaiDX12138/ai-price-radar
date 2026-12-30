@@ -1,3 +1,5 @@
+import { listProducts } from "@/lib/catalog/queries";
+import { boardSections } from "@/lib/catalog/board-sections";
 import { miniTrend } from "@/lib/catalog/trend-history";
 import { offerWindow } from "@/lib/catalog/offer-window";
 import type { Metadata } from "next";
@@ -119,6 +121,7 @@ async function ProductDetail({ params, searchParams }: PageProps) {
           initialPreferences={viewer}
           offers={offers}
           initialWindow={initialWindow}
+          sections={boardSections(listProducts(), "all")}
           initialTrend={miniTrend(slug)}
           sourcePlatforms={sourcePlatforms}
           initialQ={initialQ}

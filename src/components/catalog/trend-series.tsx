@@ -89,21 +89,37 @@ export function useReveal<T extends SVGElement>(key:string) {
   return ref;
 }
 
+// Use the same date grid and price domain for the main chart and every sparkline.
+// The mean is hidden in the preview but still determines its vertical scale.
+export function trendScale(points:Point[]) {
+  const prices=points.flatMap(p=>p?[p.low,p.mean]:[]);
+  const a=prices.length?Math.min(...prices):0, b=prices.length?Math.max(...prices):0;
+  const step0=Math.max(1,(b-a)/3,b*.015);
+  const unit=10**Math.floor(Math.log10(step0));
+  const step=Math.ceil(([1,1.5,2,2.5,3,4,5,6,8,10].find(n=>n*unit>=step0)??10)*unit);
+  const min=Math.max(0,Math.floor(a/step)*step-(a===b?step:0));
+  const lines=Math.max(3,Math.ceil((b-min)/step));
+  const max=min+lines*step;
+  return {min,max,step,lines,
+    x:(i:number)=>i/Math.max(1,points.length-1),
+    y:(price:number)=>(max-price)/(max-min)};
+}
+
 export function Spark({points}:{points:Point[]}) {
   const id=useId();
   const values=points.flatMap(p=>p?[p.low]:[]);
   const ref=useReveal<SVGSVGElement>(String(points.length)+":"+values.join(","));
   if(!values.length)return null;
-  const min=Math.min(...values),max=Math.max(...values);
-  const x=(i:number)=>4+92*i/(points.length-1);
-  const ys=points.map(p=>!p?undefined:max===min?12:20-16*(p.low-min)/(max-min));
-  const path=curve(ys,x,24);
+  const scale=trendScale(points);
+  const x=(i:number)=>4+92*scale.x(i);
+  const ys=points.map(p=>p?3+18*scale.y(p.low):undefined);
+  const path=curve(ys,x,21);
   return <svg ref={ref} viewBox="0 0 100 24" preserveAspectRatio="none" className="block h-full w-full" aria-hidden>
     <defs><linearGradient id={id} x1="0" y1="0" x2="0" y2="1">
       <stop stopColor="currentColor" stopOpacity=".18"/><stop offset="1" stopColor="currentColor" stopOpacity="0"/>
     </linearGradient></defs>
     <path fill={`url(#${id})`} d={path.area}/>
     <path d={path.line} stroke="currentColor" strokeLinecap="round" strokeWidth="1.8" vectorEffect="non-scaling-stroke" fill="none"/>
-    {ys.map((v,i)=>v!=null&&ys[i+1]==null&&<circle key={i} cx={x(i)} cy={v} r="2.6" fill="currentColor"/>)}
+    {ys.map((v,i)=>v!=null&&ys[i+1]==null&&<path key={i} d={`M${x(i)} ${v}h0`} stroke="currentColor" strokeWidth="4.5" strokeLinecap="round" vectorEffect="non-scaling-stroke"/>)}
   </svg>;
 }

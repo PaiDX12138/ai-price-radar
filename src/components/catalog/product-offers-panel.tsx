@@ -5,6 +5,7 @@ import type { OfferWindow } from "@/lib/catalog/offer-window";
 import { offerHay, matchesDeliveryType } from "@/lib/catalog/offer-match";
 import { ExclusionFilter } from "./exclusion-filter";
 import type { Data as TrendData } from "./trend-series";
+import type { BoardSection } from "@/lib/catalog/board-sections";
 import { OfferHeading } from "./offer-heading";
 import { exclusionTest } from "@/lib/catalog/exclusions";
 import { Ban, Search, Star } from "lucide-react";
@@ -118,6 +119,7 @@ type ProductOffersPanelProps = {
   initialPreferences: Preferences;
   offers: OfferWithSource[];
   initialWindow?: OfferWindow;
+  sections: BoardSection[];
   initialTrend?: TrendData;
   /** 全站已接入卡网平台；缺省时回退为当前报价里出现的平台 */
   sourcePlatforms?: Array<{ id: SourcePlatformId; label: string }>;
@@ -133,6 +135,7 @@ export function ProductOffersPanel({
   initialPreferences,
   initialWindow,
   initialTrend,
+  sections,
   offers,
   sourcePlatforms,
   initialQ = "",
@@ -298,9 +301,9 @@ export function ProductOffersPanel({
 
   return (
     <div className="flex flex-col gap-2">
-      <OfferHeading scoped={!!(q.trim() || exclude.length || type!==ALL || shopPlatform!==ALL ||
+      <OfferHeading sections={sections} scoped={!!(q.trim() || exclude.length || type!==ALL || shopPlatform!==ALL ||
         warrantyOnly || kycOnly || hideSelfBuilt || minPrice || maxPrice || preferences.blocked.length)}
-        initialTrend={initialTrend} product={product} offers={remote ? (loading || loadError ? [] : remote.leaders) : filtered} totals={remote} demo={demo}>{children}</OfferHeading>
+        loading={loading} initialTrend={initialTrend} product={product} offers={remote ? (loadError ? [] : remote.leaders) : filtered} totals={remote} demo={demo}>{children}</OfferHeading>
       <StickyPlatformFilter wide>
         <div
           data-slot="product-offer-filter"
@@ -498,7 +501,7 @@ export function ProductOffersPanel({
       </StickyPlatformFilter>
 
       {error && <Button variant="ghost" size="sm" className="text-destructive" onClick={reload}>{error}</Button>}
-      {loading || loadError ? (
+      {loadError || (loading && totalItems === 0) ? (
         <p role="status" className="py-8 text-center text-sm text-muted-foreground">{loading ? "正在查询报价…" : "报价查询失败，请刷新重试"}</p>
       ) : totalItems === 0 ? (
         <p className="rounded-xl border border-dashed border-border/80 px-4 py-8 text-center text-sm text-muted-foreground">
@@ -506,7 +509,8 @@ export function ProductOffersPanel({
         </p>
       ) : (
         <>
-          <ul className="grid grid-cols-1 items-stretch gap-3 md:grid-cols-2 xl:grid-cols-3">
+          <ul aria-busy={loading} inert={loading} aria-label={loading ? "正在查询报价" : "渠道报价"}
+            className="grid grid-cols-1 items-stretch gap-3 motion-safe:transition-opacity motion-safe:duration-150 aria-busy:opacity-40 md:grid-cols-2 xl:grid-cols-3">
             {pageOffers.map((offer) => (
               <li key={offer.id} className="flex min-w-0">
                 <LiveOfferCard offer={offer} preferences={preferences} busy={busy} onMark={setMark}

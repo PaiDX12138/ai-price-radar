@@ -5,12 +5,10 @@ import { ChartNoAxesCombined, Check, RefreshCw } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
-import { curve, money, Spark, useReveal, type Band, type TrendSection, type TrendItem, useTrendData, type Point, type Sample } from "./trend-series";
-
-import type { PlatformId } from "@/lib/catalog/types";
+import { curve, money, Spark, trendScale, useReveal, type Band, type TrendSection, type TrendItem, useTrendData, type Point, type Sample } from "./trend-series";
 import { DialogTitle, DialogDescription } from "@/components/ui/dialog";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { PlatformLogo, PLATFORM_LABEL } from "./platform-logo";
+import { Picker } from "./catalog-picker";
+import { PLATFORM_LABEL } from "./platform-logo";
 import { ProductLogo } from "./product-logo";
 
 const bands: Record<Band,string> = {all:"全部报价", ordinary:"普通成品", monthly:"月度独享", short:"非长保", long:"长保",reference:"在售参考"};
@@ -31,19 +29,13 @@ function DayChart({points, dates, focus, onFocus}:{
     observer.observe(el);
     return ()=>observer.disconnect();
   },[]);
-  const prices=points.flatMap(p=>p?[p.low,p.mean]:[]);
-  const a=Math.min(...prices), b=Math.max(...prices);
+  const scale=trendScale(points);
+  const {min,max,step,lines}=scale;
   const top=10;
-  const step0=Math.max(1,(b-a)/3,b*.015);
-  const unit=10**Math.floor(Math.log10(step0));
-  const step=Math.ceil(([1,1.5,2,2.5,3,4,5,6,8,10].find(n=>n*unit>=step0)??10)*unit);
-  const min=Math.max(0,Math.floor(a/step)*step-(a===b?step:0));
-  const lines=Math.max(3,Math.ceil((b-min)/step));
-  const max=min+lines*step;
   const left=18+String(max/100).length*6.5;
   const span=width-left-14;
-  const x=(i:number)=>left+i*span/(dates.length-1);
-  const y=(v:number)=>top+(max-v)*height/(max-min);
+  const x=(i:number)=>left+span*scale.x(i);
+  const y=(v:number)=>top+scale.y(v)*height;
   // Missing observations are gaps, not zeroes or interpolated prices.
   const lows=curve(points.map(p=>p&&y(p.low)),x,top+height);
   const means=curve(points.map(p=>p&&y(p.mean)),x,top+height);
@@ -104,31 +96,6 @@ function DayChart({points, dates, focus, onFocus}:{
         </Tooltip>
       )}
     </div>
-  );
-}
-
-function Picker({label, value, options, onChange, className}: {
-  label:string; value:string; options:{id:string; label:string; platform?:PlatformId}[];
-  onChange:(id:string)=>void; className?:string;
-}) {
-  const choice=options.find(item=>item.id===value);
-  return (
-    <Select value={value} onValueChange={v=>{if(v&&v!==value)onChange(v)}}>
-      <SelectTrigger aria-label={label} className={cn("w-full min-w-0 cursor-pointer gap-1 text-xs hover:bg-muted/50 data-[size=default]:h-9 sm:text-[13px]",className)}>
-        <SelectValue className="min-w-0">
-          {choice?.platform&&<PlatformLogo platform={choice.platform} size={14}/>}
-          <span className="truncate">{choice?.label}</span>
-        </SelectValue>
-      </SelectTrigger>
-      <SelectContent align="start" alignItemWithTrigger={false} className="min-w-44">
-        {options.map(item=>(
-          <SelectItem key={item.id} value={item.id} className="min-h-9 cursor-pointer text-[13px] [&>span:first-child]:items-center">
-            {item.platform&&<PlatformLogo platform={item.platform} size={14}/>}
-            {item.label}
-          </SelectItem>
-        ))}
-      </SelectContent>
-    </Select>
   );
 }
 

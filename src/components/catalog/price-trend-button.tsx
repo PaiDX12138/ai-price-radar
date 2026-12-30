@@ -12,9 +12,9 @@ const Trend = dynamic(() => import("./price-trend"), {
   loading: () => <><DialogTitle className="sr-only">价格走势</DialogTitle><div role="status" aria-label="加载走势" className="row-span-3 h-[34.3125rem] rounded-lg bg-muted/40 motion-safe:animate-pulse sm:h-[29.6875rem]" /></>,
 });
 
-export function PriceTrendButton({ product, compact = false, initial, scoped, currentLow, longWarranty }: {
+export function PriceTrendButton({ product, compact = false, initial, scoped, loading, currentLow, longWarranty }: {
   product: {slug:string; name:string; priceUnit?:string}; compact?:boolean; initial?:Data;
-  scoped?: boolean; currentLow?: number; longWarranty?: number;
+  loading?: boolean; scoped?: boolean; currentLow?: number; longWarranty?: number;
 }) {
   const [open,setOpen] = useState(false);
   const {slug,name,priceUnit} = product;
@@ -45,8 +45,8 @@ export function PriceTrendButton({ product, compact = false, initial, scoped, cu
                 </span>
               </> : <ChartSpline className="mx-auto size-5" aria-hidden />}
             </span>
-            {!displayOnly && <span className="grid shrink-0 grid-cols-[auto_auto] items-center gap-x-3 gap-y-1 border-l border-[var(--apr-ink)]/20 pl-3 text-left text-[11px] font-normal leading-5 text-muted-foreground">
-              <span>{scoped?"筛选最低":"当前最低"}</span>
+            {!displayOnly && <span aria-busy={loading} className="grid shrink-0 motion-safe:transition-opacity aria-busy:opacity-40 grid-cols-[auto_auto] items-center gap-x-3 gap-y-1 border-l border-[var(--apr-ink)]/20 pl-3 text-left text-[11px] font-normal leading-5 text-muted-foreground">
+              <span>{loading?"查询中":scoped?"筛选最低":"当前最低"}</span>
               <span className="min-w-[4rem] text-right font-mono text-sm font-semibold tabular-nums text-[var(--apr-price)]">
                 {currentLow != null ? formatCny(currentLow) : <span className="font-sans text-xs font-normal text-muted-foreground">暂无</span>}
               </span>
